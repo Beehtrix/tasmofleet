@@ -14513,6 +14513,10 @@ a.pol-tpl {
 .setup-where-k {
   font-weight: 600;
 }
+.setup-where-note {
+  grid-column: 1 / -1; /* under the command and Copy, not a fourth cell of the row */
+  margin-top: var(--sp-4);
+}
 
 /* ==== page: What's new (/whats-new, N5) and the avatar's news dot (W3) ==== */
 .avatar-dot {

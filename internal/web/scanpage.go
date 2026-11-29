@@ -158,7 +158,7 @@ func scanPrefill(state []sysconfig.FieldState) (ranges, note string) {
 		p = p.Masked()
 		host := p.Addr().BitLen() - p.Bits()
 		switch {
-		case host > 10:
+		case !discovery.FitsOneScan(p):
 			tooBig = append(tooBig, p.String())
 		case total+1<<host > discovery.MaxScanAddresses:
 			tooMany = append(tooMany, p.String())

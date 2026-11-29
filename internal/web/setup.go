@@ -9,6 +9,7 @@ import (
 
 	"github.com/a-h/templ"
 
+	"github.com/hellwand/tasmofleet/internal/discovery"
 	"github.com/hellwand/tasmofleet/internal/sysconfig"
 )
 
@@ -54,7 +55,7 @@ type setupPage struct {
 	MQTTUser        string
 	MQTTHasPassword bool
 	MQTTResult      string
-	Scan            bool // scan the networks when finishing (the prototype's default: on)
+	Scan            bool // scan the networks when finishing: ticked beforehand when the field holds a range (#1325)
 	CanScan         bool // discovery is available
 	Error           string
 	Errors          map[string]string
@@ -92,7 +93,7 @@ func (p setupPage) refusedBanner() string {
 
 func (h *handler) setupData(r *http.Request, posted, errs map[string]string) setupPage {
 	p := setupPage{Base: httpBase(r), CSRF: h.d.Guard.CSRFToken(r), Version: h.d.Version, Host: r.Host,
-		Errors: errs, Scan: true, CanScan: h.d.Discovery != nil}
+		Errors: errs, CanScan: h.d.Discovery != nil}
 	var sugg []string
 	for _, s := range h.d.Setup.Suggestions() {
 		sugg = append(sugg, s.String())
@@ -127,8 +128,10 @@ func (h *handler) setupData(r *http.Request, posted, errs map[string]string) set
 		p.Networks = p.Suggested
 	}
 	p.MQTT = sysMQTTOf(url)
-	if _, ok := posted["scan"]; posted != nil && !ok {
-		p.Scan = false
+	if posted != nil {
+		_, p.Scan = posted["scan"] // a refused form keeps the box as it was posted
+	} else {
+		p.Scan = p.Networks != "" // nothing to scan: no promise of a scan
 	}
 	return p
 }
@@ -215,6 +218,9 @@ func (h *handler) setupFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := problem
+	if err == nil && extra["scan"] == "1" && h.d.Discovery != nil {
+		err = h.setupScanCheck(values) // before anything is saved: a scan that cannot run ends nothing
+	}
 	if err == nil && len(values) > 0 {
 		_, err = h.d.SysConfig.Apply(r.Context(), sysconfig.Request{Actor: actor(r), Values: values, StepUp: h.sysStepUp(r), Audit: h.d.Recorder})
 	}
@@ -245,6 +251,27 @@ func (h *handler) setupFinish(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/")
 }
 
+// scanTooWide is the refusal of a range the scan cannot cover (#1325). The numbers are discovery.MaxScanAddresses
+// and the /22 it makes for IPv4.
+const scanTooWide = "A scan covers at most /22 (1,024 addresses) per range. Enter smaller ranges or untick the scan."
+
+// setupScanCheck refuses, with the scan ticked, a device network that one scan cannot cover. It reads the networks
+// the form would leave in force (the parser and validator of the settings, nothing stored), so Finish never ends
+// in a scan that quietly covers nothing. A value the settings refuse keeps their message. IPv6 networks are
+// neither scanned nor refused.
+func (h *handler) setupScanCheck(values map[string]string) error {
+	cfg, _, err := h.d.SysConfig.Preview(values)
+	if err != nil {
+		return err
+	}
+	for _, n := range cfg.DeviceNetworks {
+		if n.Addr().Is4() && !discovery.FitsOneScan(n) {
+			return &sysconfig.ValidationError{Fields: map[string]string{"DEVICE_NETWORKS": scanTooWide}}
+		}
+	}
+	return nil
+}
+
 // setupScanRanges are the stored device networks a scan may cover: IPv4, at most /22 each.
 func setupScanRanges(state []sysconfig.FieldState) []netip.Prefix {
 	var out []netip.Prefix
@@ -253,7 +280,7 @@ func setupScanRanges(state []sysconfig.FieldState) []netip.Prefix {
 			continue
 		}
 		for _, c := range strings.Split(st.Value, ",") {
-			if pf, err := netip.ParsePrefix(strings.TrimSpace(c)); err == nil && pf.Addr().Is4() && pf.Bits() >= 22 {
+			if pf, err := netip.ParsePrefix(strings.TrimSpace(c)); err == nil && pf.Addr().Is4() && discovery.FitsOneScan(pf) {
 				out = append(out, pf.Masked())
 			}
 		}

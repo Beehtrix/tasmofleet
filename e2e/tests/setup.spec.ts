@@ -114,8 +114,10 @@ test("zero configuration: setup link, first admin, setup, live networks, scan, d
   // The suggestions are only a proposal; nothing is configured until the admin finishes.
   // Finish setup saves the networks (live, no restart) and scans them because the box is ticked
   // (the simulators do not listen on port 80, so the scan finds nothing).
+  // The box is ticked beforehand only when the setup suggests a network (#1325); a CI runner's interfaces are /16 or
+  // larger and give no suggestion, a dev machine's /24 does. check() leaves a ticked box ticked, so both pass.
   await page.getByLabel("Device networks").fill("127.0.0.1/32");
-  await expect(page.getByLabel(/Scan these networks/)).toBeChecked();
+  await page.getByLabel(/Scan these networks/).check();
   await page.getByRole("button", { name: "Finish setup" }).click();
   await expect(page.getByText("Scan finished.")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("1 address · 0 Tasmota devices")).toBeVisible();

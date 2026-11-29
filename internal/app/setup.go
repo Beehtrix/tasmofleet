@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"slices"
 
+	"github.com/hellwand/tasmofleet/internal/discovery"
 	"github.com/hellwand/tasmofleet/internal/sysconfig"
 )
 
@@ -40,8 +41,10 @@ func (s *setupService) Suggestions() []netip.Prefix {
 }
 
 // privateSubnets turns interface addresses into the private IPv4 networks they
-// sit in (never loopback, link-local, public or IPv6 ones), deduplicated and
-// no larger than a /16 so a mistyped mask cannot suggest half the internet.
+// sit in (never loopback, link-local, public or IPv6 ones), deduplicated. Only a
+// network that one scan accepts is suggested (at most /22): the setup ticks the scan
+// for what it suggests, and the default Docker bridge (a /16 with no devices on it)
+// or a mistyped mask must not put half the private space in the field (#1325).
 func privateSubnets(addrs []net.Addr) []netip.Prefix {
 	var out []netip.Prefix
 	for _, a := range addrs {
@@ -58,11 +61,8 @@ func privateSubnets(addrs []net.Addr) []netip.Prefix {
 		if !ip.Is4() || !ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
 			continue
 		}
-		if ones < 16 {
-			ones = 16
-		}
 		p := netip.PrefixFrom(ip, ones).Masked()
-		if !slices.Contains(out, p) {
+		if discovery.FitsOneScan(p) && !slices.Contains(out, p) {
 			out = append(out, p)
 		}
 	}

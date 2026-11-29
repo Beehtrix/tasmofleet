@@ -187,8 +187,10 @@ func TestRuntimeBrokerAddressRule(t *testing.T) {
 	}
 }
 
-// Why: the setup suggests the networks the container itself sits in. Only private IPv4
-// subnets qualify, and never wider than a /16.
+// Why: the setup suggests the networks the container itself sits in, and Finish scans what is
+// ticked. A suggestion the scan refuses (above /22) would be a trap: a container on the default
+// Docker bridge (172.17.0.2/16) must not be offered the bridge, which holds no devices. Only
+// private IPv4 subnets that one scan accepts qualify.
 func TestPrivateSubnetsSuggestion(t *testing.T) {
 	mk := func(s string) net.Addr {
 		ip, n, err := net.ParseCIDR(s)
@@ -198,10 +200,28 @@ func TestPrivateSubnetsSuggestion(t *testing.T) {
 		n.IP = ip
 		return n
 	}
-	got := privateSubnets([]net.Addr{mk("172.31.12.61/24"), mk("127.0.0.1/8"), mk("169.254.3.4/16"), mk("203.0.113.9/24"), mk("fd00::5/64"),
-		mk("10.1.2.3/8"), mk("172.31.12.99/24"), &net.UnixAddr{Name: "x", Net: "unix"}})
-	want := []netip.Prefix{netip.MustParsePrefix("172.31.12.0/24"), netip.MustParsePrefix("10.1.0.0/16")}
-	if !slices.Equal(got, want) {
-		t.Fatalf("got %v, want %v", got, want)
+	pfx := func(ss ...string) []netip.Prefix {
+		var out []netip.Prefix
+		for _, s := range ss {
+			out = append(out, netip.MustParsePrefix(s))
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name  string
+		addrs []net.Addr
+		want  []netip.Prefix
+	}{
+		{"private /24, duplicates, and everything that never qualifies", []net.Addr{mk("172.31.12.61/24"), mk("127.0.0.1/8"), mk("169.254.3.4/16"), mk("203.0.113.9/24"), mk("fd00::5/64"),
+			mk("172.31.12.99/24"), &net.UnixAddr{Name: "x", Net: "unix"}}, pfx("172.31.12.0/24")},
+		{"a /8 interface gets no suggestion", []net.Addr{mk("10.1.2.3/8")}, nil},
+		{"a /16 interface gets no suggestion", []net.Addr{mk("10.1.2.3/16")}, nil},
+		{"the default Docker bridge is not suggested, the LAN is", []net.Addr{mk("172.17.0.2/16"), mk("192.168.1.5/24")}, pfx("192.168.1.0/24")},
+		{"a /22 is the largest suggestion", []net.Addr{mk("172.31.12.5/22"), mk("172.31.8.5/21")}, pfx("172.31.12.0/22")},
+		{"a custom address pool of /24 is still suggested", []net.Addr{mk("172.30.0.2/24")}, pfx("172.30.0.0/24")},
+	} {
+		if got := privateSubnets(tc.addrs); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

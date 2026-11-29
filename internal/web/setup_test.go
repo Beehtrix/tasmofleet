@@ -15,6 +15,7 @@ import (
 
 type fakeSetup struct {
 	done bool
+	none bool // the machine has no subnet to suggest
 	svc  *sysconfig.Service
 }
 
@@ -24,15 +25,29 @@ func (f *fakeSetup) Finish(context.Context, string) error {
 	return nil
 }
 func (f *fakeSetup) Suggestions() []netip.Prefix {
+	if f.none {
+		return nil
+	}
 	return []netip.Prefix{netip.MustParsePrefix("192.168.7.0/24")}
 }
 func (f *fakeSetup) NetworksConfigured() bool { return len(f.svc.Snapshot().DeviceNetworks) > 0 }
 
 func setupHandlerEnv(t *testing.T) (*env, *sysconfig.Service, *fakeSetup) {
 	t.Helper()
+	return setupHandlerEnvWith(t, nil)
+}
+
+// setupHandlerEnvWith is setupHandlerEnv with more dependencies (discovery) and a say over the fake setup.
+func setupHandlerEnvWith(t *testing.T, mutate func(*Deps, *fakeSetup)) (*env, *sysconfig.Service, *fakeSetup) {
+	t.Helper()
 	fs := &fakeSetup{}
 	var svc *sysconfig.Service
-	e, svc2, _, _ := sysEnvWithDeps(t, func(d *Deps) { d.Setup = fs })
+	e, svc2, _, _ := sysEnvWithDeps(t, func(d *Deps) {
+		d.Setup = fs
+		if mutate != nil {
+			mutate(d, fs)
+		}
+	})
 	svc = svc2
 	fs.svc = svc
 	if _, err := svc.Apply(context.Background(), sysconfig.Request{Actor: "t", Clear: []string{"DEVICE_NETWORKS"}}); err != nil {
@@ -137,6 +152,105 @@ func TestSetupScanRanges(t *testing.T) {
 	}
 }
 
+var reScanBox = regexp.MustCompile(`<input type="checkbox" name="scan" value="1"( checked)?`)
+
+// scanBoxTicked reports whether the setup page renders the scan box ticked; it fails when there is no box.
+func scanBoxTicked(t *testing.T, body string) bool {
+	t.Helper()
+	m := reScanBox.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("the setup page has no scan box:\n%s", body)
+	}
+	return m[1] != ""
+}
+
+const wantScanTooWide = "A scan covers at most /22 (1,024 addresses) per range. Enter smaller ranges or untick the scan."
+
+// Why (#1325): "Scan these networks" used to drop every range above /22 after the settings were saved and
+// the setup was over, so Finish ended on the dashboard with no scan and no word. A refusal that comes after
+// the save is worse than none, so with the scan ticked the setup refuses the range itself, before anything
+// is stored; with the scan off a network above /22 stays legal (it is only the scan that cannot cover it).
+func TestSetupFinishRefusesAScanItCannotRun(t *testing.T) {
+	for _, nets := range []string{"10.0.0.0/16", "192.168.7.0/24,10.0.0.0/16"} {
+		fd := &fakeDiscovery{}
+		e, svc, fs := setupHandlerEnvWith(t, func(d *Deps, _ *fakeSetup) { d.Discovery = fd })
+		r, body := e.do(t, "POST", "/setup/finish", "admin", url.Values{"csrf": {"tok"}, "v.DEVICE_NETWORKS": {nets}, "scan": {"1"}})
+		if r.StatusCode != 422 || !strings.Contains(body, `id="err-v.DEVICE_NETWORKS"`) || !strings.Contains(body, wantScanTooWide) {
+			t.Fatalf("%s: a scan above /22 must be refused at the field: %d\n%s", nets, r.StatusCode, body)
+		}
+		if !strings.Contains(body, ">"+nets+"</textarea>") || !scanBoxTicked(t, body) {
+			t.Errorf("%s: a refused form keeps the typed networks and the ticked box", nets)
+		}
+		if len(svc.Snapshot().DeviceNetworks) != 0 || fs.done || len(fd.started) != 0 {
+			t.Errorf("%s: a refused form stores nothing, ends nothing and starts no scan (networks %v, done %v, scans %v)", nets, svc.Snapshot().DeviceNetworks, fs.done, fd.started)
+		}
+	}
+
+	t.Run("the same value without the scan saves", func(t *testing.T) {
+		fd := &fakeDiscovery{}
+		e, svc, fs := setupHandlerEnvWith(t, func(d *Deps, _ *fakeSetup) { d.Discovery = fd })
+		r, body := e.do(t, "POST", "/setup/finish", "admin", url.Values{"csrf": {"tok"}, "v.DEVICE_NETWORKS": {"10.0.0.0/16"}})
+		if r.StatusCode != 303 || !fs.done || len(svc.Snapshot().DeviceNetworks) != 1 || len(fd.started) != 0 {
+			t.Fatalf("a /16 device network without the scan: %d, done %v, scans %v\n%s", r.StatusCode, fs.done, fd.started, body)
+		}
+	})
+
+	t.Run("a /22 is the largest scan", func(t *testing.T) {
+		fd := &fakeDiscovery{}
+		e, svc, fs := setupHandlerEnvWith(t, func(d *Deps, _ *fakeSetup) { d.Discovery = fd })
+		r, body := e.do(t, "POST", "/setup/finish", "admin", url.Values{"csrf": {"tok"}, "v.DEVICE_NETWORKS": {"172.31.12.0/22"}, "scan": {"1"}})
+		if r.StatusCode != 303 || !fs.done || len(svc.Snapshot().DeviceNetworks) != 1 || len(fd.started) != 1 {
+			t.Fatalf("a /22 with the scan: %d, done %v, scans %v\n%s", r.StatusCode, fs.done, fd.started, body)
+		}
+	})
+
+	t.Run("a value the settings refuse keeps their message", func(t *testing.T) {
+		e, _, fs := setupHandlerEnvWith(t, func(d *Deps, _ *fakeSetup) { d.Discovery = &fakeDiscovery{} })
+		r, body := e.do(t, "POST", "/setup/finish", "admin", url.Values{"csrf": {"tok"}, "v.DEVICE_NETWORKS": {"not-a-cidr"}, "scan": {"1"}})
+		if r.StatusCode != 422 || strings.Contains(body, wantScanTooWide) || !strings.Contains(body, `id="err-v.DEVICE_NETWORKS"`) || fs.done {
+			t.Fatalf("an unparsable range: %d, done %v", r.StatusCode, fs.done)
+		}
+	})
+
+	t.Run("an IPv6 range is not scanned and not refused", func(t *testing.T) {
+		fd := &fakeDiscovery{}
+		e, _, fs := setupHandlerEnvWith(t, func(d *Deps, _ *fakeSetup) { d.Discovery = fd })
+		r, body := e.do(t, "POST", "/setup/finish", "admin", url.Values{"csrf": {"tok"}, "v.DEVICE_NETWORKS": {"fd00::/64"}, "scan": {"1"}})
+		if r.StatusCode != 303 || !fs.done || len(fd.started) != 0 {
+			t.Fatalf("an IPv6 network with the scan: %d, done %v, scans %v\n%s", r.StatusCode, fs.done, fd.started, body)
+		}
+	})
+}
+
+// Why (#1325): the scan box is ticked beforehand only when there is a range to scan. With nothing to suggest the
+// field is empty, and a ticked box over an empty field promises a scan that cannot happen. A box the admin posted
+// stays as posted: a refused form must not change it under their hands.
+func TestSetupPreticksTheScanOnlyWithASuggestion(t *testing.T) {
+	fd := &fakeDiscovery{}
+	e, _, _ := setupHandlerEnvWith(t, func(d *Deps, fs *fakeSetup) { d.Discovery = fd; fs.none = true })
+	_, body := e.do(t, "GET", "/setup", "admin", nil)
+	if scanBoxTicked(t, body) {
+		t.Error("nothing is suggested, yet the scan box is ticked")
+	}
+	if !strings.Contains(body, `placeholder="192.168.1.0/24"></textarea>`) {
+		t.Errorf("with nothing suggested the field is empty and shows its placeholder:\n%s", body)
+	}
+	r, body := e.do(t, "POST", "/setup/finish", "admin", url.Values{"csrf": {"tok"}, "v.DEVICE_NETWORKS": {"not-a-cidr"}, "scan": {"1"}})
+	if r.StatusCode != 422 || !scanBoxTicked(t, body) {
+		t.Errorf("a refused form keeps the box as posted: %d", r.StatusCode)
+	}
+	r, body = e.do(t, "POST", "/setup/finish", "admin", url.Values{"csrf": {"tok"}, "v.DEVICE_NETWORKS": {"not-a-cidr"}})
+	if r.StatusCode != 422 || scanBoxTicked(t, body) {
+		t.Errorf("a refused form keeps an unticked box unticked: %d", r.StatusCode)
+	}
+
+	e, _, _ = setupHandlerEnvWith(t, func(d *Deps, _ *fakeSetup) { d.Discovery = fd })
+	_, body = e.do(t, "GET", "/setup", "admin", nil)
+	if !scanBoxTicked(t, body) || !strings.Contains(body, "192.168.7.0/24") {
+		t.Error("with a suggestion the field holds it and the scan box is ticked")
+	}
+}
+
 func setupAccountBody(t *testing.T, d auth.SetupAccountData) string {
 	t.Helper()
 	w := httptest.NewRecorder()
@@ -152,8 +266,12 @@ func TestSetupStepOneWithoutTokenHasNoForm(t *testing.T) {
 		if strings.Contains(body, "<form") || strings.Contains(body, `name="password"`) {
 			t.Errorf("invalid=%v: a form without a token", invalid)
 		}
-		if !strings.Contains(body, "TasmoFleet log") || !strings.Contains(body, "docker logs") {
+		if !strings.Contains(body, "TasmoFleet log") || !strings.Contains(body, "docker logs tasmofleet") {
 			t.Errorf("invalid=%v: the page does not say where the link is", invalid)
+		}
+		// #1325: the command names the container; anyone who named theirs differently must be told to change it.
+		if !strings.Contains(body, "Use your container’s name if you named it differently.") {
+			t.Errorf("invalid=%v: the page does not say the container name may differ", invalid)
 		}
 		if invalid != strings.Contains(body, "That link is not valid.") {
 			t.Errorf("invalid=%v: wrong token state", invalid)

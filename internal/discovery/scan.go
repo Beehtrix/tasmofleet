@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/bits"
 	"net/netip"
 	"sync"
 
@@ -17,6 +18,13 @@ import (
 
 // MaxScanAddresses is the most addresses all CIDRs of one scan may span.
 const MaxScanAddresses = 1024
+
+// FitsOneScan reports whether prefix p alone spans at most MaxScanAddresses addresses, the limit of one range
+// of a scan (a /22 for IPv4). It is the one place that limit is written: the scan, the scan page and the setup
+// ask it instead of keeping a prefix length of their own.
+func FitsOneScan(p netip.Prefix) bool {
+	return p.IsValid() && p.Addr().BitLen()-p.Bits() <= bits.Len(MaxScanAddresses)-1
+}
 
 const keepScans = 5 // finished scans kept for display
 
@@ -61,10 +69,10 @@ func planScan(cidrs []netip.Prefix, nets []netip.Prefix) ([]netip.Addr, error) {
 		if !inside {
 			return nil, fmt.Errorf("%w: %s is outside the device networks", ErrScanRange, p)
 		}
-		host := p.Addr().BitLen() - p.Bits()
-		if host > 10 {
+		if !FitsOneScan(p) {
 			return nil, fmt.Errorf("%w: %s spans more than %d addresses", ErrScanRange, p, MaxScanAddresses)
 		}
+		host := p.Addr().BitLen() - p.Bits()
 		total += 1 << host
 		if total > MaxScanAddresses {
 			return nil, fmt.Errorf("%w: more than %d addresses in total", ErrScanRange, MaxScanAddresses)
