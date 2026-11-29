@@ -36,6 +36,7 @@ type dashView struct {
 	Base, CSRF string
 	Total      int
 	Sub        string
+	Simple     bool // Simple mode (#1051): the empty text does not claim a policy that the page does not show
 	// AddHref is the "Add devices" button (admins); empty hides it. NewUpdate likewise.
 	AddHref, NewUpdate string
 	Tiles              []ui.StatTileData
@@ -127,7 +128,7 @@ func (h *handler) dashboard(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		devs[row.Device.ID] = row.Device
 	}
-	d := dashView{Base: v.Base, CSRF: v.CSRF, Total: len(rows), Empty: len(rows) == 0}
+	d := dashView{Base: v.Base, CSRF: v.CSRF, Total: len(rows), Empty: len(rows) == 0, Simple: v.Simple}
 	d.Sub = fmt.Sprintf("%d %s", len(rows), noun(len(rows), "device", "devices"))
 	if v.IsAdmin {
 		d.AddHref = v.Base + "/devices/new" // the page that carries the ways to add (scan, by hand, import)
@@ -136,10 +137,21 @@ func (h *handler) dashboard(w http.ResponseWriter, r *http.Request) {
 		// update, and its one first action is Add devices (#1109).
 		d.NewUpdate = v.Base + "/updates/new"
 	}
-	d.Tiles = dashTiles(v.Base, s)
+	tiles := s
+	if v.Simple { // no policy tile in Simple mode (#1051); the summary itself, which the facts and the list share, stays as it is
+		tiles.HasPolicy = false
+	}
+	d.Tiles = dashTiles(v.Base, tiles)
 	d.OK, d.Off, d.Unk = s.Online, s.Offline, s.Unknown
 	now := h.d.Clock.Now()
-	d.AttTitle, d.Att = dashNeedsAttention(v.Base, v.CSRF, now, rows, facts, h.channelWindow(), h.brokerACLOpen(), props, devs)
+	attRows := rows
+	if v.Simple { // no policy reason in Simple mode (#1051): a device is not listed for it, nor counted; the rows stay as they are
+		attRows = slices.Clone(rows)
+		for i := range attRows {
+			attRows[i].Deviations = 0
+		}
+	}
+	d.AttTitle, d.Att = dashNeedsAttention(v.Base, v.CSRF, now, attRows, facts, h.channelWindow(), h.brokerACLOpen(), props, devs)
 	d.TxnCard = v.Features.Transactions || len(txs) > 0 || plans.N > 0
 	d.Plans = plans
 	d.Cards, d.Rows = dashTxnEntries(v.Base, now, txs)

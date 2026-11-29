@@ -40,6 +40,11 @@ type ShellData struct {
 	// Features switch menu entries on; a missing service has no page.
 	Transactions, Firmware, Policy, Discovery, SysConfig, Snapshots, Backups bool
 
+	// Simple is Simple mode (#1051): the views leave out what an everyday user does not need (Policy, TasmoFleet
+	// backup, Audit log). It only hides: it is no permission, and a page left out of the menu still opens by its
+	// address. Filled from the handler's one simpleMode method; nothing but view builders may read it.
+	Simple bool
+
 	// Asset maps a static file name to its hashed name (file?v=hash), so a new build changes the URL.
 	Asset func(name string) string
 }

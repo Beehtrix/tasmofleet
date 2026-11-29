@@ -217,7 +217,7 @@ func (h *handler) renderSettings(w http.ResponseWriter, r *http.Request, status 
 // policyWants reads the device's deviations from the policy report (values already read;
 // nothing is sent): setting key -> the value the rule expects.
 func (h *handler) policyWants(r *http.Request, id model.DeviceID) map[string]string {
-	if h.d.Policy == nil {
+	if h.d.Policy == nil || h.simpleMode(r) { // Simple mode (#1051): no "Policy expects" hint
 		return nil
 	}
 	rep, err := h.d.Policy.Report(r.Context(), actor(r), false)

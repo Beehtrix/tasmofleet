@@ -74,7 +74,8 @@ func navItemKey(nav string) string {
 
 // Groups lists the groups and the pages of the navigation this user may open (#1106). The switched-on features
 // decide (a missing service has no page, so it has no entry), and so does the role: an admin-only page is no entry
-// for anybody else, and a group left without an entry is not shown (an operator has no System group). The pages
+// for anybody else, and a group left without an entry is not shown (an operator has no System group). Simple mode
+// leaves out Policy, TasmoFleet backup and Audit log (#1051); the pages stay (see ShellData.Simple). The pages
 // still enforce their own permission (403); the menu only stops offering what would refuse. Each page has one
 // entry: Add devices is the Devices list's button and the style guide is linked from About, not entries of their own.
 func (d ShellData) Groups() []NavGroupData {
@@ -101,7 +102,7 @@ func (d ShellData) Groups() []NavGroupData {
 	add("dashboard", entry{"dashboard", "Dashboard", "/", true, false})
 	add("devices",
 		entry{"devices", "List", "/devices", true, false},
-		entry{"policy", "Policy", "/policy", d.Policy, false},
+		entry{"policy", "Policy", "/policy", d.Policy && !d.Simple, false},
 		entry{"backups", "Device backups", "/devices/backups", d.Backups, false},
 	)
 	add("updates",
@@ -110,8 +111,8 @@ func (d ShellData) Groups() []NavGroupData {
 	)
 	add("system",
 		entry{"settings", "Settings", "/settings/system", d.SysConfig, true},
-		entry{"snapshots", "TasmoFleet backup", "/settings/system/snapshots", d.Snapshots, true},
-		entry{"audit", "Audit log", "/audit", true, true},
+		entry{"snapshots", "TasmoFleet backup", "/settings/system/snapshots", d.Snapshots && !d.Simple, true},
+		entry{"audit", "Audit log", "/audit", !d.Simple, true},
 		entry{"users", "Users", "/users", true, true},
 		entry{"about", "About", "/about", true, true},
 	)

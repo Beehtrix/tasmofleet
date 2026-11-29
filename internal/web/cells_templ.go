@@ -1004,7 +1004,7 @@ func (h *handler) deviceRows(d rowsData) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if row.Deviations > 0 {
+			if n := d.devs(row); n > 0 {
 				var templ_7745c5c3_Var46 string
 				templ_7745c5c3_Var46, templ_7745c5c3_Err = templ.JoinStringErrs(" ")
 				if templ_7745c5c3_Err != nil {
@@ -1014,7 +1014,7 @@ func (h *handler) deviceRows(d rowsData) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = ui.BadgeOf(ui.BadgeData{Tone: ui.ToneWarn, Label: ui.OffPolicy(row.Deviations), Class: "dv-devs", Title: "Settings of this device that differ from the policy"}).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = ui.BadgeOf(ui.BadgeData{Tone: ui.ToneWarn, Label: ui.OffPolicy(n), Class: "dv-devs", Title: "Settings of this device that differ from the policy"}).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

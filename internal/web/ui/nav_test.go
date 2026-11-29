@@ -80,6 +80,38 @@ func TestMenuHasOneEntryPerPageNamedByItsObject(t *testing.T) {
 	}
 }
 
+// Why (#1051): Simple mode is for people who run a few devices and never write a policy, a backup schedule or read an
+// audit trail. The menu must not offer those three pages there, in the top bar and in the phone drawer (/nav), while
+// Full stays exactly as it was: the mode only hides, so every other entry and the group's first page are unchanged.
+func TestSimpleNavHidesPolicyBackupAudit(t *testing.T) {
+	full := "Dashboard[Dashboard;]Devices[List;Policy;Device backups;]Updates[Activity;Firmware;]System[Settings;TasmoFleet backup;Audit log;Users;About;]"
+	simple := "Dashboard[Dashboard;]Devices[List;Device backups;]Updates[Activity;Firmware;]System[Settings;Users;About;]"
+	if got := labels(admin().Groups()); got != full {
+		t.Errorf("Full menu changed\n got %s\nwant %s", got, full)
+	}
+	d := admin()
+	d.Simple = true
+	if got := labels(d.Groups()); got != simple {
+		t.Errorf("Simple menu\n got %s\nwant %s", got, simple)
+	}
+	d.Nav, d.Path = "devices", "/devices"
+	for name, html := range map[string]string{"top bar": render(t, d), "drawer": drawer(t, d)} {
+		for _, link := range []string{`href="/policy"`, `href="/settings/system/snapshots"`, `href="/audit"`} {
+			if strings.Contains(html, link) {
+				t.Errorf("the Simple %s offers %s", name, link)
+			}
+		}
+		if !strings.Contains(html, `href="/devices/backups"`) || !strings.Contains(html, `href="/settings/system"`) {
+			t.Errorf("the Simple %s lost an entry that stays", name)
+		}
+	}
+	op := operator()
+	op.Simple = true
+	if got, want := labels(op.Groups()), "Dashboard[Dashboard;]Devices[List;Device backups;]Updates[Activity;Firmware;]"; got != want {
+		t.Errorf("Simple operator menu\n got %s\nwant %s", got, want)
+	}
+}
+
 // Why (#1106, decision 1): an operator's menu holds only pages they may open. Entries that answer 403 sent them
 // to a refusal, and the System group, all of whose pages are admin-only, led them to the style guide. The pages
 // still refuse on their own (403); the menu only stops offering them, and a group left empty is not shown.

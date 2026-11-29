@@ -197,6 +197,10 @@ type Deps struct {
 	Database              DBInfoer // optional: About's database row (N13)
 	// StaleAfter is the configured silence after which a device is stale (tooltip text only); nil = the default.
 	StaleAfter func() time.Duration
+	// SimpleMode says whether the views are in Simple mode (#1051): they leave out Policy, TasmoFleet backup, Audit
+	// log and what belongs to them. Optional: nil is Full, the only mode until the setting exists. It only hides;
+	// no permission, check or guard may read it (see simpleMode).
+	SimpleMode func() bool
 	// CRWarnPercent is the share of the settings text area (StatusFWR CR) above which the Identity
 	// card warns (system setting CR_WARN_PERCENT); nil = 90. The Make compliant preview does not
 	// use it: it warns when the plan's text values no longer fit.
@@ -426,6 +430,7 @@ type view struct {
 	Crumbs   []ui.Crumb
 	Version  string // the running version, as About prints it (shell header)
 	News     int    // releases new since the user last opened What's new (N5, avatar dot)
+	Simple   bool   // Simple mode for this request (h.simpleMode); only view builders read it, never a permission or guard
 	Features struct{ Updates, Transactions, Firmware, Policy, Settings, Import, Discovery, DeviceCmd, SysConfig, Snapshots, Backups, BulkCommand, BulkBackup, BulkRestart bool }
 	Banner   string // a standing notice for admins, e.g. no device networks yet
 	Static   bool   // style guide only: partials render their open variant (data-static)
@@ -475,7 +480,7 @@ func (h *handler) view(r *http.Request, title, nav string, data any) view {
 	v := view{
 		Title: title, Nav: nav, Base: httpx.BasePath(r.Context()), CSRF: h.d.Guard.CSRFToken(r),
 		User: p, IsAdmin: p.Role >= model.RoleAdmin, RoleName: roleName(p.Role),
-		Flash: flashOf(r.URL.Query()), Data: data, Path: r.URL.Path,
+		Flash: flashOf(r.URL.Query()), Data: data, Path: r.URL.Path, Simple: h.simpleMode(r),
 	}
 	if p.Method != auth.ModeLocal {
 		// A name an SSO or proxy user chose replaces the one the identity provider sends in the header

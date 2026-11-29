@@ -603,7 +603,10 @@ func (h *handler) overviewOf(r *http.Request, v view, d model.Device, just *rela
 	p.Tabs = h.headWith(v, d, hl, running, "overview", tf, tp, tpOK)
 	facts := h.factsOf(ctx, d)
 	tele := h.telemetryOf(d.ID)
-	in := overviewIn{Dev: d, Health: hl, Tele: tele, Facts: facts, HTTP: shown, Policy: h.policyOf(r, v, d.ID), Now: h.d.Clock.Now()}
+	in := overviewIn{Dev: d, Health: hl, Tele: tele, Facts: facts, HTTP: shown, Now: h.d.Clock.Now()}
+	if !v.Simple { // Simple mode (#1051): no Policy tile, so no policy read either
+		in.Policy = h.policyOf(r, v, d.ID)
+	}
 	brokerRow, otherBroker := h.otherBrokerRow(d, hl, tf.HTTP.State == transport.HTTPOK, in.Now)
 	in.OtherBroker = otherBroker
 	off := p.Tabs.offline() // an update silences the device on purpose: that is not "offline"
@@ -629,7 +632,9 @@ func (h *handler) overviewOf(r *http.Request, v view, d model.Device, just *rela
 	p.Ident.Why = p.Tabs.readsAPIOff()
 	p.Conn = connOf(in)
 	p.Addr = addressRows(d, facts, off)
-	if tpOK {
+	// Simple mode (#1051) leaves the card's path folds out (p.Paths nil: the card keeps its address block). Only the path folds
+	// are dropped: tpOK, pf.Paths and the tabs' reasons (applyPaths) are the real ones in both modes.
+	if tpOK && !v.Simple {
 		p.Paths = pathCardOf(v, d, tf, tp, p.Tabs, h.pwViewOf(ctx, v, d, tf, tp))
 		if shown != tf.HTTP { // the card says what the tile says (shownHTTP)
 			shownFacts := tf

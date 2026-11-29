@@ -76,6 +76,16 @@ type rowsData struct {
 	Rows    []deviceRow
 	None    bool   // the inventory is empty (not just filtered to nothing)
 	AddHref string // where Add devices leads for an admin, empty for everyone else
+	Simple  bool   // Simple mode (#1051): no policy badge; the one rule is devs
+}
+
+// devs is how many policy deviations the row's badge counts: none in Simple mode (#1051), which leaves the badge out
+// of the table and of the phone cards. The one place that rule lives; the row's Deviations itself stays the data.
+func (d rowsData) devs(r deviceRow) int {
+	if d.Simple {
+		return 0
+	}
+	return r.Deviations
 }
 
 type deviceFilter struct{ Q, Health, Family, Tag, Chip string }
@@ -234,12 +244,15 @@ func (h *handler) devicesPageData(r *http.Request, v view) (devicesPage, error) 
 	p := devicesPage{
 		Filter: f, Query: ts.values(f.values()).Encode(), Rows: shown, Sort: ts,
 		RowsData: rowsData{Base: base, Select: h.d.DeviceCmd != nil, Rows: shown,
-			Admin: v.IsAdmin, Console: h.d.DeviceCmd != nil},
+			Admin: v.IsAdmin, Console: h.d.DeviceCmd != nil, Simple: v.Simple},
 	}
 	p.RowsData.None = len(rows) == 0
 	p.Summary = h.fleetSummaryFor(r.Context(), v, rows, facts)
 	if _, ok := h.d.Backups.(BackupStorage); !ok { // nothing to filter on: no chip that is always 0
 		p.Summary.Chips = slices.DeleteFunc(p.Summary.Chips, func(c chipCount) bool { return c.Key == chipNoBackup })
+	}
+	if v.Simple { // the chip's filter still works by its address (?chip=noncompliant); it is only not offered (#1051), unless it is on: then it stays, Current, so the narrowed list has a visible reason (All clears it)
+		p.Summary.Chips = slices.DeleteFunc(p.Summary.Chips, func(c chipCount) bool { return c.Key == chipNonCompliant && p.Filter.Chip != chipNonCompliant })
 	}
 	if v.IsAdmin {
 		p.RowsData.AddHref = base + "/devices/new"

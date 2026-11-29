@@ -24,9 +24,19 @@ func shellData(v view) ui.ShellData {
 		Flash: v.Flash, Banner: v.Banner, Live: v.Live, EventSeq: v.EventSeq, Theme: v.Theme, News: v.News, Version: v.Version,
 		Transactions: v.Features.Transactions, Firmware: v.Features.Firmware, Policy: v.Features.Policy,
 		Discovery: v.Features.Discovery, SysConfig: v.Features.SysConfig, Snapshots: v.Features.Snapshots, Backups: v.Features.Backups,
-		Crumbs: v.Crumbs,
-		Asset:  asset,
+		Crumbs: v.Crumbs, Simple: v.Simple,
+		Asset: asset,
 	}
+}
+
+// simpleMode is the one place that says whether this request's views are in Simple mode (#1051). The mode only hides:
+// h.view copies the answer into view.Simple and shellData into ui.ShellData, and the view builders read it from there.
+// No permission, CSRF, lock, guard, check or masking may read it, and the routes and handlers do not change, so a
+// hidden page opened by its address works exactly as in Full (simplemode_source_test.go enforces who may refer to it).
+// It is false until the setting exists: part 2 of #1051 sets Deps.SimpleMode in internal/app, once, from the stored
+// choice; what happens when that choice cannot be read must then be Full, so nothing is hidden.
+func (h *handler) simpleMode(*http.Request) bool {
+	return h.d.SimpleMode != nil && h.d.SimpleMode()
 }
 
 // trailOf is the whole trail of a page, for an htmx out-of-band swap that must replace the page's trail:

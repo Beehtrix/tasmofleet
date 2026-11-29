@@ -40,7 +40,11 @@ templ dashboardPage(d dashView) {
 					@ui.ListCard(d.AttTitle, "All devices", d.Base+"/devices") {
 						@ui.AttentionList(d.Att)
 						if len(d.Att.Props) == 0 && len(d.Att.Groups) == 0 {
-							<p class="dash-none">Nothing needs attention: every device answers and follows the policy.</p>
+							if d.Simple {
+								<p class="dash-none">Nothing needs attention: every device answers.</p>
+							} else {
+								<p class="dash-none">Nothing needs attention: every device answers and follows the policy.</p>
+							}
 						}
 					}
 				}
