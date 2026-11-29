@@ -26,7 +26,7 @@ test("Devices, Backups: a reset shows the default at once, the schedule stays on
   // a schedule that is on, with a kept count and a protection age that differ from their defaults
   await page.locator("input[name='v.BACKUP_DAYS'][value='mon']").check();
   await page.locator("input[name='v.BACKUP_KEEP']").fill("5");
-  await page.locator("input[name='v.BACKUP_MAX_AGE']").fill("48h");
+  await page.locator("input[name='v.BACKUP_MAX_AGE']").fill("2"); // two days: the field takes whole days (#1114)
   await page.getByRole("button", { name: "Save settings" }).click();
   await page.goto(app.url + "/devices/backups");
   await openSchedule(page);
@@ -36,7 +36,7 @@ test("Devices, Backups: a reset shows the default at once, the schedule stays on
   // the days have no Reset: their default would be "no day", which unticking them does
   await expect(page.locator("input[name='clear.BACKUP_DAYS']")).toHaveCount(0);
 
-  for (const [key, was, def] of [["BACKUP_KEEP", "5", "10"], ["BACKUP_MAX_AGE", "48h", "720h"]]) {
+  for (const [key, was, def] of [["BACKUP_KEEP", "5", "10"], ["BACKUP_MAX_AGE", "2", "30"]]) {
     const input = page.locator(`input[name='v.${key}']`);
     await expect(input).toHaveValue(was);
     await reset(page, key).click();
@@ -60,7 +60,7 @@ test("Devices, Backups: a reset shows the default at once, the schedule stays on
   await page.getByRole("button", { name: "Save settings" }).click();
   await page.goto(app.url + "/devices/backups");
   await expect(page.locator("input[name='v.BACKUP_KEEP']")).toHaveValue("10");
-  await expect(page.locator("input[name='v.BACKUP_MAX_AGE']")).toHaveValue("720h");
+  await expect(page.locator("input[name='v.BACKUP_MAX_AGE']")).toHaveValue("30");
   await expect(page.locator("input[name='v.BACKUP_DAYS'][value='mon']")).toBeChecked();
 });
 
@@ -179,7 +179,7 @@ test("a narrow field says Reset to default in words and reads Undo when ticked, 
   await page.goto(app.url + "/devices/backups");
   await openSchedule(page);
   await page.locator("input[name='v.BACKUP_KEEP']").fill("5");
-  await page.locator("input[name='v.BACKUP_MAX_AGE']").fill("48h");
+  await page.locator("input[name='v.BACKUP_MAX_AGE']").fill("2"); // two days: the field takes whole days (#1114)
   await page.getByRole("button", { name: "Save settings" }).click();
   await page.goto(app.url + "/devices/backups");
   await openSchedule(page);
@@ -201,7 +201,7 @@ test("a narrow field says Reset to default in words and reads Undo when ticked, 
     return r.getBoundingClientRect().width;
   });
   expect(textW).toBeGreaterThan(60);
-  // two narrow fields side by side in a half-width card: the label stays on one line (the reset drops under it
+  // a narrow field in a half-width card: the label stays on one line (the reset drops under it
   // when label, info button and words do not fit) instead of breaking into one word per line
   const lblH = await field(page, "BACKUP_KEEP").locator(".lbl").evaluate((e) => e.getBoundingClientRect().height);
   expect(lblH).toBeLessThan(20);

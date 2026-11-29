@@ -283,7 +283,7 @@ Also: [desktop, dark](../design/styleguide/buttons-desktop-dark.png) · [phone, 
 
 ### Badges, status dots and avatars
 
-Badges are 20 px tinted labels (`500 11.5px`, radius 5) for states, results and counters. A status is a dot with its word (Online / Offline / Unknown), never the colour alone. Tones: ok, warn, danger, neutral, accent (`.t-*` classes); an unknown tone renders neutral. The avatar shows the initials; its colour follows the username, so a user keeps one colour everywhere.
+Badges are 20 px tinted labels (`500 11.5px`, radius 5) for states, results and counters. A status is a dot with its word (Online / Offline / Unknown), never the colour alone. Tones: ok, warn, danger, neutral, accent (`.t-*` classes); an unknown tone renders neutral. The avatar shows the initials; its colour follows the username, so a user keeps one colour everywhere. A setting that applies only after the container restarts carries one "Needs restart" badge in its label row, never in a card header (#1114): neutral while nothing waits, warning while its stored value waits for the restart.
 
 A badge never leaves its cell: in a list, the badges of a row stack in their own cell, and the badge column is
 at least as wide as the longest badge (the users list: 140 px, every row a subgrid of one column set).
@@ -852,7 +852,7 @@ The structure deviations S1-S7 are listed with their reasons in the plan (sectio
    About and is no menu entry (#1106: a developer's page, not a task).
 2. S2: the Columns chooser pins left or right (F5, P2).
 3. S3: the policy live check can be paused (N3, N21).
-4. S4: About is full width: the version band, the components as a 2x2 grid, the effective configuration always visible in two tables (#351), and the source line below.
+4. S4: About is full width: the version band, the components as a 2x2 grid and the source line below. The effective configuration left About (#1114): Settings, Advanced lists it once, as one table of key, value and source (Container or Default), keys on one line; About links to it for admins.
 5. S5: the phone drawer ends with a foot that stays in view while the list scrolls (the whole drawer scrolls on a screen too short for three rows): Account, What's new, the Light / Dark / Auto switch and Sign out; the avatar opens the account sheet, not the drawer (#1077).
 6. S6: the live indicator and the connection banners only on pages that hold the event stream.
 7. S7: the navigation shows each role the pages it may open (#1106); pages enforce their permission. The style guide

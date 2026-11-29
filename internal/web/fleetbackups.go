@@ -638,7 +638,7 @@ func (r fleetRow) ResultTitle() string {
 }
 
 // fleetScheduleLine is the retention under the schedule's days and time: what is kept per device, and how
-// old a backup must be before pruning may take it.
+// long a backup is protected from deletion, whatever the count (nothing is said when no age protects).
 func fleetScheduleLine(c sysCard) string {
 	var keep, age string
 	for _, row := range c.Rows {
@@ -649,7 +649,10 @@ func fleetScheduleLine(c sysCard) string {
 			age = fleetScheduleValue(row)
 		}
 	}
-	return keep + " kept per device · never pruned younger than " + age + "."
+	if age == "" || age == "0 days" {
+		return keep + " kept per device."
+	}
+	return keep + " kept per device · backups younger than " + age + " are never deleted."
 }
 
 // orphanSummary counts the backups of deleted devices, how many of them are kept and what they take.

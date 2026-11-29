@@ -2639,9 +2639,9 @@ func fleetScheduleReadOnly(p sysPage, c sysCard) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var116 string
-				templ_7745c5c3_Var116, templ_7745c5c3_Err = templ.JoinStringErrs(fleetScheduleLabel(row))
+				templ_7745c5c3_Var116, templ_7745c5c3_Err = templ.JoinStringErrs(sysLabel(row))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/fleetbackups.templ`, Line: 502, Col: 65}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/fleetbackups.templ`, Line: 502, Col: 55}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var116))
 				if templ_7745c5c3_Err != nil {
@@ -2679,20 +2679,6 @@ func fleetScheduleReadOnly(p sysPage, c sysCard) templ.Component {
 	})
 }
 
-func fleetScheduleLabel(row sysRow) string {
-	switch row.Key {
-	case "BACKUP_DAYS":
-		return "Days"
-	case "BACKUP_TIME":
-		return "Time"
-	case "BACKUP_KEEP":
-		return "Kept per device"
-	case "BACKUP_MAX_AGE":
-		return "Never prune younger than"
-	}
-	return row.Label
-}
-
 func fleetScheduleValue(row sysRow) string {
 	switch row.Key {
 	case "BACKUP_DAYS":
@@ -2705,7 +2691,7 @@ func fleetScheduleValue(row sysRow) string {
 		}
 		return strings.Join(days, ", ")
 	}
-	return row.Value
+	return sysValueText(row.Key, row.Value)
 }
 
 // fleetScheduleNote is what the schedule form cannot say by itself: whose clock the time is on and when
@@ -2761,7 +2747,7 @@ func sysScheduleNote(zone string, on bool, now, next time.Time) templ.Component 
 		var templ_7745c5c3_Var120 string
 		templ_7745c5c3_Var120, templ_7745c5c3_Err = templ.JoinStringErrs(zone)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/fleetbackups.templ`, Line: 549, Col: 41}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/fleetbackups.templ`, Line: 535, Col: 41}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var120))
 		if templ_7745c5c3_Err != nil {
@@ -2775,7 +2761,7 @@ func sysScheduleNote(zone string, on bool, now, next time.Time) templ.Component 
 			var templ_7745c5c3_Var121 string
 			templ_7745c5c3_Var121, templ_7745c5c3_Err = templ.JoinStringErrs(" Next run ")
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/fleetbackups.templ`, Line: 551, Col: 17}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/fleetbackups.templ`, Line: 537, Col: 17}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var121))
 			if templ_7745c5c3_Err != nil {
@@ -2810,7 +2796,7 @@ func sysScheduleNote(zone string, on bool, now, next time.Time) templ.Component 
 			var templ_7745c5c3_Var122 string
 			templ_7745c5c3_Var122, templ_7745c5c3_Err = templ.JoinStringErrs(ui.StampRelativeText(now, next))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/fleetbackups.templ`, Line: 551, Col: 103}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/fleetbackups.templ`, Line: 537, Col: 103}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var122))
 			if templ_7745c5c3_Err != nil {

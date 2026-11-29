@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -649,43 +650,40 @@ func TestNotFoundAndBadID(t *testing.T) {
 	}
 }
 
-func TestAboutMasksConfigAndShowsVersion(t *testing.T) {
+func TestAboutShowsTheVersion(t *testing.T) {
 	e := setup(t)
 	_, body := e.do(t, "GET", "/about", "admin", nil)
-	if !strings.Contains(body, "v-test") || !strings.Contains(body, "***") {
+	if !strings.Contains(body, "v-test") {
 		t.Fatalf("about: %s", body)
 	}
 }
 
-// Why (#351): the 60-odd effective settings were hidden behind a disclosure; they are the
-// reason to open About, so they are always visible in two tables side by side (order kept, the
-// first half left), values in monospace as in Advanced. The version card offers only "What's new"; the
-// style guide is a link in Licence and links (TestAboutIsWhereTheStyleguideIsLinked).
-func TestAboutShowsConfigInTwoTablesWithoutDisclosure(t *testing.T) {
-	e := setup(t)
+// Why (#1114, A6-037): About printed all 89 settings, 7,500 px on a phone, and Settings, Advanced printed a subset of
+// them again, each in its own words (empty or not set, 2h or 2h 0m). A support dump is not an About page. The table
+// lives in one place; About names that place for an admin and shows no configuration, not even a masked secret.
+func TestAboutHoldsNoConfigurationAndLinksToAdvanced(t *testing.T) {
+	e, _, _, _ := sysEnv(t, true)
 	_, body := e.do(t, "GET", "/about", "admin", nil)
-	if strings.Contains(body, `class="fold about-config"`) || strings.Contains(body, "<summary>Effective configuration") {
-		t.Error("the effective configuration is behind a disclosure again")
+	for _, gone := range []string{"<table", `id="card-config"`, "Effective configuration", "TASMOFLEET_OIDC_CLIENT_SECRET", "***", `class="cset"`} {
+		if strings.Contains(body, gone) {
+			t.Errorf("About still holds the configuration: %q", gone)
+		}
 	}
-	i := strings.Index(body, `id="card-config"`)
-	if i < 0 {
-		t.Fatal("no effective configuration card")
+	if !strings.Contains(body, `<a href="/tf/settings/system?tab=advanced#card-container">Settings, Advanced</a>`) {
+		t.Error("About does not lead an admin to the configuration on Settings, Advanced")
 	}
-	card := body[i:]
-	card = card[:strings.Index(card, "</section>")]
-	if n := strings.Count(card, "<table "); n != 2 {
-		t.Errorf("config card has %d tables, want 2 side by side", n)
+	if _, op := e.do(t, "GET", "/about", "operator", nil); strings.Contains(op, "settings/system") {
+		t.Error("About links an operator to a page that is for admins")
 	}
-	if !strings.Contains(card, "Effective configuration (") {
-		t.Error("the card lost its heading")
+	// the page's own header, like every System page (A6-038)
+	if !strings.Contains(body, `<div class="pghead"><div class="pghead-t"><h1>About</h1>`) || strings.Contains(body, "about-head") {
+		t.Error("About does not use ui.PageHeader")
 	}
-	a := body[strings.Index(body, `class="about-actions"`):]
-	if strings.Contains(a[:strings.Index(a, "</div>")], "Styleguide") {
-		t.Error("the version card still has a Styleguide button")
-	}
-	// a configured value is code, like the Advanced tab
-	if !strings.Contains(card, `<code>`) {
-		t.Error("config values are not in monospace")
+	// two links open another site in a new tab: a screen reader hears that too
+	for _, name := range []string{"Source", "Licence"} {
+		if !regexp.MustCompile(`target="_blank"[^>]*>` + name + `<span class="sr-only"> \(opens in a new tab\)</span></a>`).MatchString(body) {
+			t.Errorf("the %s link opens a new tab without saying so", name)
+		}
 	}
 }
 

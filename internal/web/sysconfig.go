@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/a-h/templ"
 
@@ -52,11 +53,18 @@ func (h *handler) registerSysConfig(route func(string, func(http.Handler) http.H
 
 type sysRow struct {
 	sysconfig.FieldState
-	Posted        string // what the admin typed, shown again after an error
-	Err           string
-	InRestartCard bool     // the card header carries the Restart badge for all of its settings
-	Focus         bool     // the first refused input of the shown tab: it takes the focus (markFocus)
-	Deps          []sysRow // settings that only matter while this switch is on (see sysFieldCopy.Dep)
+	Posted string // what the admin typed, shown again after an error
+	Err    string
+	Focus  bool     // the first refused input of the shown tab: it takes the focus (markFocus)
+	Deps   []sysRow // settings that only matter while this switch is on (see sysFieldCopy.Dep)
+}
+
+// sysPending is a stored setting that waits for a restart of the container, as the banner words it: the value
+// the process runs with and the one that is stored. Both come from FieldState, which shows nothing for a secret and
+// no user information in a URL, so the banner can say what will change without showing a credential.
+type sysPending struct {
+	Label, Running, Stored string
+	Secret                 bool
 }
 
 // ErrField is the input name of a row with an error (the field-error pattern
@@ -98,7 +106,7 @@ type sysPage struct {
 	Tabs         []sysTab
 	ReadOnly     []sysconfig.Row
 	Skipped      map[string]string
-	Pending      []string // keys that wait for a restart
+	Pending      []sysPending // settings that wait for a restart, in page order
 	Error        string
 	Refused      map[string]string // the settings the server refused, by key, and why (a refused save); the page shows them at their inputs
 	NeedStepUp   bool
@@ -144,7 +152,7 @@ func (h *handler) sysData(r *http.Request, posted map[string]string, errs map[st
 		}
 		rows[st.Key] = row
 		if st.PendingRestart {
-			p.Pending = append(p.Pending, st.Key)
+			p.Pending = append(p.Pending, sysPending{Label: sysLabel(row), Running: sysPendingValue(st.Key, st.Running), Stored: sysPendingValue(st.Key, st.Value), Secret: st.Secret})
 		}
 		switch st.Key {
 		case "MQTT_URL":
@@ -394,6 +402,34 @@ func (h *handler) sysReset(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// sysPendingValue is a running or stored value as the restart banner words it: the sign-in mode in words, a
+// duration in days where the field is in days, a switch as on or off, nothing as "not set".
+func sysPendingValue(key, v string) string {
+	switch {
+	case key == "AUTH_MODE":
+		return sysAuthModeWords(v)
+	case v == "":
+		return "not set"
+	}
+	if f, ok := sysconfig.Lookup(key); ok && f.Bool {
+		// the page shows a Bool as a switch (On/Off): the banner does not print Go's true and false
+		if v == "true" {
+			return "on"
+		}
+		return "off"
+	}
+	return sysValueText(key, v)
+}
+
+// sysPendingText is one line of the restart banner. A secret names no value, not even a masked one: a new one is
+// stored, which is all the person needs to know.
+func sysPendingText(x sysPending) string {
+	if x.Secret {
+		return x.Label + ": a new value is stored"
+	}
+	return x.Label + ": running " + x.Running + ", stored " + x.Stored
+}
+
 // sysForm reads the posted form. Only keys the page offers are accepted: v.KEY
 // for an editable field, clear.KEY to go back to the default, b.KEY for an on/off
 // field drawn as a checkbox, and csrf. Any other key fails the whole request (no
@@ -441,6 +477,9 @@ func (h *handler) sysForm(w http.ResponseWriter, r *http.Request, allowClear boo
 				return nil, nil, nil, false
 			}
 			v := strings.TrimSpace(vs[0])
+			if sysFieldCopy(f.Key).Days {
+				v = sysDaysPosted(v)
+			}
 			if f.Multiline {
 				v = strings.Join(strings.FieldsFunc(v, func(c rune) bool { return c == '\n' || c == '\r' || c == ',' || c == ' ' }), ",")
 			}
@@ -949,6 +988,64 @@ func sysAuthModeWords(mode string) string {
 	return mode
 }
 
+// sysDaysPosted is what a days field posts as a duration: a whole number of days becomes that many hours, which is
+// the form config parses and stores ("365" is "8760h"), so the environment format and the stored value stay as they
+// were and config stays the only validator. Anything else (a value with a unit, a fraction, text) is posted as it was
+// typed and judged by config as before.
+func sysDaysPosted(v string) string {
+	n, err := strconv.ParseUint(v, 10, 32)
+	if err != nil {
+		return v
+	}
+	return strconv.FormatUint(n*24, 10) + "h"
+}
+
+// sysDaysOf is the number of days of a stored duration when it is a whole number of them ("8760h" is "365"). A
+// value that is not (36h, 90m) is not rounded: the field shows it as stored.
+func sysDaysOf(v string) (string, bool) {
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 0 || d%(24*time.Hour) != 0 {
+		return "", false
+	}
+	return strconv.FormatInt(int64(d/(24*time.Hour)), 10), true
+}
+
+// sysShown is a setting's value as its field shows it: whole days for a days field, else as stored.
+func sysShown(key, v string) string {
+	if sysFieldCopy(key).Days {
+		if n, ok := sysDaysOf(v); ok {
+			return n
+		}
+	}
+	return v
+}
+
+// sysUnit is the unit drawn behind a field's input. A days field that shows a value in another form (36h) has
+// none, so the page never says "36h days".
+func sysUnit(key, shown string) string {
+	c := sysFieldCopy(key)
+	if c.Days && !isDigits(shown) {
+		return ""
+	}
+	return c.Unit
+}
+
+func isDigits(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == ""
+}
+
+// sysValueText is a value as a read-only line says it: "365 days" for a days field, else as stored.
+func sysValueText(key, v string) string {
+	shown := sysShown(key, v)
+	if isDigits(shown) && sysFieldCopy(key).Days {
+		if shown == "1" {
+			return "1 day"
+		}
+		return shown + " days"
+	}
+	return shown
+}
+
 // sysDescribe points a control at its message: the error (and aria-invalid) when the server
 // rejected it, else the help line.
 func sysDescribe(row sysRow) templ.Attributes {
@@ -959,6 +1056,22 @@ func sysDescribe(row sysRow) templ.Attributes {
 		return templ.Attributes{"aria-describedby": ui.SettingHelpID(row.Key)}
 	}
 	return templ.Attributes{}
+}
+
+// sysUnitID is the id of the unit drawn behind a number field ("days", "% full").
+func sysUnitID(key string) string { return "unit-" + key }
+
+// sysDescribeUnit is sysDescribe for an input with a unit behind it. The labels read as sentence fragments ("Warn
+// when device settings are ... % full"), so the unit comes first in the description: a screen reader says
+// "90, % full, Between 50 and 100" and the label makes sense (WCAG 1.3.1).
+func sysDescribeUnit(row sysRow) templ.Attributes {
+	a := sysDescribe(row)
+	ids := sysUnitID(row.Key)
+	if d, ok := a["aria-describedby"].(string); ok {
+		ids += " " + d
+	}
+	a["aria-describedby"] = ids
+	return a
 }
 
 // sysDependsAttrs makes an element follow a switch of the settings form (sysform.js marks it is-off, which fades
@@ -976,9 +1089,9 @@ func sysFieldDataGroup(row sysRow) ui.SettingFieldData {
 	d := sysFieldData(row)
 	d.Group = row.Key == "LOG_LEVEL" || row.Key == "AUTH_MODE" || len(row.Choices) > 0 || sysSegmentedEnum(row.Key)
 	if row.Key == "AUTH_MODE" {
-		// The radio cards carry their own (hidden) legend and the card's header the badges: no label
-		// row, so no lone line above the choices.
-		d.Label, d.Restart, d.CanReset = "", false, false
+		// The radio cards carry their own (hidden) legend and the card's header the confirm badge: the label row
+		// holds no label and no reset, only "Needs restart".
+		d.Label, d.CanReset = "", false
 		// The mode in use, in words, as the locked field shows it: the cards alone only show what is chosen, and
 		// what is chosen follows the click and the refused save. Running is what the process was built with, so
 		// the line stays true between a save and the restart that applies it.
@@ -1012,6 +1125,14 @@ func sysPlaceholder(row sysRow) string {
 // sysEnvName is the name of a setting as the container environment reads it. Only TASMOFLEET_ names
 // count there; the short name is valid only inside the env file, so a hint never prints it (#719).
 func sysEnvName(key string) string { return config.Prefix + key }
+
+// sysRowSource says where a read-only setting's value comes from: the default, or the container configuration.
+func sysRowSource(r sysconfig.Row) string {
+	if r.Default {
+		return "Default"
+	}
+	return "Container"
+}
 
 // sysEnvNames is sysEnvName for a list.
 func sysEnvNames(keys []string) []string {

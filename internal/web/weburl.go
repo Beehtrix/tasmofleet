@@ -2,8 +2,6 @@ package web
 
 import (
 	"net"
-	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/hellwand/tasmofleet/internal/netaddr"
@@ -36,47 +34,6 @@ func deviceWebLink(address string, port int) *deviceLink {
 		scheme = "https"
 	}
 	return &deviceLink{Href: netaddr.URL(scheme, host, port, ""), Display: netaddr.Display(host, port, scheme)}
-}
-
-// urlLink makes a link out of a full URL shown in the UI (public URL, OIDC
-// issuer, firmware base URL). Only http and https become links, with the same
-// rules as deviceWebLink: default ports are dropped, the host must be plain,
-// and user information, query and fragment are refused (a query can carry a
-// token, and a link must never leak or hide one). Everything else returns nil
-// and is shown as text through urlText.
-func urlLink(raw string) *deviceLink {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Opaque != "" ||
-		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") {
-		return nil
-	}
-	port := 0
-	if p := u.Port(); p != "" {
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 1 || n > 65535 {
-			return nil
-		}
-		port = n
-	}
-	// Reuse the device rule for host and port, then put the scheme the URL
-	// asked for (not the port heuristic) and the path back.
-	host := u.Hostname()
-	if !plainHost(host) {
-		return nil
-	}
-	path := u.EscapedPath()
-	return &deviceLink{Href: netaddr.URL(u.Scheme, host, port, path), Display: netaddr.Display(host, port, u.Scheme) + strings.TrimSuffix(path, "/")}
-}
-
-// urlText is what a URL that is not a link looks like: user information is
-// removed so a mqtt://user:pass@host value can never show its credentials.
-func urlText(raw string) string {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.User == nil {
-		return raw
-	}
-	u.User = nil
-	return u.String()
 }
 
 // plainHost accepts IP addresses (without zone) and DNS names made of letters,

@@ -81,16 +81,6 @@ func TestDevicesEmptyStates(t *testing.T) {
 	}
 }
 
-// Why: Go's list and duration forms ("[127.0.0.1/32]", "720h0m0s") are not for people, and a
-// blank value must not look like a masked secret (finding 77).
-func TestCfgText(t *testing.T) {
-	for in, want := range map[string]string{"[127.0.0.1/32]": "127.0.0.1/32", "[a b]": "a, b", "[]": "", "720h0m0s": "30d 0h", "debug": "debug", "http://h/x": "http://h/x"} {
-		if got := cfgText(in); got != want {
-			t.Errorf("cfgText(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 // Why: a service's lowercase clause ("replaced; restored") is not a sentence on a page (finding 55, 57).
 func TestSentence(t *testing.T) {
 	for in, want := range map[string]string{"replaced; restored": "Replaced; restored.", " already done. ": "Already done.", "": ""} {

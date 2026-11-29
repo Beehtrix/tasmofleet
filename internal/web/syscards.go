@@ -37,9 +37,8 @@ type sysTabDef struct {
 // sysCard is a card with the rows it shows.
 type sysCard struct {
 	sysCardDef
-	Rows       []sysRow
-	RestartAll bool // every setting of the card applies after a restart: one badge in the header
-	Off        bool // the card's Depends rule does not hold for the configured values: drawn inactive by the server (#1087)
+	Rows []sysRow
+	Off  bool // the card's Depends rule does not hold for the configured values: drawn inactive by the server (#1087)
 }
 
 // sysTab is one tab of the page.
@@ -224,14 +223,6 @@ func sysTabsOf(rows map[string]sysRow) []sysTab {
 			c := &tabs[ti].Cards[ci]
 			c.Rows = sysNest(c.Rows)
 			c.Off = c.Depends != "" && !sysRuleOn(c.Depends, rows)
-			if c.RestartAll = sysRestartAll(c.Rows); c.RestartAll {
-				for i := range c.Rows {
-					c.Rows[i].InRestartCard = true
-					for j := range c.Rows[i].Deps {
-						c.Rows[i].Deps[j].InRestartCard = true
-					}
-				}
-			}
 		}
 	}
 	return tabs
@@ -266,18 +257,6 @@ func sysFindRow(rows []sysRow, key string) *sysRow {
 		}
 	}
 	return nil
-}
-
-// sysRestartAll says that every editable setting of a card applies after a restart, so the card
-// carries one badge instead of each field.
-func sysRestartAll(rows []sysRow) bool {
-	editable := sysEditable(rows)
-	for _, x := range editable {
-		if x.Apply == sysconfig.Live {
-			return false
-		}
-	}
-	return len(editable) > 0
 }
 
 // sysEditable lists the settings of a card the admin can change: the rows and the rows hung under them, without
@@ -458,6 +437,8 @@ type sysCopy struct {
 	Info  string
 	Width string // full, half or xs
 	Dep   string // key of the switch this setting only matters for
+	Unit  string // what the number in the field counts, drawn right of the input ("days", "% full")
+	Days  bool   // the field shows and takes whole days; the stored value and the environment keep their duration form (sysDays)
 }
 
 // sysCopies is the copy of every setting. Help is the one line under the field; Info is the rest.
@@ -486,18 +467,18 @@ var sysCopies = map[string]sysCopy{
 	"NOTIFY_SMTP_TO":   {Help: "Several addresses separated by commas.", Width: "half", Dep: "NOTIFY_SMTP"},
 
 	"LOG_LEVEL":       {Help: "Applies at once. Debug is verbose.", Width: "full"},
-	"AUDIT_RETENTION": {Help: "At least 24h. 720h = 30 days.", Width: "xs", Info: "How long audit events and finished jobs (with their logs) are kept. A running job is never removed. 8760h is 365 days."},
+	"AUDIT_RETENTION": {Help: "At least 1 day.", Width: "xs", Days: true, Unit: "days", Info: "Audit events and finished jobs (with their logs) older than this are deleted. A running job is never removed."},
 
-	"METRICS_ENABLED":       {Label: "Serve /metrics", Help: "Off: /metrics answers 404.", Width: "full"},
-	"METRICS_TOKEN":         {Help: "Write-only. Empty: local scraper only.", Width: "half", Dep: "METRICS_ENABLED", Info: "Bearer token a remote Prometheus sends (Authorization: Bearer ...). Empty: only a scraper on this host, not behind a proxy, is served. Applies at once."},
-	"METRICS_DEVICE_LABELS": {Help: "Off: metrics carry counts only.", Width: "full"},
+	"METRICS_ENABLED":       {Help: "Turns on /metrics for a Prometheus server.", Width: "full"},
+	"METRICS_TOKEN":         {Help: "Only for a Prometheus on another machine. Empty: this machine only.", Width: "half", Dep: "METRICS_ENABLED", Info: "The bearer token a Prometheus on another machine sends (Authorization: Bearer ...). Without one, only a Prometheus on this host that does not come through a proxy is served. Applies at once."},
+	"METRICS_DEVICE_LABELS": {Help: "Off: the metrics carry counts only.", Width: "full"},
 
-	"DEVICE_NETWORKS":         {Help: "CIDRs, one per line or comma separated.", Width: "full", Info: "TasmoFleet never contacts an address outside these networks: no polling, no scan, no update."},
-	"POLL_INTERVAL":           {Help: "Without MQTT. At least 1s.", Width: "xs"},
-	"POLICY_LIVE_INTERVAL":    {Label: "Policy check read", Help: "0 = off.", Width: "xs", Info: "How often each device is read for the policy view (jittered, side-effect-free queries). 0 = no background reads; MQTT updates and the on-demand check stay."},
-	"CR_WARN_PERCENT":         {Help: "Percent, 50 to 100.", Width: "xs", Info: "Warn on the device page when a device's settings text area (Status 2 CR) is fuller than this."},
-	"TELEPERIOD":              {Label: "Telemetry period", Help: "Stale after 2× + 1 min.", Width: "xs", Info: "Expected telemetry period. A device counts as stale after twice this period plus a minute."},
-	"DEVICE_DEFAULT_PASSWORD": {Help: "Write-only. Prefills new devices.", Width: "half", Info: "Prefilled as the web password when you add a device or accept a discovered one (user admin). Each device keeps its own copy; you can still change it per device."},
+	"DEVICE_NETWORKS":         {Help: "Address ranges, one per line or comma separated.", Width: "full", Info: "TasmoFleet never contacts an address outside these networks: no polling, no scan, no update."},
+	"POLL_INTERVAL":           {Help: "Only for devices without MQTT. At least 1s.", Width: "xs"},
+	"POLICY_LIVE_INTERVAL":    {Help: "For the policy view. 0 = never.", Width: "xs", Info: "Each device is read in the background at this interval, spread out, and nothing is changed. With 0 only MQTT updates and the manual check refresh the view."},
+	"CR_WARN_PERCENT":         {Help: "Between 50 and 100.", Width: "xs", Unit: "% full", Info: "The device page warns when the memory that holds a device's settings text is fuller than this. A full one cannot save long values such as the update address."},
+	"TELEPERIOD":              {Help: "Offline after twice this time plus a minute.", Width: "xs", Info: "How often devices are expected to report their status (Tasmota calls it TelePeriod). A device without a report for twice this time plus a minute counts as offline."},
+	"DEVICE_DEFAULT_PASSWORD": {Help: "Stored, never shown. Prefills new devices.", Width: "half", Info: "Prefilled as the web password when you add a device or accept a discovered one (user admin). Each device keeps its own copy; you can still change it per device."},
 
 	"MQTT_URL":                {Label: "Host", Width: "full"},
 	"MQTT_USER":               {Help: "Empty if the broker needs no login.", Width: "half"},
@@ -514,20 +495,20 @@ var sysCopies = map[string]sysCopy{
 
 	"BACKUP_DAYS":    {Label: "Days", Help: "None ticked = manual only.", Width: "full"},
 	"BACKUP_TIME":    {Label: "Time", Width: "full", Info: "A run missed while TasmoFleet was down starts late within 60 minutes; after that it is skipped and a notification is sent. Saving the schedule never starts a run."},
-	"BACKUP_KEEP":    {Label: "Kept per device", Help: "Lowering it can delete restore points.", Width: "xs"},
+	"BACKUP_KEEP":    {Help: "Lowering this can delete the oldest backups.", Width: "xs"},
 	"SNAPSHOT_DAYS":  {Label: "Days", Help: "None ticked = off.", Width: "full"},
 	"SNAPSHOT_TIME":  {Label: "Time", Width: "full", Info: "A snapshot missed while TasmoFleet was down is taken late within 60 minutes; after that it is skipped and a notification is sent. Saving the schedule never takes one."},
 	"SNAPSHOT_KEEP":  {Label: "Snapshots kept", Help: "The oldest are deleted first.", Width: "xs"},
-	"BACKUP_MAX_AGE": {Label: "Never prune younger than", Help: "e.g. 720h.", Width: "xs", Info: "Protects restore points from repeated manual runs: a backup younger than this is never pruned, even above the per-device count."},
+	"BACKUP_MAX_AGE": {Help: "Younger backups are never deleted, even above the count per device.", Width: "xs", Days: true, Unit: "days", Info: "0 days protects nothing: only the count per device decides."},
 
-	"FIRMWARE_BASE_URL":            {Help: "Plain http:// address devices fetch firmware from.", Width: "full", Info: "Devices download firmware from this address, e.g. the container address. Required for updates."},
-	"FIRMWARE_SOURCES":             {Help: "Two sources = cross-check.", Width: "full"},
-	"FIRMWARE_REFRESH_INTERVAL":    {Help: "0 = only at start.", Width: "xs", Info: "How often the upstream index is refreshed in the background, e.g. 6h."},
-	"FIRMWARE_KEEP_RELEASES":       {Help: "0 = never delete.", Width: "xs", Info: "Cached firmware of releases older than the newest this many is deleted after an index refresh and once a day. Files a queued or running update needs and uploads stay."},
-	"FIRMWARE_ALLOW_SINGLE_SOURCE": {Help: "Off is recommended.", Width: "full", Info: "Off: a firmware file must be offered by two sources with the same checksum. On: one source is enough. Shown in the warning colour while on."},
+	"FIRMWARE_BASE_URL":            {Help: "Plain http:// address devices fetch firmware from.", Width: "full", Info: "Devices download firmware from this address, so it is the address of this container as the devices reach it, for example http://192.168.1.10. Required for updates."},
+	"FIRMWARE_SOURCES":             {Help: "Two sources let TasmoFleet check one against the other.", Width: "full"},
+	"FIRMWARE_REFRESH_INTERVAL":    {Help: "0 = only when TasmoFleet starts.", Width: "xs", Info: "How often the sources are asked for new firmware versions in the background, for example 6h."},
+	"FIRMWARE_KEEP_RELEASES":       {Help: "0 = keep all.", Width: "xs", Info: "Older cached firmware is deleted after each check for new versions and once a day. Files a queued or running update needs, and uploads, stay."},
+	"FIRMWARE_ALLOW_SINGLE_SOURCE": {Help: "Off (recommended): two sources must agree.", Width: "full", Info: "Off: a firmware file must be offered by two sources with the same checksum. On: one source is enough. Shown in the warning colour while on."},
 
-	"OTA_PARALLEL":       {Help: "Fleet-wide.", Width: "xs"},
-	"OTA_RESTORE_OTAURL": {Help: "Device gets its previous update address back.", Width: "full"},
+	"OTA_PARALLEL":       {Help: "Applies to the whole fleet.", Width: "xs"},
+	"OTA_RESTORE_OTAURL": {Help: "Off: devices keep this server's address.", Width: "full", Info: "For an update, the device's update address (OtaUrl) is set to this server. On: the address it had before is put back once the update is verified."},
 
 	"AUTH_MODE":           {Width: "full"},
 	"OIDC_ISSUER":         {Help: "Exactly the issuer your identity provider publishes.", Width: "full", Info: "Must equal the issuer in the provider's discovery document (/.well-known/openid-configuration), character for character. Authentik's ends with a slash, e.g. https://auth.example/application/o/tasmofleet/; with another provider the slash may be missing, and adding it makes discovery fail."},
@@ -569,13 +550,11 @@ func sysChecked(r sysRow) []string {
 	return strings.Split(r.Posted, ",")
 }
 
-// sysCardBadges are the badges in a card's header: one Restart badge when every setting needs a
-// restart, and the note that saving asks to confirm (not on a card with nothing in it to save).
+// sysCardBadges are the badges in a card's header: the note that saving asks to confirm (not on a card with nothing
+// in it to save). "Needs restart" is never here: it sits in the label row of the field it belongs to (#1114), so a
+// setting has one place for it.
 func sysCardBadges(c sysCard) []ui.SettingsBadge {
 	var out []ui.SettingsBadge
-	if c.RestartAll {
-		out = append(out, ui.SettingsBadge{Tone: ui.ToneWarn, Label: "Restart"})
-	}
 	if c.StepUp && len(sysEditable(c.Rows)) > 0 {
 		out = append(out, ui.SettingsBadge{Tone: ui.ToneAccent, Label: "Asks you to confirm"})
 	}

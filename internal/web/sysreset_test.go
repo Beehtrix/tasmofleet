@@ -39,7 +39,12 @@ func TestResetControlCarriesTheDefault(t *testing.T) {
 	_, page := e.do(t, "GET", "/devices/backups", "admin", nil)
 	for _, key := range []string{"BACKUP_KEEP", "BACKUP_MAX_AGE"} {
 		f := fieldHTML(t, page, key)
-		want := `name="clear.` + key + `" value="1" data-default="` + config.DefaultValue(key) + `"`
+		// the field of a days setting shows whole days, so the reset puts back what the field would show: 720h is 30
+		def := config.DefaultValue(key)
+		if key == "BACKUP_MAX_AGE" {
+			def = "30"
+		}
+		want := `name="clear.` + key + `" value="1" data-default="` + def + `"`
 		if !strings.Contains(f, want) {
 			t.Errorf("%s: reset control lacks its default, want %s in %s", key, want, f)
 		}

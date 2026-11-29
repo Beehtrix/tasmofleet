@@ -559,8 +559,12 @@ func TestSystemSettingsSignInCardsSayWhatTheyAsk(t *testing.T) {
 	if n := strings.Count(page, "Asks you to confirm"); n != 3 {
 		t.Errorf("%d confirm badges, want 3 (mode, identity provider, roles), none on fields", n)
 	}
-	if n := strings.Count(page, ">Restart<"); n != 3 {
-		t.Errorf("%d Restart badges on the Sign-in tab, want 3 (one per card header)", n)
+	// #1114: "Needs restart" sits in the label row of each setting, never in a card header (one place, one word)
+	if strings.Contains(page, ">Restart<") {
+		t.Error("a bare Restart badge is back")
+	}
+	if n := strings.Count(page, ">Needs restart<"); n != 11 {
+		t.Errorf("%d Needs restart badges on the Sign-in tab, want 11 (one per setting)", n)
 	}
 	issuer := strings.Index(page, `data-key="OIDC_ISSUER"`)
 	test := strings.Index(page, "Test discovery")
@@ -667,11 +671,11 @@ func TestSystemSettingsSignInTabFollowsTheMockup(t *testing.T) {
 	_, page := e.do(t, "GET", "/settings/system?tab=signin", "admin", nil)
 	i := strings.Index(page, `id="card-mode"`)
 	mode := page[i : i+strings.Index(page[i:], `id="card-idp"`)]
-	if strings.Count(mode, "Asks you to confirm") != 1 || strings.Count(mode, ">Restart<") != 1 {
-		t.Error("the mode card carries one Restart and one confirm badge, in its header")
+	if strings.Count(mode, "Asks you to confirm") != 1 || strings.Count(mode, ">Needs restart<") != 1 {
+		t.Error("the mode card carries one confirm badge in its header and one Needs restart badge")
 	}
-	if strings.Contains(mode, `class="lrow"`) {
-		t.Error("the radio cards have no label row (it only held a lone reset line)")
+	if strings.Contains(mode, `class="lbl"`) || strings.Contains(mode, `srst`) {
+		t.Error("the radio cards have no label and no reset (their label row only holds Needs restart)")
 	}
 	if !strings.Contains(mode, "Needs TASMOFLEET_PUBLIC_URL in the container configuration. The local admin always works as a fallback.") || strings.Index(mode, "Needs TASMOFLEET_PUBLIC_URL") < strings.Index(mode, "rcards") {
 		t.Error("the PUBLIC_URL note sits below the choices")
@@ -680,7 +684,7 @@ func TestSystemSettingsSignInTabFollowsTheMockup(t *testing.T) {
 
 // Why (#338, mockup): the Backups page always has the card of deleted devices' backups, with its
 // empty text, and Advanced shows the container settings as a card, always visible (#350: no disclosure) in two
-// tables side by side, the first half of the list on the left.
+// one table (#1114: key, value, source).
 func TestSystemSettingsBackupsAndAdvancedFollowTheMockup(t *testing.T) {
 	e, _, _, _ := storageEnv(t)
 	_, page := e.do(t, "GET", "/devices/backups", "admin", nil)
@@ -694,13 +698,13 @@ func TestSystemSettingsBackupsAndAdvancedFollowTheMockup(t *testing.T) {
 			t.Errorf("Advanced lacks %q", w)
 		}
 	}
-	// Why: a disclosure hid the whole list; the tables must be visible without a click.
+	// Why: a disclosure hid the whole list; the table must be visible without a click.
 	if strings.Contains(page, "container settings</summary>") || strings.Contains(page, "sys-container") {
 		t.Error("the container settings are behind a disclosure again")
 	}
 	card := page[strings.Index(page, `id="card-container"`):]
-	if n := strings.Count(card[:strings.Index(card, "</section>")], `class="dense"`); n != 2 {
-		t.Errorf("container card has %d tables, want 2 side by side", n)
+	if n := strings.Count(card[:strings.Index(card, "</section>")], "<table "); n != 1 {
+		t.Errorf("container card has %d tables, want 1", n)
 	}
 }
 

@@ -422,7 +422,7 @@ func (c Config) validateOperational(bad func(key, msg string)) {
 		bad("POLICY_LIVE_INTERVAL", "must be 0 (no background reads) or at least 1m")
 	}
 	if c.AuditKeep < 24*time.Hour {
-		bad("AUDIT_RETENTION", "must be at least 24h")
+		bad("AUDIT_RETENTION", "must be at least 24h (1 day)")
 	}
 	c.validateNotify(bad)
 	if c.DiscoveryScanInterval < time.Hour {

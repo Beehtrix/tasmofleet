@@ -499,26 +499,12 @@ templ fleetScheduleReadOnly(p sysPage, c sysCard) {
 	@ui.SettingsCard(ui.SettingsCardData{ID: "card-" + c.ID, Title: c.Title, Note: c.Note, Class: ui.StackRank(c.Phone), Plain: true}) {
 		for _, row := range c.Rows {
 			<div class="sf w-full sf-locked">
-				<div class="lrow"><span class="lbl">{ fleetScheduleLabel(row) }</span></div>
+				<div class="lrow"><span class="lbl">{ sysLabel(row) }</span></div>
 				<div class="in ro mono">{ fleetScheduleValue(row) }</div>
 			</div>
 		}
 		<p class="cnote">Read-only for operators. Admins change the schedule.</p>
 	}
-}
-
-func fleetScheduleLabel(row sysRow) string {
-	switch row.Key {
-	case "BACKUP_DAYS":
-		return "Days"
-	case "BACKUP_TIME":
-		return "Time"
-	case "BACKUP_KEEP":
-		return "Kept per device"
-	case "BACKUP_MAX_AGE":
-		return "Never prune younger than"
-	}
-	return row.Label
 }
 
 func fleetScheduleValue(row sysRow) string {
@@ -533,7 +519,7 @@ func fleetScheduleValue(row sysRow) string {
 		}
 		return strings.Join(days, ", ")
 	}
-	return row.Value
+	return sysValueText(row.Key, row.Value)
 }
 
 // fleetScheduleNote is what the schedule form cannot say by itself: whose clock the time is on and when

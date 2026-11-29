@@ -2,7 +2,7 @@
 
 `/metrics` serves the Prometheus text format. It is protected by a bearer token when one
 is set (`Authorization: Bearer <token>`). Set it on the settings page (Settings, System,
-Metrics, "Scrape token"; write-only, applies at once), or fix it with
+Prometheus metrics, "Prometheus access token"; write-only, applies at once), or fix it with
 `TASMOFLEET_METRICS_TOKEN` / `TASMOFLEET_METRICS_TOKEN_FILE`: the variable then wins and the
 field is read-only. Without a token only a scraper on this host that did not come through a
 proxy is served; the per-device gauges do not change this. The metric contract lives in `internal/metrics/metrics.go`
@@ -14,7 +14,7 @@ See the package documentation of `internal/metrics` for the list (`tasmofleet_de
 OTA, firmware, MQTT, HTTP, audit, build info).
 
 `tasmofleet_backup_last_success_timestamp_seconds` has the labels `device` and `id`. With the setting
-**Device names in metric labels** on, there is one series per device, `{device="<name>",id="<inventory id>"}`:
+**Device names in the metrics** on, there is one series per device, `{device="<name>",id="<inventory id>"}`:
 names are not unique (Tasmota's default is `Tasmota`), the id is, so devices with the same name keep their own
 timestamps. With it off the only series is `{device="fleet",id=""}`, the oldest of the devices' newest backups.
 A device without any backup has no series.
@@ -26,8 +26,8 @@ time() - tasmofleet_backup_last_success_timestamp_seconds > 7 * 86400
 
 ## Per-device gauges
 
-Exported only while the setting **Device names in metric labels** (`METRICS_DEVICE_LABELS`, System
-settings, Metrics) is on. With it off, none of these series exist. They follow the setting live (within
+Exported only while the setting **Device names in the metrics** (`METRICS_DEVICE_LABELS`, System
+settings, General) is on. With it off, none of these series exist. They follow the setting live (within
 30 seconds, the refresh interval of the gauges).
 
 Common labels: `device` is the inventory name (escaped by the exposition format: `\\`, `\"`,

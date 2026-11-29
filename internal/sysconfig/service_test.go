@@ -885,3 +885,26 @@ func TestStateReportsWhatTheProcessRunsWith(t *testing.T) {
 		}
 	})
 }
+
+// Why (#1114): Settings, Advanced lists where each bootstrap value comes from. The answer is decided on the raw
+// values, before a secret or a URL is masked: a masked "***" or a URL without its user information must never make a
+// value the container set look like the default, and an untouched key must not look set.
+func TestReadOnlyRowsSaySetByTheContainerOrDefault(t *testing.T) {
+	s, _ := newSvc(t, newMem(), "TASMOFLEET_INITIAL_ADMIN_PASSWORD=fake-token-77", "TASMOFLEET_PUBLIC_URL=https://user:pw@tf.example.test")
+	rows := map[string]Row{}
+	for _, r := range s.ReadOnly() {
+		rows[r.Key] = r
+	}
+	if r := rows["INITIAL_ADMIN_PASSWORD"]; r.Default || r.Value != "***" {
+		t.Errorf("a set secret: %+v", r)
+	}
+	if r := rows["PUBLIC_URL"]; r.Default || strings.Contains(r.Value, "pw") {
+		t.Errorf("a set URL, user information removed: %+v", r)
+	}
+	if r := rows["LISTEN"]; !r.Default {
+		t.Errorf("a key nobody set is the default: %+v", r)
+	}
+	if r := rows["TRUSTED_PROXIES"]; !r.Default {
+		t.Errorf("an empty list nobody set is the default: %+v", r)
+	}
+}

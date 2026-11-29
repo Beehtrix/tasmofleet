@@ -53,7 +53,7 @@ test("info popovers open on click, close on Escape and show one at a time", asyn
   await page.setExtraHTTPHeaders(admin);
   await page.goto(app.url + "/settings/system?tab=network");
   const first = page.getByRole("button", { name: "About Device networks" });
-  const second = page.getByRole("button", { name: "About Telemetry period" });
+  const second = page.getByRole("button", { name: "About Devices report every" });
   await first.click();
   await expect(page.locator("#info-DEVICE_NETWORKS")).toBeVisible();
   await expect(first).toHaveAttribute("aria-expanded", "true");
@@ -76,7 +76,7 @@ test("every info button and reset control on the settings pages is a 24 x 24 px 
   await page.goto(app.url + "/devices/backups");
   await openSchedule(page);
   await page.locator("input[name='v.BACKUP_KEEP']").fill("5");
-  await page.locator("input[name='v.BACKUP_MAX_AGE']").fill("48h");
+  await page.locator("input[name='v.BACKUP_MAX_AGE']").fill("2");
   await page.getByRole("button", { name: "Save settings" }).click();
   await page.waitForLoadState("load");
 
@@ -336,10 +336,11 @@ test("a backup day ticked and unticked again leaves the tab clean", async ({ pag
   await expect(bar).toBeHidden();
 });
 
-// Why (#336, #338): "Kept per device" and "Never prune younger than" sit side by side as small
-// inputs; the label stays on one line with its info icon right behind it, and the deleted devices' card
-// and the schedule card (#410, #684: the schedule is the last card of the narrow column) stack without a gap.
-test("backups: schedule fields side by side, label and icon together, narrow cards without a gap", async ({ page }) => {
+// Why (#336, #338, #1114): "Backups kept per device" and "Keep every backup at least" are small inputs, one per row
+// (the plain-word labels are too long to share a narrow card's row without wrapping); each label stays on one line with
+// its info icon right behind it, and the deleted devices' card and the schedule card (#410, #684: the schedule is the
+// last card of the narrow column) stack without a gap.
+test("backups: schedule fields one per row, label and icon together, narrow cards without a gap", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(app.url + "/devices/backups");
@@ -347,7 +348,9 @@ test("backups: schedule fields side by side, label and icon together, narrow car
   const keep = page.locator("[data-key='BACKUP_KEEP']");
   const prune = page.locator("[data-key='BACKUP_MAX_AGE']");
   const k = (await keep.boundingBox())!, p = (await prune.boundingBox())!;
-  expect(Math.abs(k.y - p.y)).toBeLessThan(2);
+  expect(p.y, "one per row").toBeGreaterThan(k.y + k.height - 1);
+  expect(Math.abs(k.x - p.x)).toBeLessThan(2);
+  expect((await keep.locator(".lbl").boundingBox())!.height, "keep's label is one line").toBeLessThan(24);
   expect((await prune.locator("input").boundingBox())!.width).toBeLessThan(140);
   const lbl = (await prune.locator(".lbl").boundingBox())!, info = (await prune.locator(".uinfo").boundingBox())!;
   expect(lbl.height).toBeLessThan(24);
@@ -662,3 +665,42 @@ test("a restored draft shows the save bar", async ({ page }) => {
   await page.goto(app.url + "/settings/system?tab=advanced");
   await expect(page.locator("form#sysform [data-sys-bar]")).toBeHidden();
 });
+
+// Why (#1114, A6-011, A6-022): the environment keys wrapped inside a word ("TASMOFLEET_FIRMWARE_LISTE / N") and the table
+// was two unequal halves; "Default device password" took three lines. Now the keys never break (a long value may), the
+// page does not scroll sideways, and the labels of the retention and the web password sit on one line with their unit
+// beside the input. At 375 and 1280 px, because the phone lays the rows out differently from the table.
+for (const width of [1280, 375]) {
+  test(`Advanced keeps every environment key on one line, and the General and Network labels fit at ${width}px`, { tag: "@core" }, async ({ page }) => {
+    await page.setExtraHTTPHeaders(admin);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(app.url + "/settings/system?tab=advanced");
+    const keys = page.locator("#card-container td.p1 code");
+    expect(await keys.count(), "the environment table lists its keys").toBeGreaterThan(20);
+    const broken = await keys.evaluateAll((els) =>
+      els
+        .filter((e) => {
+          const r = document.createRange();
+          r.selectNodeContents(e);
+          return r.getClientRects().length > 1;
+        })
+        .map((e) => e.textContent),
+    );
+    expect(broken, "keys that break across lines").toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "sideways scroll").toBe(true);
+    await expect(page.locator("#card-container table")).toHaveCount(1);
+
+    await page.goto(app.url + "/settings/system?tab=general");
+    const days = page.locator("[data-key='AUDIT_RETENTION']");
+    await expect(days.locator("input")).toHaveValue("365");
+    const input = (await days.locator("input").boundingBox())!, unit = (await days.locator(".sf-unit-txt").boundingBox())!;
+    expect(Math.abs(input.y + input.height / 2 - (unit.y + unit.height / 2)), "the unit sits beside its input").toBeLessThan(6);
+    expect(unit.x).toBeGreaterThan(input.x + input.width - 1);
+
+    await page.goto(app.url + "/settings/system?tab=network");
+    for (const key of ["DEVICE_DEFAULT_PASSWORD", "CR_WARN_PERCENT", "POLL_INTERVAL"]) {
+      const lbl = (await page.locator(`[data-key='${key}'] .lbl`).boundingBox())!;
+      expect(lbl.height, `${key}: the label is one line`).toBeLessThan(24);
+    }
+  });
+}

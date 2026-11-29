@@ -97,24 +97,20 @@ func TestUsersLastSeenIsADateNotAnAge(t *testing.T) {
 	}
 }
 
-// Why: the Version card and the components are the page; the configuration table is the long part.
-// Components used to sit under the Version card at full width with the licence line as a loose
-// paragraph at the bottom. Version and the licence line now stand in the narrow stack next to the
-// components (wide stack), and the configuration keeps the full row below.
+// Why: the Version card and the components are the page. Components used to sit under the Version card at full width
+// with the licence line as a loose paragraph at the bottom. Version and the licence line stand in the narrow stack
+// next to the components (wide stack); the configuration table left the page for Settings, Advanced (#1114).
 func TestAboutPutsVersionAndLicenceNextToComponents(t *testing.T) {
 	e := setupWith(t, func(d *Deps) { d.Database = fakeDBInfo{} })
 	_, body := e.do(t, "GET", "/about", "admin", nil)
 	narrow := stackOf(t, body, "cstack")
-	for _, want := range []string{`about-version`, ">Licence and links</h2>", "AGPL-3.0-or-later", ">Source</a>"} {
+	for _, want := range []string{`about-version`, ">Licence and links</h2>", "AGPL-3.0-or-later", `>Source<span class="sr-only"> (opens in a new tab)</span></a>`} {
 		if !strings.Contains(narrow, want) {
 			t.Errorf("the narrow stack lacks %q", want)
 		}
 	}
 	if !strings.Contains(stackOf(t, body, "cstack cstack-w2"), `about-comps`) {
 		t.Error("Components are not in the wide stack")
-	}
-	if !strings.Contains(stackOf(t, body, "cstack cstack-all"), `id="card-config"`) {
-		t.Error("the configuration lost its full row")
 	}
 }
 

@@ -161,7 +161,7 @@ func TestSystemSettingsSaveAppliesAndAudits(t *testing.T) {
 		t.Fatal("an empty write-only field means unchanged")
 	}
 	_, body := e.do(t, "GET", "/settings/system", "admin", nil)
-	if !strings.Contains(body, "Restart") {
+	if !strings.Contains(body, "Needs restart") {
 		t.Error("restart-only settings must say so (badge)")
 	}
 }

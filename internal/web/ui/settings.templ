@@ -64,7 +64,7 @@ type SettingFieldData struct {
 	Key, Label, Width string
 	Help, Info, Err   string
 	Restart, Locked   bool
-	Pending           bool   // the stored value waits for a restart
+	Pending           bool   // the stored value waits for a restart: the badge turns to the warning tone
 	Notice            string // a second message under the help: a stored value that is ignored, a secret to enter again
 	CanReset          bool
 	Default           string // what "Reset to default" stores, shown in the field at once by form.js (#623)
@@ -92,7 +92,9 @@ templ SettingField(d SettingFieldData) {
 		<div class="sf-main">
 			if d.Label != "" || d.Info != "" || d.Locked || d.Restart || d.CanReset {
 			<div class="lrow">
-				if d.Group {
+				if d.Label == "" {
+					// the control carries its own name (radio cards): the row holds only the badges
+				} else if d.Group {
 					<span class="lbl">{ d.Label }</span>
 				} else {
 					<label class="lbl" for={ SettingControlID(d.Key) }>{ d.Label }</label>
@@ -104,9 +106,9 @@ templ SettingField(d SettingFieldData) {
 					if d.Locked {
 						@Badge(ToneNeutral, "Environment")
 					} else if d.Pending {
-						@Badge(ToneWarn, "Restart required")
+						@Badge(ToneWarn, "Needs restart")
 					} else if d.Restart {
-						@Badge(ToneWarn, "Restart")
+						@Badge(ToneNeutral, "Needs restart")
 					}
 					if d.CanReset && !d.Locked {
 						<label class="srst"><input type="checkbox" name={ "clear." + d.Key } value="1" data-default={ d.Default }/><span class="srst-off">Reset to default</span><span class="srst-on">Undo <span class="sr-only">reset to default</span></span></label>

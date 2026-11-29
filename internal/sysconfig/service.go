@@ -384,6 +384,10 @@ func (s *Service) State() []FieldState {
 type Row struct {
 	Key, Value string
 	Secret     bool
+	// Default says the running value is the key's default, so the container configuration did not set it (or
+	// set it to the default, which comes to the same). Decided on the raw values, before a secret or a URL is
+	// masked, so a mask can never make a default look set.
+	Default bool
 }
 
 // ReadOnly lists everything the page does not edit: the bootstrap and
@@ -397,6 +401,8 @@ func (s *Service) ReadOnly() []Row {
 			continue
 		}
 		v, _ := config.Format(cur, k.Key)
+		var def config.Config
+		isDefault := config.Set(&def, k.Key, config.DefaultValue(k.Key)) == nil && config.Equal(cur, def, k.Key)
 		if k.Secret {
 			if v != "" {
 				v = "***"
@@ -404,7 +410,7 @@ func (s *Service) ReadOnly() []Row {
 		} else {
 			v = netaddr.RedactURL(v)
 		}
-		out = append(out, Row{Key: k.Key, Value: v, Secret: k.Secret})
+		out = append(out, Row{Key: k.Key, Value: v, Secret: k.Secret, Default: isDefault})
 	}
 	return out
 }

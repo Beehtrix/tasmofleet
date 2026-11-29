@@ -7,7 +7,7 @@ import (
 )
 
 // aboutView is the About page (design v2 screen "about", the templ pilot of WP F3): the version
-// card, the components with their health, and the effective configuration.
+// card, the components with their health and the links. The configuration is not here: Settings, Advanced lists it (#1114).
 type aboutView struct {
 	Base     string
 	Version  string
@@ -15,19 +15,12 @@ type aboutView struct {
 	Uptime   string
 	Devices  int
 	Comps    []aboutComp
-	Config   []aboutSetting
+	Advanced bool // the viewer can open Settings, Advanced: About links to the configuration there
 }
 
 // aboutComp is one component row: a dot and a badge in the same tone, a name and a status line.
 type aboutComp struct {
 	Name, Detail, State, Tone string
-}
-
-// aboutSetting is one row of the effective configuration, worded for people (cfgText).
-type aboutSetting struct {
-	Key, Value string
-	Secret     bool
-	Link       *deviceLink // the value is a URL that may be opened
 }
 
 const (
@@ -36,7 +29,7 @@ const (
 )
 
 templ aboutPage(p aboutView) {
-	<div class="about-head"><h1>About</h1></div>
+	@ui.PageHeader("About", "Version, components and links")
 	@ui.CardStacks(3) {
 		@ui.CardStack(1) {
 			<section class="about-card about-version r1" aria-label="Version">
@@ -49,7 +42,10 @@ templ aboutPage(p aboutView) {
 			</section>
 			<section class="about-card about-proj r3" aria-labelledby="about-proj">
 				<h2 id="about-proj">Licence and links</h2>
-				<p class="muted about-links">TasmoFleet { p.Version }, AGPL-3.0-or-later. <a href={ templ.SafeURL(sourceURL) } target="_blank" rel="noopener noreferrer">Source</a> · <a href={ templ.SafeURL(p.Base + "/whats-new") }>Changelog</a> · <a href={ templ.SafeURL(licenceURL) } target="_blank" rel="noopener noreferrer">Licence</a> · <a href={ templ.SafeURL(p.Base + "/styleguide") }>Styleguide</a></p>
+				<p class="muted about-links">TasmoFleet { p.Version }, AGPL-3.0-or-later. <a href={ templ.SafeURL(sourceURL) } target="_blank" rel="noopener noreferrer">Source<span class="sr-only">{ " (opens in a new tab)" }</span></a> · <a href={ templ.SafeURL(p.Base + "/whats-new") }>Changelog</a> · <a href={ templ.SafeURL(licenceURL) } target="_blank" rel="noopener noreferrer">Licence<span class="sr-only">{ " (opens in a new tab)" }</span></a> · <a href={ templ.SafeURL(p.Base + "/styleguide") }>Styleguide</a></p>
+				if p.Advanced {
+					<p class="muted about-links">The configuration TasmoFleet runs with is listed under <a href={ templ.SafeURL(p.Base + sysTabPath("advanced") + "#card-container") }>Settings, Advanced</a>.</p>
+				}
 			</section>
 		}
 		@ui.CardStack(2) {
@@ -66,40 +62,5 @@ templ aboutPage(p aboutView) {
 				</ul>
 			</section>
 		}
-		@ui.CardStack(ui.SpanAll) {
-			@ui.SettingsCard(ui.SettingsCardData{ID: "card-config", Title: "Effective configuration (" + strconv.Itoa(len(p.Config)) + " settings, secrets masked)", Class: "about-cfg r4", Plain: true}) {
-				<div class="cset">
-					@aboutConfigTable(p.Config[:(len(p.Config)+1)/2])
-					@aboutConfigTable(p.Config[(len(p.Config)+1)/2:])
-				</div>
-			}
-		}
 	}
-}
-
-// aboutConfigTable is one half of the effective configuration; the two halves sit side by side.
-templ aboutConfigTable(rows []aboutSetting) {
-	<div class="table-scroll">
-		<table class="dense">
-			<thead><tr><th>Key</th><th>Value</th></tr></thead>
-			<tbody>
-				for _, kv := range rows {
-					<tr>
-						<td data-label="Key" class="p1"><code>{ kv.Key }</code></td>
-						<td data-label="Value" class="wrap s grow">
-							if kv.Value == "" {
-								<span class="muted">not set</span>
-							} else if kv.Secret {
-								<span class="muted" title="A secret: set, but never shown">*** set, hidden</span>
-							} else if kv.Link != nil {
-								<a class="ext" href={ templ.SafeURL(kv.Link.Href) } target="_blank" rel="noopener noreferrer"><code>{ kv.Link.Display }</code><span class="sr-only"> (opens in a new tab)</span></a>
-							} else {
-								<code>{ kv.Value }</code>
-							}
-						</td>
-					</tr>
-				}
-			</tbody>
-		</table>
-	</div>
 }

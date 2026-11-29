@@ -419,10 +419,7 @@ func (h *handler) about(w http.ResponseWriter, r *http.Request) {
 	if devs, err := h.d.Inventory.List(r.Context()); err == nil {
 		p.Devices = len(devs)
 	}
-	for _, kv := range h.d.Config {
-		val := cfgText(kv.Value)
-		p.Config = append(p.Config, aboutSetting{Key: kv.Key, Value: urlText(val), Secret: val == "***", Link: urlLink(val)})
-	}
+	p.Advanced = v.IsAdmin && h.d.SysConfig != nil // Settings is admin only; the Advanced tab exists with the settings page
 	h.show(w, r, http.StatusOK, "about", v, aboutPage(p))
 }
 
@@ -444,22 +441,4 @@ func decoderComp(version string) aboutComp {
 		return aboutComp{Name: "Backup decoder", Detail: "Not available · backups keep the raw .dmp file only: no decoded JSON, no comparison", State: "Missing", Tone: "warn"}
 	}
 	return aboutComp{Name: "Backup decoder", Detail: "decode-config " + version + " available", State: "Healthy", Tone: "ok"}
-}
-
-// cfgText words an effective-configuration value for people: Go's list form "[a b]" becomes
-// "a, b", an empty list is empty (the page says "not set"), and a duration such as "720h0m0s"
-// reads "30d 0h". Everything else is shown as it is.
-func cfgText(v string) string {
-	if strings.HasPrefix(v, "[") && strings.HasSuffix(v, "]") {
-		return strings.Join(strings.Fields(v[1:len(v)-1]), ", ")
-	}
-	if strings.ContainsAny(v, "hms") && !strings.ContainsAny(v, " /:") {
-		if d, err := time.ParseDuration(v); err == nil {
-			if d == 0 {
-				return "0s"
-			}
-			return humanDuration(d)
-		}
-	}
-	return v
 }

@@ -15,7 +15,7 @@ import { root } from "./stack";
 // like in the browser is read from the same text: its data-table key, or the static header labels.
 
 export interface TableSite {
-  /** the component (templ) or function (Go) that draws the table, with the file: "about.templ aboutConfigTable" */
+  /** the component (templ) or function (Go) that draws the table, with the file: "syssettings.templ sysContainer" */
   id: string;
   file: string;
   /** the static data-table key of the table, "" when it has none */
@@ -259,8 +259,7 @@ export function tablePages(ctx: TableContext): TablePage[] {
         await expect(page.getByRole("heading", { name: "Result" })).toBeVisible({ timeout: 30_000 });
       },
     },
-    { name: "about", stack: "fleet", path: () => "/about", sites: [site("about.templ", "aboutConfigTable")] },
-    { name: "system settings: advanced", stack: "fleet", path: () => "/settings/system?tab=advanced", sites: [site("syssettings.templ", "sysContainerTable")] },
+    { name: "system settings: advanced", stack: "fleet", path: () => "/settings/system?tab=advanced", sites: [site("syssettings.templ", "sysContainer")] },
     { name: "devices backups", stack: "fleet", path: () => "/devices/backups", sites: [site("fleetbackups.templ", "fleetDevices")] },
     {
       name: "audit",

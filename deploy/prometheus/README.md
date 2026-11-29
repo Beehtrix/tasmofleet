@@ -2,7 +2,7 @@
 
 `/metrics` needs a bearer token unless the scrape comes from a direct loopback
 peer (no forwarding headers). Set the token on the tasmofleet settings page
-(System, Metrics, "Scrape token"), or fix it in the container with
+(System, Settings, General, "Prometheus access token"), or fix it in the container with
 `TASMOFLEET_METRICS_TOKEN` / `TASMOFLEET_METRICS_TOKEN_FILE` (e.g. a 0600 file
 under `/data`; the variable then wins and locks the field). Give Prometheus
 the same value in a file.
@@ -38,5 +38,5 @@ scrape_configs:
 ```
 
 Per-device labels on the backup gauge are off by default
-(the setting "Device names in metric labels" on the System settings page, off by default, reports one `device="fleet"` series:
+(the setting "Device names in the metrics" on the System settings page, off by default, reports one `device="fleet"` series:
 the oldest "latest backup" of the fleet).
