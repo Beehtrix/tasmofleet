@@ -1,6 +1,6 @@
 # Roadmap
 
-The plan up to 0.57, one theme per minor release, in the order they ship. Each release is a
+The plan up to 0.65, one theme per minor release, in the order they ship. Each release is a
 [GitHub milestone](https://github.com/hellwand/tasmofleet/milestones) with the full list of issues; this file
 says what each one is about. No dates. Bug fixes and small changes go into the next release as they come,
 without changing the plan.
@@ -26,6 +26,14 @@ without changing the plan.
 | **0.55.0 Jeddah Light** | **Firmware builder, stage 2, and the flasher.** Rebuild each profile for every new Tasmota release, with release and development channels (#898); flash a blank ESP from the browser and hand it straight to TasmoFleet (#899, Discussion #312). |
 | **0.56.0 Cape Palliser** | **Home Assistant app.** Install TasmoFleet as an app on Home Assistant OS, open it from the sidebar (ingress) and sign in with your Home Assistant user; Supervisor integration and an app repository with stable and beta channels (#209, #443, #444, #465); time zone, NTP server, broker and temperature unit suggested from Home Assistant (#946). |
 | **0.57.0 Tillamook Rock** | **MQTT security and the live log.** Trust a custom CA for a TLS broker (#856) and switch devices to TLS from TasmoFleet (#857); help the admin give every MQTT client its own identity and only the topic permissions it needs on an external broker (#1010); a view-only role and a fleet-wide read-only mode (#708); the device page's live log console over MQTT (#1048). |
+| **0.58.0 Peggys Point** | **Quick wins and CI.** The flaky offline-actions e2e test (#1340) and the HA app devcontainer test that waits for a Supervisor that never starts (#1291); the push Remove confirmation from the shared builder (#1262); each Activity run records the TasmoFleet version that ran it (#1009); the boot loop warning can be acknowledged (#1232); a more compact "Needs attention" card on the dashboard (#1327); a guide for bridging a remote Mosquitto broker into the one TasmoFleet uses (#1349). |
+| **0.59.0 Lindesnes** | **Accessibility beyond AA.** AAA text contrast and a wider focus ring inside clipping containers (#1269), larger hit targets and more space between buttons (#1270), larger type and WCAG line heights on phones (#1271). |
+| **0.60.0 Westerheversand** | **Devices and their broker.** An environment marker per device (production / development / lab) as a chip and a filter (#1335); the MQTT host on the device page, flagged when it differs from the broker host (#1330); connect a device that still points at an old broker over HTTP (#1307); a Tags column and tags on several devices at once (#1006). |
+| **0.61.0 Fanad Head** | **Locations, stage 1 (#1337).** Flat locations, one per device, with a home base; location management, column, filter and grouping, and "Move to location" (#1341). |
+| **0.62.0 Lange Jaap** | **Locations, stage 2.** Expected values per location (broker host and aliases, SSIDs, IP ranges, group topics, time zone, position, NTP, OTA URL), compared as drift only, never written; after a move the drift reads as a checklist (#1342). |
+| **0.63.0 Neist Point** | **Locations, stages 3 and 4.** Device, location and top status where only production devices count, location tiles on the dashboard and the top status in the header (#1343); the locations and status API for external monitoring (#1344). |
+| **0.64.0 Ar-Men** | **What a device does and how it differs.** Timers and Rules read-only on the device page (#1248), the settings of two devices side by side (#1202), a suggested name for devices still called "Tasmota" (#948). |
+| **0.65.0 Kõpu** | **MQTT and policy.** A restore writes the files of a backup over MQTT where the firmware supports it (#1066); the policy live view picks up foreign changes on SetOption4 1 devices (#781); the chosen GPIO template reference per group is stored and later deviations show as policy drift (#448). |
 
 ## Towards 1.0
 
@@ -33,6 +41,8 @@ Not tied to a release yet:
 
 - **Security review** of the authentication, restore and command paths, before 1.0.
 - **Push upload for ESP8266.** Push upload (the update is sent to the device instead of the device downloading it) works on ESP32. On ESP8266 it is still refused, and those devices download; it follows after a test on real hardware.
+- **Location hierarchy.** A hierarchy below a location (optional `parentId`, #1337 "Later", Discussion #1331) once flat locations are in use.
+- **More than one MQTT broker.** Devices on several brokers that cannot be bridged (#1351); until then, bridge them (#1349) or use broker aliases per location (#1342).
 - **1.0** means a stable configuration and stable routes. From then on, breaking changes come only in major versions.
 
 New ideas start in the [Backlog](https://github.com/hellwand/tasmofleet/milestone/13) and move into a release when they are planned.
