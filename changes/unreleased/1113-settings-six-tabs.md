@@ -1,0 +1,5 @@
+---
+section: Changed
+user: System settings has six tabs, a refused save opens the tab of the first problem, and the save bar names the changed tabs on phones too
+---
+System settings has six tabs: General, Network & discovery (the device networks with MQTT discovery and the network scan), MQTT, Notifications, Sign-in and Advanced (the firmware source, cross-check and update settings moved here from "Firmware & updates"). General links the device backups schedule and the TasmoFleet backup schedule, which live on their own pages. A save refused for a wrong value opens the tab of the first problem (before: the last one) and focuses its field, and a save that needs a confirmation shows it over the tab of the setting that needs it and comes back there; the save bar names the tabs with unsaved changes on phones too, its dot sits inside the page edge, and screen readers hear "Unsaved changes" on a changed tab; a field scrolled into view stops above the save bar instead of under it. The old addresses `?tab=discovery` and `?tab=firmware` open General, no redirect (#1113)

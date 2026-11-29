@@ -286,7 +286,7 @@ func TestOneRefusedSettingTakesTheFocusOnEveryMultiFieldForm(t *testing.T) {
 func TestTabsMarkTheRefusedSettingsTheyHold(t *testing.T) {
 	e, _, _, _ := sysEnv(t, true)
 	_, body := e.do(t, "POST", "/settings/system", "admin", url.Values{"csrf": {"tok"}, "v.AUDIT_RETENTION": {"1h"}, "v.TELEPERIOD": {"0s"}})
-	for _, tab := range []string{"General", "Network &amp; devices"} {
+	for _, tab := range []string{"General", "Network &amp; discovery"} {
 		if !regexp.MustCompile(`class="utab"[^>]*>` + tab + ` <span class="bdg t-accent">1</span>`).MatchString(body) {
 			t.Errorf("the %s tab does not say it holds a refused setting", tab)
 		}

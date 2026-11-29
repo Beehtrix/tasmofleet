@@ -137,7 +137,7 @@ test("the save bar shows only while the snapshot schedule has unsaved changes", 
   const stored = await keep.inputValue();
   await keep.fill(String(Number(stored) + 1));
   await expect(bar).toBeVisible();
-  await expect(bar.locator(".sbar-state")).toHaveText("Unsaved changes:");
+  await expect(bar.locator(".sbar-state")).toHaveText("Unsaved changes"); // one section, no tab to name after a colon (#1113)
   await expect(page.getByRole("button", { name: "Save settings" })).toBeInViewport();
   await keep.fill(stored);
   await expect(bar).toBeHidden();

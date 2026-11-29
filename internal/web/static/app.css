@@ -9234,6 +9234,25 @@ nav.crumbs a {
   #gt-page .cstack > * {
     margin: 0;
   }
+  /* Settings, Advanced: the container list follows the firmware cards, so the stacks stay two real columns as at
+     full width; flowed into columns, the cards' bottom margins left a few px more than the card gap above the
+     list (#1113). */
+  #sec-advanced .cstacks-3 {
+    display: grid;
+    columns: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #sec-advanced .cstack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--card-gap);
+  }
+  #sec-advanced .cstack > * {
+    margin: 0;
+  }
+  #sec-advanced .cstack-w2 {
+    grid-column: auto;
+  }
 }
 @media (max-width: 44.99rem) {
   .cstacks,
@@ -12131,7 +12150,8 @@ a.bk-namelink:hover {
   margin-left: calc(var(--sp-16) + var(--sp-10));
 }
 /* System, MQTT without a broker: the one line in place of the broker ACL notice (#1078) */
-.sys-mqtt-off {
+.sys-mqtt-off,
+.sys-also {
   margin: 0 0 var(--sp-14);
 }
 .sbody > .sopt,
@@ -12263,7 +12283,7 @@ a.bk-namelink:hover {
   gap: var(--sp-8);
   flex-wrap: wrap;
   margin-top: var(--sp-24);
-  padding: var(--sp-12) 0;
+  padding: var(--sp-12) 0 var(--sp-12) var(--sp-14); /* the unsaved dot (6px) and a gap of 8px, see .sbar::before */
   background: var(--color-bg);
   border-top: var(--hair-w) solid var(--color-border);
   box-shadow: var(--shadow-bar);
@@ -12272,9 +12292,9 @@ a.bk-namelink:hover {
   display: none;
 }
 /* a refused input takes the focus: keep it clear of the sticky save bar when the browser scrolls it into view */
-.sysform input,
-.sysform select,
-.sysform textarea {
+#sysform input,
+#sysform select,
+#sysform textarea {
   scroll-margin-bottom: 5rem; /* the save bar; the status bar is the root's scroll padding */
 }
 .sbar-state {
@@ -12285,12 +12305,13 @@ a.bk-namelink:hover {
   color: var(--color-text);
   font-weight: 500;
 }
-/* the unsaved dot hangs in the gutter left of the bar (#362): out of the text flow, so it takes no
-   room (the phone's one-line state text must not be cut for it) and nothing moves when it shows */
+/* the unsaved dot sits at the content edge, in room the bar's padding always keeps for it (#362, #1113: it hung in
+   the gutter, 3 px from a phone's screen edge): out of the text flow, so nothing moves when it shows. The state text
+   next to it says the same in words. */
 .sbar::before {
   content: "";
   position: absolute;
-  left: calc(-1 * (6px + var(--sp-4)));
+  left: 0;
   top: 50%;
   width: 6px;
   height: 6px;
@@ -12493,12 +12514,26 @@ a.bk-namelink:hover {
   .sbar {
     margin-top: var(--sp-8);
   }
-  .sbar-chips,
   .sbar-sp {
     display: none;
   }
-  .sbar {
-    flex-wrap: nowrap;
+  /* the tabs with edits on a row of their own under the state and the buttons (#1113): the state text is one
+     ellipsized line, so it cannot hold the names */
+  .sbar-chips {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .sbar-chips:empty {
+    display: none;
+  }
+  /* the chip row makes the bar taller (about 97px with one row of chips): a focused field still stops above it */
+  #sysform input,
+  #sysform select,
+  #sysform textarea {
+    scroll-margin-bottom: calc(5rem + var(--sp-32));
+  }
+  .sbar::before {
+    top: calc(var(--sp-12) + var(--sp-22)); /* the middle of the first row (44px buttons), not of the whole bar */
   }
   .sbar-state {
     flex: 1;

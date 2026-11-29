@@ -127,7 +127,7 @@ func (v addManualView) FieldError(name string) string {
 func (v addManualView) PasswordHelp() string {
 	switch {
 	case v.HasDefault && v.Prefill == nil:
-		return "Prefilled from Settings → Devices."
+		return "Prefilled from Settings → Network & discovery." // the tab of the default password card (#1113)
 	case v.HasDefault:
 		return "The default password is not sent to a discovered address; type it if the device has one."
 	}

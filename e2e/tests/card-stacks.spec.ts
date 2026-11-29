@@ -59,7 +59,7 @@ async function siblingCardGaps(page: Page, gap = cardGap): Promise<string[]> {
   }, gap);
 }
 
-const tabs = ["general", "network", "mqtt", "discovery", "notifications", "firmware", "signin", "advanced"];
+const tabs = ["general", "network", "mqtt", "notifications", "signin", "advanced"];
 // [name, path, largest gap between stacked cards]: every page, the policy pages too, has the one card gap, 16 px (#1101)
 const pages: [string, string, number][] = [
   ...tabs.map((t): [string, string, number] => [`settings tab ${t}`, `/settings/system?tab=${t}`, 17]),

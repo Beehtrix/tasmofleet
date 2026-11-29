@@ -9,7 +9,7 @@ export interface PageContext {
 }
 
 export function pageList(ctx: PageContext): [string, () => string][] {
-  const tabs = ["general", "network", "mqtt", "discovery", "notifications", "firmware", "signin", "advanced"];
+  const tabs = ["general", "network", "mqtt", "notifications", "signin", "advanced"];
   // [name, path]: path is a function where it depends on the seeded fleet
   const pages: [string, () => string][] = [
     ["dashboard", () => "/"],

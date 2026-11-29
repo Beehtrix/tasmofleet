@@ -22,7 +22,7 @@ templ sysErrors(p sysPage) {
 	}
 }
 
-// sysSettingsPage is System settings: the page header, eight tabs (all in one form, shown one at a
+// sysSettingsPage is System settings: the page header, six tabs (all in one form, shown one at a
 // time), a grid of cards per tab and one save bar. The danger zone and the container list sit
 // after the form. The fields are the real settings of sysconfig.
 templ sysSettingsPage(p sysPage) {
@@ -63,6 +63,10 @@ templ sysSettingsPage(p sysPage) {
 					} else if p.MQTT.Off {
 						<p class="ufield-help sys-mqtt-off">MQTT is off. Enter a broker host to turn it on.</p>
 					}
+				}
+				if tab.Slug == "general" {
+					// the two schedules that live on pages of their own (#1113): Settings is where a person looks first
+					<p class="ufield-help sys-also">Also here: <a href={ templ.SafeURL(p.Base + fleetPath + "#card-schedule") }>Device backups schedule</a>, <a href={ templ.SafeURL(p.Base + snapPath + "#card-snapshots") }>TasmoFleet backup schedule</a></p>
 				}
 				@ui.CardStacks(3) {
 					for si, span := range tab.Spans {
@@ -259,7 +263,7 @@ templ sysCardView(p sysPage, c sysCard) {
 						</div>
 					}
 					if c.ID == "scan" {
-						<p class="ufield-help scan-nets">Scans only inside the <a href={ templ.SafeURL(p.Base + sysTabPath("network") + "#card-networks") } data-sys-goto="network">device networks</a> (Network & devices).</p>
+						<p class="ufield-help scan-nets">Scans only inside the <a href={ templ.SafeURL(p.Base + sysTabPath("network") + "#card-networks") } data-sys-goto="network">device networks</a>.</p>
 					}
 					if c.ID == "broker" && p.MQTT.Legacy == "" {
 						@sysTestRow("Test connection", p.Base+sysPath+"/mqtt-test"+sysTabQuery("mqtt"), "MQTT connection test", p.MQTTResult, "Saves nothing.", "")
@@ -934,7 +938,7 @@ templ sysTestRow(label, action, what, result, help, depends string) {
 	</div>
 }
 
-// sysDiscoveryCard is the status of MQTT discovery on top of the Discovery tab.
+// sysDiscoveryCard is the status of MQTT discovery on top of its card on the Network & discovery tab.
 templ sysDiscoveryCard(p sysPage) {
 	<div class="sys-status">
 		<span class={ "sys-status-dot", "t-" + p.Discovery.Tone } aria-hidden="true"></span>

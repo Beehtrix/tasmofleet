@@ -568,7 +568,7 @@ func TestAddFromDiscoveryPrefillsWithoutTheDefaultPassword(t *testing.T) {
 	}
 	_, plain := e.do(t, "GET", "/devices/new", "admin", nil)
 	plain = plain[strings.Index(plain, `<form class="add-manual"`):]
-	if !strings.Contains(plain, `name="use_default_password" value="1"`) || !strings.Contains(plain, "Prefilled from Settings → Devices.") {
+	if !strings.Contains(plain, `name="use_default_password" value="1"`) || !strings.Contains(plain, "Prefilled from Settings → Network &amp; discovery.") {
 		t.Error("a typed address keeps the default password (N20)")
 	}
 	form := url.Values{"address": {"10.0.0.50"}, "prefilled": {"MQTT discovery"}, "use_default_password": {"1"}, "skip_probe": {"1"}}
@@ -806,6 +806,16 @@ func TestScanBoxSummarisesTheLastScanAndLinksItsResults(t *testing.T) {
 	}
 	if strings.Contains(box, "<table") {
 		t.Error("the results table belongs on the results page")
+	}
+}
+
+// Why (#1113): the box's line about the scheduled scan leads to where that schedule is set. The scan settings moved to
+// the Network & discovery tab and the old tab address opens General, so the link must name and open that tab's card.
+func TestScanBoxLinksTheScanSettings(t *testing.T) {
+	e, _, _, _ := sysEnvWithDeps(t, func(d *Deps) { d.Discovery = &fakeDiscovery{} })
+	_, body := e.do(t, "GET", "/devices/new", "admin", nil)
+	if !strings.Contains(body, `<a href="/tf/settings/system?tab=network#card-scan">Settings → Network & discovery</a>`) {
+		t.Error("the scheduled scan line must link the scan card on the Network & discovery tab")
 	}
 }
 

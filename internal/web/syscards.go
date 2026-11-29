@@ -9,10 +9,10 @@ import (
 	"github.com/hellwand/tasmofleet/internal/web/ui"
 )
 
-// The Settings page is nine tabs; each tab is a grid of cards, each card names the settings it
-// holds, in reading order. A setting that no card names lands in Advanced, "Other settings", so it
-// can never vanish from the UI. Adding a setting is: its sysconfig field, its key in a card here,
-// and its sysFieldCopy entry.
+// The Settings page is six tabs (the layout also holds the Backups and Snapshots pages); each tab is a
+// grid of cards, each card names the settings it holds, in reading order. A setting that no card names
+// lands in Advanced, "Other settings", so it can never vanish from the UI. Adding a setting is: its
+// sysconfig field, its key in a card here, and its sysFieldCopy entry.
 
 // sysCardDef is a card of a tab. Stack is the column stack it sits in (#391: cards stack directly
 // under each other per column, see ui.CardStacks); cards are listed stack by stack, so the document
@@ -49,26 +49,26 @@ type sysTab struct {
 	Cards       []sysCard
 }
 
-// sysLayout is the approved tab order (maintainer, issue #275) with the cards of each tab.
+// sysLayout is the approved tab order (maintainer, issues #275 and #1113) with the cards of each tab.
 var sysLayout = []sysTabDef{
 	{"general", "General", []int{1, 2}, []sysCardDef{
 		{ID: "logging", Title: "Logging & audit", Stack: 0, Keys: []string{"LOG_LEVEL", "AUDIT_RETENTION"}},
 		{ID: "metrics", Title: "Prometheus metrics", Stack: 1, Keys: []string{"METRICS_ENABLED", "METRICS_TOKEN", "METRICS_DEVICE_LABELS"}},
 	}},
-	{"network", "Network & devices", []int{1, 1, 1}, []sysCardDef{
+	// Discovery joined Network (#1113): finding devices is limited to the device networks, so both sit on one tab. The
+	// five cards are paired by height into the three columns, so no column ends far above the others.
+	{"network", "Network & discovery", []int{1, 1, 1}, []sysCardDef{
 		{ID: "networks", Title: "Device networks", Note: "Where your devices live.", Stack: 0, Keys: []string{"DEVICE_NETWORKS"}},
+		{ID: "credentials", Title: "Default device credentials", Note: "Prefilled for new devices.", Stack: 0, Keys: []string{"DEVICE_DEFAULT_PASSWORD"}},
 		{ID: "health", Title: "Health checks", Note: "How often devices are checked.", Stack: 1, Keys: []string{"POLL_INTERVAL", "POLICY_LIVE_INTERVAL", "TELEPERIOD", "CR_WARN_PERCENT"}},
-		{ID: "credentials", Title: "Default device credentials", Note: "Prefilled for new devices.", Stack: 2, Keys: []string{"DEVICE_DEFAULT_PASSWORD"}},
+		{ID: "mqttdiscovery", Title: "MQTT discovery", Stack: 1, Keys: []string{"DISCOVERY_MQTT"}},
+		{ID: "scan", Title: "Network scan", Stack: 2, Keys: []string{"DISCOVERY_SCAN", "DISCOVERY_SCAN_INTERVAL", "DISCOVERY_SCAN_CIDRS"}},
 	}},
 	{"mqtt", "MQTT", []int{2, 1}, []sysCardDef{
 		{ID: "broker", Title: "Broker", Note: "Changes apply at once. An empty host turns MQTT off.", Stack: 0, Keys: []string{"MQTT_URL", "MQTT_USER", "MQTT_PASSWORD", "MQTT_ACL_WARNING_HIDDEN"}},
 		{ID: "topics", Title: "Topics", Stack: 1, Keys: []string{"MQTT_FULLTOPIC"}},
 		{ID: "topiccheck", Title: "Topic check", Note: "Whether a command to one device's topic can reach another device. Only reads what TasmoFleet stored; sends nothing.", Stack: 1},
 		{ID: "devicepasswords", Title: "Device MQTT passwords", Note: "Tasmota starts a backup or restore over MQTT only when the command carries the device's own MqttPassword.", Stack: 0, Keys: []string{"MQTT_PASSWORD_FROM_BACKUPS"}},
-	}},
-	{"discovery", "Discovery", []int{1, 2}, []sysCardDef{
-		{ID: "mqttdiscovery", Title: "MQTT discovery", Stack: 0, Keys: []string{"DISCOVERY_MQTT"}},
-		{ID: "scan", Title: "Network scan", Stack: 1, Keys: []string{"DISCOVERY_SCAN", "DISCOVERY_SCAN_INTERVAL", "DISCOVERY_SCAN_CIDRS"}},
 	}},
 	// Backups is the Devices -> Backups page, not a tab of the Settings page (sysRender splits it off, like
 	// Snapshots). The entry stays in its place: sysAdvanced is an index into this list. The device table
@@ -92,11 +92,6 @@ var sysLayout = []sysTabDef{
 		{ID: "notify-email", Title: "E-mail (SMTP)", Note: "SMTP with STARTTLS, TLS or none. No provider APIs in this version.", Stack: 1, Phone: 6,
 			Keys: []string{"NOTIFY_SMTP", "NOTIFY_SMTP_HOST", "NOTIFY_SMTP_PORT", "NOTIFY_SMTP_SECURITY", "NOTIFY_SMTP_USER", "NOTIFY_SMTP_PASSWORD", "NOTIFY_SMTP_FROM", "NOTIFY_SMTP_TO"}},
 	}},
-	{"firmware", "Firmware & updates", []int{2, 1}, []sysCardDef{
-		{ID: "source", Title: "Firmware source", Stack: 0, Keys: []string{"FIRMWARE_BASE_URL", "FIRMWARE_SOURCES", "FIRMWARE_REFRESH_INTERVAL", "FIRMWARE_KEEP_RELEASES"}},
-		{ID: "crosscheck", Title: "Cross-check", Stack: 1, Keys: []string{"FIRMWARE_ALLOW_SINGLE_SOURCE"}},
-		{ID: "ota", Title: "Updates (OTA)", Stack: 1, Keys: []string{"OTA_PARALLEL", "OTA_RESTORE_OTAURL"}},
-	}},
 	{"signin", "Sign-in", []int{ui.SpanAll, 2, 1}, []sysCardDef{
 		{ID: "mode", Title: "Sign-in mode", Stack: 0, StepUp: true, Keys: []string{"AUTH_MODE"}},
 		{ID: "idp", Title: "Identity provider", Note: "Only used when sign-in mode is Single sign-on.", Stack: 1, Depends: "v.AUTH_MODE=oidc", StepUp: true,
@@ -104,8 +99,13 @@ var sysLayout = []sysTabDef{
 		{ID: "roles", Title: "Roles and claims", Stack: 2, Depends: "v.AUTH_MODE!=local", StepUp: true,
 			Keys: []string{"ADMIN_GROUPS", "OPERATOR_GROUPS", "OIDC_GROUPS_CLAIM", "OIDC_USERNAME_CLAIM"}},
 	}},
-	{"advanced", "Advanced", []int{1}, []sysCardDef{
-		{ID: "other", Title: "Other settings"},
+	// The firmware settings are set once and rarely changed: they sit on Advanced (#1113). "Other settings" holds a
+	// setting no card names (sysOtherCard is its index in this list) and shows only when it has one.
+	{"advanced", "Advanced", []int{2, 1}, []sysCardDef{
+		{ID: "source", Title: "Firmware source", Stack: 0, Keys: []string{"FIRMWARE_BASE_URL", "FIRMWARE_SOURCES", "FIRMWARE_REFRESH_INTERVAL", "FIRMWARE_KEEP_RELEASES"}},
+		{ID: "crosscheck", Title: "Cross-check", Stack: 1, Keys: []string{"FIRMWARE_ALLOW_SINGLE_SOURCE"}},
+		{ID: "ota", Title: "Updates (OTA)", Stack: 1, Keys: []string{"OTA_PARALLEL", "OTA_RESTORE_OTAURL"}},
+		{ID: "other", Title: "Other settings", Stack: 1},
 	}},
 	// Snapshots is the System -> Snapshots page, not a tab of the Settings page (sysRender splits it
 	// off): its schedule settings are saved through the same form machinery, with the page's own save bar.
@@ -151,8 +151,8 @@ func sysTabQuery(slug string) string {
 // (sysTabSlug checks one from a URL), as an unknown slug gives the plain path of the first tab.
 func sysTabPath(slug string) string { return sysPath + sysTabQuery(slug) }
 
-// sysAdvanced is the index of the Advanced tab and its catch-all card.
-const sysAdvanced, sysOtherCard = 8, 0
+// sysAdvanced is the index of the Advanced tab and sysOtherCard the index of its catch-all card.
+const sysAdvanced, sysOtherCard = 6, 3
 
 // sysGroupCard is where a new setting that no card names yet lands, by its sysconfig group, so it
 // shows next to its relatives; a group without an entry goes to Advanced, "Other settings".
@@ -339,6 +339,44 @@ func (r sysRow) hasProblem() bool {
 		return true
 	}
 	return slices.ContainsFunc(r.Deps, sysRow.hasProblem)
+}
+
+// sysFirstProblemTab is the tab the Settings page opens on: the first in tab order that holds a refused input (its
+// field then takes the focus, markFocus), else the first that holds another problem (a stored secret to enter again, a
+// refused setting the environment fixes), else "". The Backups and Snapshots entries are pages of their own and never
+// a tab to open (#1113: before, the LAST tab with a problem opened, so the first message stayed hidden).
+func sysFirstProblemTab(tabs []sysTab) string {
+	settings := slices.DeleteFunc(slices.Clone(tabs), func(t sysTab) bool { return t.Slug == sysSnapshotsSlug || t.Slug == sysBackupsSlug })
+	for _, t := range settings {
+		if len(t.refused()) > 0 {
+			return t.Slug
+		}
+	}
+	for _, t := range settings {
+		if slices.ContainsFunc(t.Cards, func(c sysCard) bool { return slices.ContainsFunc(c.Rows, sysRow.hasProblem) }) {
+			return t.Slug
+		}
+	}
+	return ""
+}
+
+// sysStepUpTab is the Settings tab of the first of keys in tab order (sysPlace), or "" when none of them sits on a tab
+// of the Settings page (a key of the Backups or Snapshots page).
+func sysStepUpTab(keys []string) string {
+	first := -1
+	for _, k := range keys {
+		ti, _ := sysPlace(k)
+		if slug := sysLayout[ti].Slug; slug == sysSnapshotsSlug || slug == sysBackupsSlug {
+			continue
+		}
+		if first < 0 || ti < first {
+			first = ti
+		}
+	}
+	if first < 0 {
+		return ""
+	}
+	return sysLayout[first].Slug
 }
 
 // refused is the keys of the refused settings that this tab shows at an input, in page order. A locked setting

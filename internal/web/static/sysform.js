@@ -1,6 +1,6 @@
-// The Settings page (System -> Settings). All eight tabs are in one form; this file
+// The Settings page (System -> Settings). All six tabs are in one form; this file
 //  - shows one tab at a time without a page load, so edits on another tab are not lost,
-//  - tracks unsaved changes per tab (save bar, dot in the tab strip, leave warning),
+//  - tracks unsaved changes per tab (save bar, dot and a hidden "Unsaved changes" in the tab strip, leave warning),
 //  - marks settings and cards whose switch or sign-in mode is off (data-depends) is-off and inert; the controls inside
 //    take the disabled look from app.css, the text keeps its colour (#1071),
 //  - runs the phone section picker.
@@ -164,16 +164,31 @@
   }
   function tabLabel(slug) {
     var a = strip && strip.querySelector('a.utab[href*="tab=' + slug + '"]');
-    return a ? a.textContent.trim().replace(/\s+$/, "") : slug;
+    if (!a) {
+      return slug;
+    }
+    var name = a.cloneNode(true);
+    name.querySelectorAll(".sr-only").forEach(function (s) {
+      s.remove();
+    });
+    return name.textContent.trim();
   }
   function refresh() {
     var dirty = dirtyTabs();
     if (strip) {
       strip.querySelectorAll("a.utab").forEach(function (a) {
-        a.classList.toggle(
-          "is-dirty",
-          dirty.indexOf(slugOfHref(a.getAttribute("href"))) >= 0,
-        );
+        var on = dirty.indexOf(slugOfHref(a.getAttribute("href"))) >= 0;
+        a.classList.toggle("is-dirty", on);
+        // the dot is colour only: a screen reader hears the same in words (#1113)
+        var said = a.querySelector(".utab-unsaved");
+        if (on && !said) {
+          said = document.createElement("span");
+          said.className = "sr-only utab-unsaved";
+          said.textContent = " Unsaved changes";
+          a.appendChild(said);
+        } else if (!on && said) {
+          said.remove();
+        }
       });
     }
     if (!bar) {
@@ -186,17 +201,23 @@
       // Shown before the text below changes, so a screen reader hears the new state.
       bar.hidden = dirty.length === 0;
     }
-    bar.querySelector("[data-sbar-state]").textContent = dirty.length
-      ? "Unsaved changes:"
-      : "No unsaved changes";
+    // the chips name tabs: a page without a tab row (Devices > Backups, System > TasmoFleet backup) is one
+    // section, so it gets no chip and no colon announcing one (#1113)
+    bar.querySelector("[data-sbar-state]").textContent = !dirty.length
+      ? "No unsaved changes"
+      : strip
+        ? "Unsaved changes:"
+        : "Unsaved changes";
     var chips = bar.querySelector("[data-sbar-chips]");
     chips.textContent = "";
-    dirty.forEach(function (slug) {
-      var chip = document.createElement("span");
-      chip.className = "sbar-chip";
-      chip.textContent = tabLabel(slug);
-      chips.appendChild(chip);
-    });
+    if (strip) {
+      dirty.forEach(function (slug) {
+        var chip = document.createElement("span");
+        chip.className = "sbar-chip";
+        chip.textContent = tabLabel(slug);
+        chips.appendChild(chip);
+      });
+    }
     if (picker) {
       Array.prototype.forEach.call(
         picker.querySelectorAll("option"),

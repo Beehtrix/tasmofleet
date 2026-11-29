@@ -70,7 +70,7 @@ An update through the firmware port, done by hand on 2026-11-01 (#442), in the s
    (`/mnt/supervisor/apps/data/local_tasmofleet/` in the devcontainer) write `tasmofleet.env` with
    `TASMOFLEET_FIRMWARE_UPSTREAM_OVERRIDE=<DEVENV_UPSTREAM_GITHUB_URL>` and restart the app.
 3. In the UI: sign in as `admin` (the option's password; the first sign-in asks for a new one), run the setup with the
-   device network `172.30.32.0/23`, then System, Firmware & updates, Firmware base URL
+   device network `172.30.32.0/23`, then System, Settings, Advanced, Firmware base URL
    `http://172.30.32.1:8081` (the host address and the mapped host port), save, and restart the app (the page says
    "Restart required").
 4. Add the simulated device (`DEVENV_DEVICE ... addr=` of an HTTP-only profile such as `plug-4m-http`), start an

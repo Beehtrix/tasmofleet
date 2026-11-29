@@ -4,7 +4,7 @@ import { App, startApp } from "../support/stack";
 import { openSchedule } from "../support/nav";
 import { hitBox } from "../support/target";
 
-// The Settings page (issue #275): eight tabs in one form, a card grid, info popovers, one save bar.
+// The Settings page (issues #275, #1113): six tabs in one form, a card grid, info popovers, one save bar.
 // Header authentication: header principals cannot confirm, so only settings without a step-up are
 // changed here (the step-up paths are unit tested).
 let app: App;
@@ -29,10 +29,10 @@ test("edits survive a tab change, the bar lists the tabs with changes, one Save 
 
   await page.locator("[data-key='METRICS_DEVICE_LABELS'] .uswitch").click();
   await expect(bar).toContainText("Unsaved changes:");
-  await tabs(page).getByRole("link", { name: "Firmware & updates" }).click();
-  await expect(page).toHaveURL(/tab=firmware/);
+  await tabs(page).getByRole("link", { name: "Advanced" }).click();
+  await expect(page).toHaveURL(/tab=advanced/);
   await page.locator("input[name='v.FIRMWARE_KEEP_RELEASES']").fill("7");
-  await expect(bar.locator(".sbar-chip")).toHaveText(["General", "Firmware & updates"]);
+  await expect(bar.locator(".sbar-chip")).toHaveText(["General", "Advanced"]);
   await expect(tabs(page).getByRole("link", { name: "General" })).toHaveClass(/is-dirty/);
 
   await tabs(page).getByRole("link", { name: "General" }).click();
@@ -40,7 +40,7 @@ test("edits survive a tab change, the bar lists the tabs with changes, one Save 
 
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("Saved.")).toBeVisible();
-  await page.goto(app.url + "/settings/system?tab=firmware");
+  await page.goto(app.url + "/settings/system?tab=advanced");
   await expect(page.locator("input[name='v.FIRMWARE_KEEP_RELEASES']")).toHaveValue("7");
   await page.goto(app.url + "/settings/system?tab=general");
   await expect(page.locator("input[name='v.METRICS_DEVICE_LABELS']")).toBeChecked();
@@ -86,7 +86,7 @@ test("every info button and reset control on the settings pages is a 24 x 24 px 
   try {
     await page.goto(app.url + "/settings/system?tab=general");
     const hrefs = await tabs(page).getByRole("link").evaluateAll((a) => a.map((l) => (l as HTMLAnchorElement).getAttribute("href")!));
-    expect(hrefs.length).toBeGreaterThanOrEqual(7);
+    expect(hrefs.length).toBeGreaterThanOrEqual(6);
     const pages = [...hrefs, "/devices/backups"];
     for (const href of pages) {
       await page.goto(app.url + href);
@@ -137,7 +137,7 @@ test("a click on the edge of an info button's hit box opens its popover", async 
 // focusable) until the switch is on.
 test("dependent settings follow their switch", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
-  await page.goto(app.url + "/settings/system?tab=discovery");
+  await page.goto(app.url + "/settings/system?tab=network");
   const dep = page.locator("[data-depends='v.DISCOVERY_SCAN']");
   await expect(dep).toHaveClass(/is-off/);
   await page.locator("[data-key='DISCOVERY_SCAN'] .uswitch").click();
@@ -149,7 +149,7 @@ test("dependent settings follow their switch", async ({ page }) => {
 // Why (#334): a field that depends on a switch is an ordinary field of the card: no indent, no rule.
 test("dependent settings are not drawn as an indented block", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
-  await page.goto(app.url + "/settings/system?tab=discovery");
+  await page.goto(app.url + "/settings/system?tab=network");
   const dep = page.locator("[data-depends='v.DISCOVERY_SCAN']");
   const css = await dep.evaluate((el) => { const c = getComputedStyle(el); return [c.borderLeftWidth, c.marginLeft, c.paddingLeft]; });
   expect(css).toEqual(["0px", "0px", "0px"]);
@@ -158,19 +158,95 @@ test("dependent settings are not drawn as an indented block", async ({ page }) =
   expect(Math.abs(box!.x - card!.x)).toBeLessThan(1);
 });
 
-// Why (#335): the Discovery tab holds both ways of finding devices; the old tab=scan opens the first tab.
-test("Discovery tab holds MQTT discovery and the network scan; tab=scan opens General", async ({ page }) => {
+// Why (#335, #1113): the Network & discovery tab holds the device networks and both ways of finding devices, which
+// are limited to them; the old tab=scan, tab=discovery and tab=firmware open the first tab (no redirects).
+test("Network & discovery holds the networks, MQTT discovery and the network scan; old tabs open General", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
-  await page.goto(app.url + "/settings/system?tab=discovery");
-  await expect(tabs(page).getByRole("link", { name: "Discovery", exact: true })).toHaveAttribute("aria-current", "page");
+  await page.goto(app.url + "/settings/system?tab=network");
+  await expect(tabs(page).getByRole("link", { name: "Network & discovery", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.locator("#card-mqttdiscovery")).toBeVisible();
   await expect(page.locator("#card-scan")).toBeVisible();
   await page.locator("#card-scan").getByRole("link", { name: "device networks" }).click();
   await expect(tabs(page).getByRole("link", { name: /Network/ })).toHaveAttribute("aria-current", "page");
-  await expect(page.locator("#card-networks")).toBeVisible();
-  await page.goto(app.url + "/settings/system?tab=scan");
-  await expect(tabs(page).getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("#card-networks")).toBeInViewport();
+  for (const old of ["scan", "discovery", "firmware"]) {
+    await page.goto(app.url + "/settings/system?tab=" + old);
+    await expect(tabs(page).getByRole("link", { name: "General" }), old).toHaveAttribute("aria-current", "page");
+  }
 });
+
+// Why (#1113): all tabs are one form, so a save from General can be refused for fields on other tabs. The page must
+// open the tab of the FIRST problem in tab order and focus its field; before, the LAST tab with a problem opened, the
+// first message stayed hidden and the focus sat on a field further down.
+test("a refused save opens the tab of the first problem and focuses its field", async ({ page }) => {
+  await page.setExtraHTTPHeaders(admin);
+  await page.goto(app.url + "/settings/system?tab=network");
+  await page.locator("input[name='v.POLL_INTERVAL']").fill("not-a-duration");
+  await tabs(page).getByRole("link", { name: "Notifications" }).click();
+  await page.locator("[data-key='NOTIFY_SMTP'] .uswitch").click();
+  await page.locator("input[name='v.NOTIFY_SMTP_PORT']").fill("not-a-port");
+  await tabs(page).getByRole("link", { name: "General" }).click();
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(tabs(page).getByRole("link", { name: /^Notifications/ }).locator(".bdg")).toBeVisible(); // marked, not opened
+  await expect(tabs(page).getByRole("link", { name: /^Network/ })).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("input[name='v.POLL_INTERVAL']")).toBeFocused();
+  await expect(page.locator("#sec-notifications")).toBeHidden();
+
+  // The issue's own case: a refused MQTT value saved from General opens MQTT with that field focused, not General,
+  // where nothing is wrong. (A refused broker is refused before the other settings are checked, so it comes alone.)
+  await page.goto(app.url + "/settings/system?tab=mqtt");
+  await page.locator("input[name='mqtt.host']").fill("not a host");
+  await tabs(page).getByRole("link", { name: "General" }).click();
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(tabs(page).getByRole("link", { name: /^MQTT/ })).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("input[name='mqtt.host']")).toBeFocused();
+});
+
+// Why (#1113): the save bar is the one place outside the tab row that says which tabs hold edits, so it names them on
+// a phone too (there the tab row is a picker); the tab's dot is colour only, so a screen reader hears "Unsaved changes"
+// until the edit is undone; and the bar's dot sits inside the content edge (it hung in the gutter, 3 px from a phone's
+// screen edge).
+for (const width of [1280, 375]) {
+  test(`the save bar names the edited tabs and the unsaved dots sit inside and are said in words at ${width}px`, async ({ page }) => {
+    await page.setExtraHTTPHeaders(admin);
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(app.url + "/settings/system?tab=general");
+    const flip = page.locator("[data-key='METRICS_DEVICE_LABELS'] .uswitch");
+    await flip.click();
+    const bar = page.locator("[data-sys-bar]");
+    await expect(bar.locator(".sbar-chip")).toHaveText(["General"]);
+    await expect(bar.locator(".sbar-chip")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save settings" })).toBeInViewport();
+    const dot = await bar.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { bar: r.left, dot: r.left + parseFloat(getComputedStyle(el, "::before").left) };
+    });
+    expect(dot.dot, `the dot at x ${dot.dot} hangs left of the bar at x ${dot.bar}`).toBeGreaterThanOrEqual(dot.bar);
+    const general = page.locator("nav.utabs[aria-label='Settings sections'] a.utab[href*='tab=general']");
+    if (width === 1280) await expect(general).toHaveAccessibleName("General Unsaved changes");
+    await expect(general.locator(".sr-only")).toHaveText("Unsaved changes");
+    // a field the browser scrolls into view (Tab, a refused save) stops above the bar, also above the chip row a
+    // phone adds under the buttons: a sticky bar must not cover the focused field
+    const fit = await page.evaluate(() => {
+      const input = document.querySelector("#sysform [data-sys-tab='general'] input:not([type='hidden'])")!;
+      return {
+        bar: document.querySelector("[data-sys-bar]")!.getBoundingClientRect().height,
+        margin: parseFloat(getComputedStyle(input).scrollMarginBottom),
+      };
+    });
+    expect(fit.margin, `a field scrolled into view keeps ${fit.margin}px clear, the bar is ${fit.bar}px high`).toBeGreaterThanOrEqual(fit.bar);
+    await flip.click(); // the old value back: nothing is unsaved, nothing is said
+    await expect(bar).toBeHidden();
+    await expect(general.locator(".sr-only")).toHaveCount(0);
+    // a page without a tab row (Devices > Backups) is one section: the bar names no tab there, least of all by its
+    // internal id ("backups")
+    await page.goto(app.url + "/devices/backups");
+    await openSchedule(page);
+    await page.locator("input[name='v.BACKUP_KEEP']").fill("7");
+    await expect(bar.locator("[data-sbar-state]")).toHaveText("Unsaved changes");
+    await expect(bar.locator(".sbar-chip")).toHaveCount(0);
+  });
+}
 
 // Why (#333): "keep the stored password" only matters while host or port differ from the stored
 // value, so it shows up then and not before. The e2e stack stores no password, so the option is
@@ -213,7 +289,7 @@ test("keep-password option survives a refused save with a new broker", async ({ 
     await page.locator("input[name='mqtt.host']").fill("other.example");
     await expect(keep).toBeVisible();
     await keep.locator("input").check();
-    await page.locator("[data-sys-tab='firmware'] input[name='v.FIRMWARE_KEEP_RELEASES']").evaluate((el) => { (el as HTMLInputElement).type = "text"; (el as HTMLInputElement).value = "not-a-number"; });
+    await page.locator("[data-sys-tab='advanced'] input[name='v.FIRMWARE_KEEP_RELEASES']").evaluate((el) => { (el as HTMLInputElement).type = "text"; (el as HTMLInputElement).value = "not-a-number"; });
     await page.getByRole("button", { name: "Save settings" }).click();
     await expect(page.locator("[data-key='FIRMWARE_KEEP_RELEASES'] .ufield-err")).toBeVisible();
     await tabs(page).getByRole("link", { name: "MQTT" }).click(); // the page opens the tab with the error
@@ -228,7 +304,7 @@ test("keep-password option survives a refused save with a new broker", async ({ 
   }
 });
 
-// Why (#409): the Backups tab moved to Devices -> Backups; Settings has eight tabs and no Backups.
+// Why (#409): the Backups tab moved to Devices -> Backups; Settings has no Backups tab.
 test("Settings has no Backups tab any more", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
   await page.goto(app.url + "/settings/system?tab=general");
@@ -241,7 +317,7 @@ test("Settings has no Backups tab any more", async ({ page }) => {
 // Why (#337): a page that was just loaded has no unsaved changes, on any tab.
 test("a freshly loaded page reports no unsaved changes on any tab", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
-  for (const tab of ["general", "network", "mqtt", "discovery", "firmware", "signin", "advanced"]) {
+  for (const tab of ["general", "network", "mqtt", "notifications", "signin", "advanced"]) {
     await page.goto(app.url + "/settings/system?tab=" + tab);
     await expect(page.locator("[data-sys-bar]"), tab).toBeHidden(); // the bar shows only for an edit (#990)
   }
@@ -255,7 +331,7 @@ test("a backup day ticked and unticked again leaves the tab clean", async ({ pag
   const bar = page.locator("[data-sys-bar]");
   const mon = page.locator("input[name='v.BACKUP_DAYS'][value='mon']");
   await mon.check();
-  await expect(bar).toContainText("Unsaved changes:");
+  await expect(bar).toContainText("Unsaved changes"); // one section: no colon, no tab named (#1113)
   await mon.uncheck();
   await expect(bar).toBeHidden();
 });
@@ -310,7 +386,7 @@ test("backup days and time save, and no day ticked is manual only", async ({ pag
   await expect(page.locator("#card-lastrun")).toContainText("No schedule");
 });
 
-// Why: on a phone eight tabs scroll sideways; a picker replaces the strip, the cards lose their
+// Why: on a phone the tabs would scroll sideways; a picker replaces the strip, the cards lose their
 // frame, nothing overflows, and Save is in a bar that stays in view.
 test("phone: section picker, no horizontal overflow, save bar in view", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
@@ -451,7 +527,7 @@ test.describe("with local accounts", () => {
       await page.emulateMedia({ colorScheme: scheme });
       for (const [size, w, h] of [["desktop", 1280, 900], ["phone", 375, 812]] as const) {
         await page.setViewportSize({ width: w, height: h });
-        for (const tab of ["general", "network", "mqtt", "discovery", "firmware", "signin", "advanced"]) {
+        for (const tab of ["general", "network", "mqtt", "notifications", "signin", "advanced"]) {
           await page.goto(local.url + "/settings/system?tab=" + tab);
           await page.screenshot({ path: `${dir}/settings-${tab}-${size}-${scheme}.png`, fullPage: true });
         }
@@ -474,7 +550,7 @@ test("the unsaved dots appear without moving the tab row or the field label", as
   await page.setExtraHTTPHeaders(admin);
   if (process.env.UI362_W) await page.setViewportSize({ width: +process.env.UI362_W, height: 800 });
   if (process.env.UI362_SCHEME) await page.emulateMedia({ colorScheme: process.env.UI362_SCHEME as "light" | "dark" });
-  await page.goto(app.url + "/settings/system?tab=firmware");
+  await page.goto(app.url + "/settings/system?tab=advanced");
   const bar = page.locator("[data-sys-bar]");
   await expect(bar).toBeHidden(); // clean: no bar at all (#990)
   const input = page.locator("input[name='v.FIRMWARE_KEEP_RELEASES']");
@@ -503,7 +579,7 @@ test("the unsaved dots appear without moving the tab row or the field label", as
   await input.fill("9");
   await expect(bar).toBeVisible();
   await expect(bar).toContainText("Unsaved changes:");
-  await expect(page.locator("a.utab[href*='tab=firmware']")).toHaveClass(/is-dirty/);
+  await expect(page.locator("a.utab[href*='tab=advanced']")).toHaveClass(/is-dirty/);
   if (shot) await page.screenshot({ path: `${shot}/${process.env.UI362_TAG}-${w}-${scheme}-dirty.png` });
   const after = await boxes();
 
@@ -576,13 +652,13 @@ for (const width of [1280, 375]) {
 // screen for it, or the person would have no Save for the restored value.
 test("a restored draft shows the save bar", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
-  await page.goto(app.url + "/settings/system?tab=firmware");
+  await page.goto(app.url + "/settings/system?tab=advanced");
   await expect(page.locator("form#sysform [data-sys-bar]")).toBeHidden();
   await page.evaluate(() => sessionStorage.setItem("tf-draft:sysconfig", JSON.stringify({ "v.FIRMWARE_KEEP_RELEASES": "6" })));
-  await page.goto(app.url + "/settings/system?tab=firmware&restore=1");
+  await page.goto(app.url + "/settings/system?tab=advanced&restore=1");
   await expect(page.locator("input[name='v.FIRMWARE_KEEP_RELEASES']")).toHaveValue("6");
   await expect(page.locator("form#sysform [data-sys-bar]")).toBeVisible();
   // without ?restore=1 the draft is dropped
-  await page.goto(app.url + "/settings/system?tab=firmware");
+  await page.goto(app.url + "/settings/system?tab=advanced");
   await expect(page.locator("form#sysform [data-sys-bar]")).toBeHidden();
 });

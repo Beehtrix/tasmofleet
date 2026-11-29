@@ -85,7 +85,7 @@ type sysMQTT struct {
 	Legacy                 string // why the parts cannot hold the stored URL; empty when they can
 }
 
-// sysDiscovery is the status card of the Discovery tab: what MQTT discovery does right now.
+// sysDiscovery is the status card of MQTT discovery on the Network & discovery tab: what MQTT discovery does right now.
 type sysDiscovery struct {
 	Tone        string // ok, warn, danger, neutral
 	Title, Text string
@@ -188,14 +188,8 @@ func (h *handler) sysData(r *http.Request, posted map[string]string, errs map[st
 	// pages of their own, chosen by the route, and a problem on another Settings tab must not turn them
 	// into the Settings page (it would show an operator what only admins may see).
 	if ownPage := onSnapshots(r) || onBackups(r); !ownPage {
-		for _, tab := range p.Tabs {
-			for _, s := range tab.Cards {
-				for _, row := range s.Rows {
-					if row.hasProblem() && tab.Slug != sysSnapshotsSlug && tab.Slug != sysBackupsSlug {
-						p.Active = tab.Slug
-					}
-				}
-			}
+		if slug := sysFirstProblemTab(p.Tabs); slug != "" {
+			p.Active = slug
 		}
 	}
 	if !slices.ContainsFunc(p.Tabs, func(t sysTab) bool { return t.Slug == p.Active }) && len(p.Tabs) > 0 {
@@ -218,7 +212,7 @@ func sysMQTTOf(raw string) sysMQTT {
 	return m
 }
 
-// sysDiscoveryOf words the state of MQTT discovery for the card on top of the Discovery tab:
+// sysDiscoveryOf words the state of MQTT discovery for its card on the Network & discovery tab:
 // switched off, waiting for a broker, or listening (with the new devices that wait).
 func (h *handler) sysDiscoveryOf(r *http.Request, on bool) sysDiscovery {
 	d := sysDiscovery{Link: h.d.Discovery != nil}
@@ -585,6 +579,12 @@ func (h *handler) sysOutcome(w http.ResponseWriter, r *http.Request, posted map[
 	case errors.As(err, &need):
 		p := h.sysData(r, posted, nil)
 		p.StepUpKeys = need.Keys
+		// The dialog sits over the tab of the first protected setting and comes back to it (sysStepUpData reads
+		// Active), not over the tab the save was sent from: all tabs are one form (#1113). Snapshots and Backups
+		// stay their own pages.
+		if tab := sysStepUpTab(need.Keys); tab != "" && !onSnapshots(r) && !onBackups(r) {
+			p.Active = tab
+		}
 		if need.Possible {
 			p.NeedStepUp = true // the dialog says what happens; nothing was saved
 		} else {

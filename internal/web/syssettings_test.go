@@ -131,6 +131,69 @@ func TestSystemSettingsStepUpDialogLocal(t *testing.T) {
 	}
 }
 
+// Why (#1113): all tabs are one form, so a save from General can be refused for fields on other tabs. The page
+// must open the tab of the FIRST problem in tab order and focus that field: opening the last one (as before) hides
+// the first message, and the focus goes to a field further down the list. The broker is posted as the plain URL
+// field (the MQTT tab's field for a URL its host and port fields cannot hold), the one MQTT setting that is
+// validated together with the other tabs' settings.
+func TestRefusedSaveOpensTheFirstProblemTab(t *testing.T) {
+	e, _, _, _ := sysEnv(t, true)
+	r, body := e.do(t, "POST", "/settings/system?tab=general", "admin", url.Values{"csrf": {"tok"},
+		"v.MQTT_URL": {"ftp://broker.lan:1883"}, "v.NOTIFY_SMTP_PORT": {"not-a-port"}})
+	if r.StatusCode != 422 {
+		t.Fatalf("status %d, want a refusal", r.StatusCode)
+	}
+	for _, slug := range []string{"mqtt", "notifications"} {
+		if !regexp.MustCompile(`href="/tf/settings/system\?tab=` + slug + `"[^>]*>[^<]* <span class="bdg`).MatchString(body) {
+			t.Fatalf("the %s tab holds no refusal; the test needs one on both", slug)
+		}
+	}
+	if !strings.Contains(body, `href="/tf/settings/system?tab=mqtt" aria-current="page">`) {
+		t.Error("the MQTT tab (the first problem in tab order) must be open")
+	}
+	if !strings.Contains(body, `id="sec-mqtt" data-sys-tab="mqtt">`) || !strings.Contains(body, `id="sec-notifications" data-sys-tab="notifications" hidden`) {
+		t.Error("the MQTT panel must be shown and the Notifications panel hidden")
+	}
+	if n := strings.Count(body, "autofocus"); n != 1 || !strings.Contains(inputTag(t, body, "v.MQTT_URL"), "autofocus") {
+		t.Errorf("%d autofocus, want one on the broker URL", n)
+	}
+}
+
+// Why (#1113): a save from General can need a confirmation because of a sign-in field the person changed on the
+// Sign-in tab. The dialog must sit over that tab and bring the person back to it, not to General, where nothing
+// protected is to be seen.
+func TestStepUpOpensTheTabOfTheProtectedField(t *testing.T) {
+	e, _, _, _ := sysEnv(t, false)
+	r, body := e.do(t, "POST", "/settings/system?tab=general", "admin", url.Values{"csrf": {"tok"}, "v.OIDC_GROUPS_CLAIM": {"roles"}})
+	if r.StatusCode != 403 || !strings.Contains(body, `<dialog id="stepup"`) {
+		t.Fatalf("status %d; want the confirmation", r.StatusCode)
+	}
+	if !strings.Contains(body, `href="/tf/settings/system?tab=signin" aria-current="page">`) {
+		t.Error("the Sign-in tab must be open behind the dialog")
+	}
+	if !strings.Contains(body, `action="/tf/settings/system/stepup?tab=signin"`) {
+		t.Error("the password confirmation must come back to the Sign-in tab")
+	}
+	_, body = e.do(t, "POST", "/settings/system?tab=general", "admin", url.Values{"csrf": {"tok"}, "v.OIDC_GROUPS_CLAIM": {"roles"}}, "X-Test-Method", "oidc")
+	if !strings.Contains(body, `name="next" value="/settings/system?tab=signin&amp;restore=1"`) {
+		t.Error("the identity provider must send the person back to the Sign-in tab")
+	}
+}
+
+// Why (#1113, A6-042): two schedules live on pages of their own, and a person looking for "how often is it backed up"
+// opens Settings first. General names both and links straight to their cards.
+func TestGeneralLinksTheSchedulesKeptElsewhere(t *testing.T) {
+	e, _, _, _ := sysEnv(t, true)
+	_, page := e.do(t, "GET", "/settings/system", "admin", nil)
+	general := sysPanel(t, page, "general")
+	for _, want := range []string{"Also here:", `<a href="/tf/devices/backups#card-schedule">Device backups schedule</a>`,
+		`<a href="/tf/settings/system/snapshots#card-snapshots">TasmoFleet backup schedule</a>`} {
+		if !strings.Contains(general, want) {
+			t.Errorf("General lacks %s", want)
+		}
+	}
+}
+
 // Why: a single sign-on admin confirms at the identity provider (POST /oidc/stepup with next),
 // never with a password field the server would refuse for them.
 func TestSystemSettingsStepUpDialogOIDC(t *testing.T) {
@@ -144,7 +207,7 @@ func TestSystemSettingsStepUpDialogOIDC(t *testing.T) {
 	}
 }
 
-// Why: the Discovery tab tells whether MQTT discovery can find devices right now; "listening"
+// Why: the Network & discovery tab tells whether MQTT discovery can find devices right now; "listening"
 // while the broker is down would send the admin looking for devices that cannot arrive.
 func TestSystemSettingsDiscoveryStatus(t *testing.T) {
 	for _, c := range []struct {

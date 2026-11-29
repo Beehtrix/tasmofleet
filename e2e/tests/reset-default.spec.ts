@@ -108,12 +108,12 @@ test("System settings: undo brings a radio choice back, typing in a text area ca
   await reset(page, "LOG_LEVEL").click();
   await expect(level).toHaveValue("debug");
 
-  await page.goto(app.url + "/settings/system?tab=discovery");
+  await page.goto(app.url + "/settings/system?tab=network");
   await field(page, "DISCOVERY_SCAN").locator(".uswitch").click();
   const nets = page.locator("textarea[name='v.DISCOVERY_SCAN_CIDRS']");
   await nets.fill("127.0.0.0/24");
   await page.getByRole("button", { name: "Save settings" }).click();
-  await page.goto(app.url + "/settings/system?tab=discovery");
+  await page.goto(app.url + "/settings/system?tab=network");
   await reset(page, "DISCOVERY_SCAN_CIDRS").click();
   await expect(nets).toHaveValue("");
   await nets.fill("127.0.1.0/24");
@@ -126,7 +126,7 @@ test("System settings: undo brings a radio choice back, typing in a text area ca
   await reset(page, "DISCOVERY_SCAN").click();
   await expect(scanDeps).not.toHaveClass(/is-off/);
   await page.getByRole("button", { name: "Save settings" }).click();
-  await page.goto(app.url + "/settings/system?tab=discovery");
+  await page.goto(app.url + "/settings/system?tab=network");
   await expect(nets).toHaveValue("127.0.1.0/24");
 });
 
@@ -237,7 +237,7 @@ test("at 375 px the reset control is one cell: both texts share a left edge, no 
   await openSchedule(page);
   await page.locator("input[name='v.BACKUP_KEEP']").fill("6"); // not the default and not the 5 of the test before: Save shows only for a change
   await page.getByRole("button", { name: "Save settings" }).click();
-  await page.goto(app.url + "/settings/system?tab=firmware");
+  await page.goto(app.url + "/settings/system?tab=advanced");
   await page.locator("input[name='v.FIRMWARE_BASE_URL']").fill("http://192.0.2.1:8080");
   await page.getByRole("button", { name: "Save settings" }).click();
   await page.waitForLoadState("load");
@@ -263,12 +263,12 @@ test("at 375 px the reset control is one cell: both texts share a left edge, no 
     }
   };
   try {
-    await check("FIRMWARE_BASE_URL", "/settings/system?tab=firmware", true); // a wide field
+    await check("FIRMWARE_BASE_URL", "/settings/system?tab=advanced", true); // a wide field
     await check("BACKUP_KEEP", "/devices/backups", false); // a narrow one
   } finally {
     // put the stored values back: this file's tests share one app
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto(app.url + "/settings/system?tab=firmware");
+    await page.goto(app.url + "/settings/system?tab=advanced");
     await reset(page, "FIRMWARE_BASE_URL").click();
     await page.getByRole("button", { name: "Save settings" }).click();
     await page.waitForLoadState("load");

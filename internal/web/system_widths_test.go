@@ -166,13 +166,10 @@ func TestWhatsNewYouAreOnCardOfADevBuild(t *testing.T) {
 }
 
 // Why: Settings tabs fill the three-column grid (#419). General and Discovery held two one-column
-// cards and left the third column empty at 1280 px. Every tab but Advanced (one card that is its own
-// full row after the form) must add up to the three columns, or end in a full-width stack.
+// cards and left the third column empty at 1280 px. Every tab must add up to the three columns, or end in a
+// full-width stack (Advanced too, since the firmware cards joined it, #1113).
 func TestSettingsTabsFillTheThreeColumns(t *testing.T) {
 	for _, tab := range sysLayout {
-		if tab.Slug == "advanced" {
-			continue
-		}
 		sum := 0
 		for _, s := range tab.Spans {
 			if s == ui.SpanAll {

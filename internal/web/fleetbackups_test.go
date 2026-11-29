@@ -279,7 +279,8 @@ func TestFleetBackupsSaveReturnsToThePage(t *testing.T) {
 }
 
 // Why (#409): the Backups tab moved to Devices -> Backups. Settings no longer lists it, but its layout
-// entry stays: sysAdvanced is an index into sysLayout.
+// entry stays: sysAdvanced is an index into sysLayout, and sysOtherCard one into the Advanced cards. A setting that no
+// card names lands there; a stale index would send it to the wrong card, or panic.
 func TestSettingsHasNoBackupsTab(t *testing.T) {
 	now := time.Now()
 	e := fleetEnv(t, fleetFixture(now))
@@ -291,6 +292,9 @@ func TestSettingsHasNoBackupsTab(t *testing.T) {
 	}
 	if sysLayout[sysAdvanced].Slug != "advanced" {
 		t.Errorf("sysAdvanced no longer points at the Advanced tab: %q", sysLayout[sysAdvanced].Slug)
+	}
+	if cards := sysLayout[sysAdvanced].Cards; sysOtherCard >= len(cards) || cards[sysOtherCard].ID != "other" {
+		t.Error("sysOtherCard no longer points at Advanced, Other settings")
 	}
 	if sysTabSlug("backups") != "backups" {
 		t.Error("the backups layout entry must stay")

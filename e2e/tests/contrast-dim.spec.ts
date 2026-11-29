@@ -139,7 +139,7 @@ for (const width of [1280, 375]) {
 
     for (const [tab, roots] of [
       ["notifications", "#sec-notifications .scard"],
-      ["discovery", "#card-scan"],
+      ["network", "#card-scan"],
     ]) {
       test(`switched-off settings stay readable: ${tab} at ${at}`, async ({ page }) => {
         await setup(page, width, scheme);

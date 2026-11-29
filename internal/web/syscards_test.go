@@ -47,14 +47,16 @@ func fieldHTML(t *testing.T, page, key string) string {
 	return rest
 }
 
-// Why: the maintainer approved eight tabs (10 -> 8): Metrics joins General, Devices joins Network,
-// Updates (OTA) joins Firmware; #249 adds Notifications between Backups and Firmware & updates.
-// A field that no tab names must still land somewhere, never vanish.
+// Why (#1113): six tabs that each name one topic. Discovery joined Network (finding devices needs the
+// device networks), and the firmware settings joined Advanced, so no two tabs overlap. The Backups and
+// Snapshots entries stay in the list (they are pages of their own: sysAdvanced indexes it). A field that no
+// tab names must still land somewhere, never vanish.
 func TestSystemSettingsHasTheApprovedTabs(t *testing.T) {
-	// the last entry is the System -> Snapshots page (#410), kept off the Settings page's tab row
-	want := []string{"general", "network", "mqtt", "discovery", "backups", "notifications", "firmware", "signin", "advanced", "snapshots"}
+	// backups is the Devices -> Backups page and snapshots the System -> TasmoFleet backup page (#409, #410), kept
+	// off the Settings page's tab row
+	want := []string{"general", "network", "mqtt", "backups", "notifications", "signin", "advanced", "snapshots"}
 	if len(sysLayout) != len(want) {
-		t.Fatalf("%d tabs, want %d", len(sysLayout), len(want))
+		t.Fatalf("%d layout entries, want %d", len(sysLayout), len(want))
 	}
 	for i, d := range sysLayout {
 		if d.Slug != want[i] {
@@ -64,37 +66,58 @@ func TestSystemSettingsHasTheApprovedTabs(t *testing.T) {
 	if tab, _ := sysPlace("SOMETHING_NEW"); sysLayout[tab].Slug != "advanced" {
 		t.Error("a field without a place must land on Advanced, not vanish")
 	}
+	// The tab row the person sees: six tabs, in this order, with these names.
+	e, _, _, _ := sysEnv(t, true)
+	_, page := e.do(t, "GET", "/settings/system", "admin", nil)
+	i := strings.Index(page, `<nav class="utabs" aria-label="Settings sections">`)
+	if i < 0 {
+		t.Fatal("no Settings sections nav")
+	}
+	nav := page[i : i+strings.Index(page[i:], "</nav>")]
+	var got []string
+	for _, m := range regexp.MustCompile(`<a class="utab" href="/tf/settings/system\?tab=([a-z]+)"[^>]*>([^<]*)</a>`).FindAllStringSubmatch(nav, -1) {
+		got = append(got, m[1]+"="+m[2])
+	}
+	wantTabs := []string{"general=General", "network=Network &amp; discovery", "mqtt=MQTT", "notifications=Notifications", "signin=Sign-in", "advanced=Advanced"}
+	if !slices.Equal(got, wantTabs) {
+		t.Errorf("tab row %v, want %v", got, wantTabs)
+	}
 	// The old tab names are gone and not redirected (no compatibility shims before 1.0):
 	// an unknown tab shows the first one.
-	e, _, _, _ := sysEnv(t, true)
-	_, body := e.do(t, "GET", "/settings/system?tab=fwsource", "admin", nil)
-	if !strings.Contains(body, `<a class="utab" href="/tf/settings/system?tab=general" aria-current="page">General</a>`) {
-		t.Error("an old tab name must open the first tab")
+	for _, old := range []string{"fwsource", "discovery", "firmware"} {
+		_, body := e.do(t, "GET", "/settings/system?tab="+old, "admin", nil)
+		if !strings.Contains(body, `<a class="utab" href="/tf/settings/system?tab=general" aria-current="page">General</a>`) {
+			t.Errorf("the old tab name %s must open the first tab", old)
+		}
 	}
 	// The Snapshots page is no tab of the Settings page, not even by address.
-	_, body = e.do(t, "GET", "/settings/system?tab=snapshots", "admin", nil)
+	_, body := e.do(t, "GET", "/settings/system?tab=snapshots", "admin", nil)
 	if strings.Contains(body, `data-sys-tab="snapshots"`) || !strings.Contains(body, `<a class="utab" href="/tf/settings/system?tab=general" aria-current="page">General</a>`) {
 		t.Error("?tab=snapshots must open the Settings page's first tab")
 	}
 }
 
-// Why (#335): both ways of finding new devices belong on one tab, and the MQTT tab is only the
-// connection. The old address ?tab=scan is not redirected (no shims): it opens the first tab.
-func TestSystemSettingsDiscoveryTabHoldsBothWaysOfFindingDevices(t *testing.T) {
+// sysPanel is the markup of one tab's panel on the Settings page (up to the next panel).
+func sysPanel(t *testing.T, page, slug string) string {
+	t.Helper()
+	i := strings.Index(page, `data-sys-tab="`+slug+`"`)
+	if i < 0 {
+		t.Fatalf("no %s panel", slug)
+	}
+	rest := page[i+10:]
+	if j := strings.Index(rest, `data-sys-tab="`); j >= 0 {
+		rest = rest[:j]
+	}
+	return rest
+}
+
+// Why (#335, #1113): both ways of finding new devices sit with the device networks they are limited to, on one
+// tab, and the MQTT tab is only the connection. The old addresses ?tab=scan and ?tab=discovery are not
+// redirected (no shims): they open the first tab.
+func TestSystemSettingsNetworkTabHoldsTheNetworksAndBothWaysOfFindingDevices(t *testing.T) {
 	e, _, _, _ := sysEnv(t, true)
 	_, page := e.do(t, "GET", "/settings/system", "admin", nil)
-	panel := func(slug string) string {
-		i := strings.Index(page, `data-sys-tab="`+slug+`"`)
-		if i < 0 {
-			t.Fatalf("no %s panel", slug)
-		}
-		rest := page[i+10:]
-		if j := strings.Index(rest, `data-sys-tab="`); j >= 0 {
-			rest = rest[:j]
-		}
-		return rest
-	}
-	mqtt, disc := panel("mqtt"), panel("discovery")
+	mqtt, network := sysPanel(t, page, "mqtt"), sysPanel(t, page, "network")
 	for _, id := range []string{`id="card-broker"`, `id="card-topics"`} {
 		if !strings.Contains(mqtt, id) {
 			t.Errorf("the MQTT tab lost %s", id)
@@ -103,27 +126,44 @@ func TestSystemSettingsDiscoveryTabHoldsBothWaysOfFindingDevices(t *testing.T) {
 	if strings.Contains(mqtt, "MQTT discovery") || strings.Contains(mqtt, "DISCOVERY_MQTT") {
 		t.Error("MQTT discovery must have left the MQTT tab")
 	}
-	for _, want := range []string{`id="card-mqttdiscovery"`, `name="v.DISCOVERY_MQTT"`, `id="card-scan"`, `name="v.DISCOVERY_SCAN"`} {
-		if !strings.Contains(disc, want) {
-			t.Errorf("the Discovery tab lacks %s", want)
+	for _, want := range []string{`id="card-networks"`, `id="card-health"`, `id="card-credentials"`, `id="card-mqttdiscovery"`, `name="v.DISCOVERY_MQTT"`, `id="card-scan"`, `name="v.DISCOVERY_SCAN"`} {
+		if !strings.Contains(network, want) {
+			t.Errorf("the Network & discovery tab lacks %s", want)
 		}
 	}
-	if strings.Index(disc, `id="card-mqttdiscovery"`) > strings.Index(disc, `id="card-scan"`) {
-		t.Error("MQTT discovery comes first, the network scan next to it")
+	if strings.Index(network, `id="card-mqttdiscovery"`) > strings.Index(network, `id="card-scan"`) {
+		t.Error("MQTT discovery comes first, the network scan below it")
 	}
-	if !strings.Contains(disc, `href="/tf/settings/system?tab=network#card-networks"`) {
+	if !strings.Contains(network, `href="/tf/settings/system?tab=network#card-networks"`) {
 		t.Error("the network scan card must link to the device networks it is limited to")
 	}
-	if !strings.Contains(page, `href="/tf/settings/system?tab=discovery">Discovery</a>`) || strings.Contains(page, "Discovery scan") {
-		t.Error("the tab is called Discovery")
+	if strings.Contains(network, "(Network &amp; devices)") {
+		t.Error("the scan card names a tab that is gone")
 	}
 	_, body := e.do(t, "GET", "/settings/system?tab=scan", "admin", nil)
 	if !strings.Contains(body, `<a class="utab" href="/tf/settings/system?tab=general" aria-current="page">General</a>`) {
 		t.Error("the old tab=scan must open the first tab, not redirect")
 	}
-	_, body = e.do(t, "GET", "/settings/system?tab=discovery", "admin", nil)
-	if !strings.Contains(body, `href="/tf/settings/system?tab=discovery" aria-current="page">Discovery</a>`) {
-		t.Error("?tab=discovery opens the Discovery tab")
+	_, body = e.do(t, "GET", "/settings/system?tab=network", "admin", nil)
+	if !strings.Contains(body, `href="/tf/settings/system?tab=network" aria-current="page">Network &amp; discovery</a>`) {
+		t.Error("?tab=network opens the Network & discovery tab")
+	}
+}
+
+// Why (#1113): the firmware settings are set once and rarely touched, so they sit on Advanced instead of a tab
+// of their own, with their card titles kept; the container list and Reset still follow the form there.
+func TestSystemSettingsFirmwareSitsOnAdvanced(t *testing.T) {
+	e, _, _, _ := sysEnv(t, true)
+	_, page := e.do(t, "GET", "/settings/system?tab=advanced", "admin", nil)
+	advanced := sysPanel(t, page, "advanced")
+	for _, want := range []string{`id="card-source"`, `name="v.FIRMWARE_BASE_URL"`, `id="card-crosscheck"`, `id="card-ota"`, `name="v.OTA_PARALLEL"`,
+		"Firmware source", "Cross-check", "Updates (OTA)"} {
+		if !strings.Contains(advanced, want) {
+			t.Errorf("the Advanced tab lacks %s", want)
+		}
+	}
+	if !strings.Contains(page, `id="after-advanced" data-sys-tab="advanced">`) {
+		t.Error("the container list and Reset must follow the form on Advanced")
 	}
 }
 
@@ -337,8 +377,8 @@ func TestSystemSettingsHasOneSaveBarInsideTheForm(t *testing.T) {
 	}
 }
 
-// Why: on a phone eight tabs scroll sideways. A section picker (a select) replaces the strip, and
-// lists the same eight sections.
+// Why: on a phone the tabs scroll sideways. A section picker (a select) replaces the strip, and
+// lists the same six sections.
 func TestSystemSettingsOffersASectionPickerForPhones(t *testing.T) {
 	e, _, _, _ := sysEnv(t, true)
 	_, page := e.do(t, "GET", "/settings/system?tab=mqtt", "admin", nil)
@@ -348,8 +388,8 @@ func TestSystemSettingsOffersASectionPickerForPhones(t *testing.T) {
 	}
 	sel := page[i:]
 	sel = sel[:strings.Index(sel, "</select>")]
-	if strings.Count(sel, "<option") != 8 || !strings.Contains(sel, `value="mqtt" selected`) {
-		t.Errorf("the picker must list all eight sections with the current one selected: %s", sel)
+	if strings.Count(sel, "<option") != 6 || !strings.Contains(sel, `value="mqtt" selected`) {
+		t.Errorf("the picker must list all six sections with the current one selected: %s", sel)
 	}
 }
 
@@ -423,7 +463,7 @@ func TestBackupScheduleControlsAreChipsAndATimeInput(t *testing.T) {
 // a save with none ticked stores none instead of silently keeping the old value.
 func TestSystemSettingsFirmwareSourcesAreCheckboxes(t *testing.T) {
 	e, svc, _, _ := sysEnv(t, true)
-	_, page := e.do(t, "GET", "/settings/system?tab=firmware", "admin", nil)
+	_, page := e.do(t, "GET", "/settings/system?tab=advanced", "admin", nil)
 	for _, src := range config.KnownFirmwareSources() {
 		if !strings.Contains(page, `name="v.FIRMWARE_SOURCES" value="`+src+`"`) {
 			t.Errorf("no checkbox for source %s", src)

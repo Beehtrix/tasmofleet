@@ -2809,7 +2809,7 @@ page enforces its own permission). Groups and pages:
   (+ variant override; the preview shows it, no confirmation checkbox since 2026-10-20), a preview
   table, submit, then the live transaction page (per device: state, stage, attempt, last event,
   elapsed time).
-- **System**: _Settings_ (System settings, admin; eight tabs, Backups moved to Devices in 0.29.0), _Snapshots_ (database snapshots, admin; 0.27.0), _Audit log_ (admin), _Users_ (admin), _About_
+- **System**: _Settings_ (System settings, admin; six tabs since 0.50.0: General, Network & discovery, MQTT, Notifications, Sign-in, Advanced; Backups moved to Devices in 0.29.0), _Snapshots_ (database snapshots, admin; 0.27.0), _Audit log_ (admin), _Users_ (admin), _About_
   (admin: versions, decoder, effective configuration with secrets masked, links to docs) and
   _Styleguide_ (sample data). _What's new_ (parsed from `CHANGELOG.md`) and the account page open from
   the avatar menu; the first-run wizard `/setup` appears for admins until it is finished.
