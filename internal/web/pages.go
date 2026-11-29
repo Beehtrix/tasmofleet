@@ -612,6 +612,20 @@ func (v userDetailView) reactivateAction() *ui.Btn {
 	return &ui.Btn{Label: "Reactivate", Href: v.Reactivate.Href, Dialog: v.Reactivate.Dialog}
 }
 
+// banner is the one banner of the page: where the sign-in comes from (an SSO or proxy user) and, for a viewer
+// who cannot change users, "View only." in front of it. Both said nearly the same thing in two banners before
+// (#1118). The text is empty when neither applies.
+func (v userDetailView) banner() (title, text string) {
+	if !v.D.ViewOnly {
+		return "", v.Info
+	}
+	const how = "Sign in as a local or SSO admin to change users."
+	if v.Info == "" {
+		return "View only.", "Behind a header-authenticating proxy there is nothing to confirm a change with. " + how
+	}
+	return "View only.", v.Info + " " + how
+}
+
 // udReasonID is the id of the n-th line that says why an action button of the user page is disabled.
 func udReasonID(n int) string { return "ud-why-" + strconv.Itoa(n) }
 
@@ -736,7 +750,7 @@ func userDetailViewOf(d auth.UserDetailData, now time.Time, nameOf func(subject 
 			Seen: agoWords(now, s.LastSeen), SeenAt: s.LastSeen.UTC().Format(time.RFC3339)})
 	}
 	for _, e := range d.Audit {
-		a := activityView{When: ui.StampRelativeText(now, e.At), At: e.At.UTC().Format(time.RFC3339), Action: e.Action, Summary: auditShort(e)}
+		a := activityView{When: ui.StampRelativeText(now, e.At), At: e.At.UTC().Format(time.RFC3339), Action: auditLabel(e.Action), Summary: auditShort(e)}
 		a.Tone, a.Status = auditBadge(auditStatus(e))
 		v.Activity = append(v.Activity, a)
 	}
@@ -779,13 +793,13 @@ func possessive(name string) string {
 	return name + "’s"
 }
 
-// createdBy is the creator after the date: " by maren", " from the command line", " at first start".
+// createdBy is the creator after the date: " by maren", " by the admin command", " at first start".
 func createdBy(by string, nameOf func(string) string) string {
 	switch by {
 	case "":
 		return ""
 	case auth.CreatedByCLI:
-		return " from the command line"
+		return " by the admin command"
 	case auth.CreatedByFirstStart:
 		return " at first start"
 	}

@@ -3,28 +3,30 @@ package web
 import (
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/hellwand/tasmofleet/internal/model"
+	"github.com/hellwand/tasmofleet/internal/sysconfig"
 	"github.com/hellwand/tasmofleet/internal/web/ui"
 )
 
 // The audit table shows an action as a readable label, the target as a name,
 // the result as a status badge, and one short "Summary" that says what the
-// row is about without repeating the label or the target. The raw action,
-// target and JSON stay available (tooltip, Details).
+// row is about without repeating the label or the target. The summary is a
+// sentence built from the details, or nothing (the page draws "-"): it never
+// dumps field names (#1118). The raw action, target and JSON stay available
+// in Details. The user page's Recent activity reads the same label and summary.
 
 // auditSummaryMax is the longest summary in characters; longer ones are cut
 // with an ellipsis and the full text is the tooltip.
-const auditSummaryMax = 40
+const auditSummaryMax = 48
 
 // auditLabels turn the dotted action keys into names a person reads.
-var auditLabels = map[string]string{
-	"auth.login.local": "Sign-in (local)", "auth.login.oidc": "Sign-in (SSO)", "auth.logout": "Sign-out",
+var auditLabels = map[string]string{ //nolint:gosec // G101: words for action keys such as "device.mqtt_password", not credentials
+	"auth.login.local": "Signed in", "auth.login.oidc": "Signed in with SSO", "auth.logout": "Signed out", "auth.login.header": "Signed in by the proxy",
 	"auth.session.recheck": "Session re-check",
 	"account.stepup":       "Confirm identity", "sysconfig.stepup": "Confirm identity", "restore.stepup": "Confirm identity", "import.stepup": "Confirm identity",
 	"account.password.change": "Password change", "account.manage": "Manage user",
@@ -45,8 +47,23 @@ var auditLabels = map[string]string{
 	"firmware.delete": "Delete firmware file", "firmware.prune": "Prune firmware cache", "firmware.prefetch": "Download firmware",
 	"firmware.custom.upload": "Upload firmware", "firmware.custom.use": "Use uploaded firmware",
 	"backup.bulk.start": "Start backups", "command.bulk.start": "Start command run",
-	"import.tasmoadmin": "TasmoAdmin import", "transaction.retry": "Retry job", "transaction.start": "Start update",
+	"import.tasmoadmin": "TasmoAdmin import", "import.tasmoadmin.plan": "TasmoAdmin import check", "transaction.retry": "Retry job", "transaction.start": "Start update",
 	"transaction.scheduled_start": "Scheduled start", "transaction.cancel": "Cancel job",
+	"setup.account": "Set up the first admin", "account.otp": "One-time password", "account.profile": "Edit user profile",
+	"account.display_name": "Change display name", "account.display_name.clear": "Clear display name", "account.session.end": "End session",
+	"backup.keep": "Keep backup", "backup.release": "Release backup", "backup.delete": "Delete backup", "backup.prune": "Prune backups of a device",
+	"command.bulk.refused": "Command run step refused",
+	"device.fwreach":       "Firmware reachability check", "device.mqtt_password": "Device MQTT password", "device.mqtt_password_bulk": "Set device MQTT passwords",
+	"device.mqtt_password_test": "MQTT password test", "device.mac_adopted": "Device MAC adopted", "device.mac_bound": "Device MAC recorded",
+	"device.name_kept": "Keep device name", "device.topic_changed": "Device topic changed", "device.topic_kept": "Device topic kept",
+	"device.address_changed": "Device address changed", "device.build_forgotten": "Forget firmware build", "device.refresh_refused": "Device refresh refused",
+	"discovery.identify": "Ask a topic for its MAC", "discovery.identify_refused": "Identity check refused", "discovery.identify_unverified": "Identity check unverified",
+	"discovery.reprobe": "Probe a device that came online", "identity.mqtt_ask": "Ask device for its firmware over MQTT",
+	"policy.copy": "Copy policy value", "policy.template": "Apply template (device)", "policy.template.start": "Apply template",
+	"push.subscribe": "Push subscribed", "push.unsubscribe": "Push unsubscribed", "push.remove": "Push subscription removed", "push.test": "Push test",
+	"user.add": "Add local user", "user.passwd": "Set password", "user.role": "Change role", "user.disable": "Deactivate user",
+	"user.enable": "Reactivate user", "user.delete": "Delete user", "sessions.revoke_user": "End user's sessions", "sessions.revoke_all": "End all sessions",
+	"replace.start": "Replace device", "replace.finish": "Replace device finished",
 }
 
 // auditLabel is the readable name of an action; an unknown key becomes
@@ -188,7 +205,9 @@ func failureText(e model.AuditEvent) string {
 
 // auditSummary is the full summary of an event; auditShort clips it. It never
 // repeats the action label or the target name. A failed or refused row shows
-// the reason instead, a row of an unknown type its scalar details.
+// the reason instead. A row whose action has no sentence below has no summary
+// ("" and the page draws "-"): its details are in the Details row, and a
+// dump of field names is never made up from them (#1118).
 func auditSummary(e model.AuditEvent) string {
 	d := detailOf(e.Detail)
 	if st := auditStatus(e); st != auditOK {
@@ -203,12 +222,39 @@ func auditSummary(e model.AuditEvent) string {
 		if e.Action == "firmware.custom.upload" && dStr(d, "reason") != "" {
 			return dStr(d, "reason")
 		}
-		return failureText(e)
+		if e.Action == "device.mqtt_password_test" {
+			if s := passwordTestText(dStr(d, "result")); s != "" {
+				return s // the outcome is the answer; the badge only says the test did not pass
+			}
+		}
+		return repeatsBadge(failureText(e))
 	}
-	if s, ok := summaryOK(e, d); ok {
-		return s
+	s, _ := summaryOK(e, d)
+	return s
+}
+
+// repeatsBadge drops a failure text that only says what the Result badge says ("Failed", "Refused").
+func repeatsBadge(text string) string {
+	switch strings.ToLower(text) {
+	case "failed", "failure", "refused", "denied", "error", "ok":
+		return ""
 	}
-	return fallbackSummary(d)
+	return text
+}
+
+// passwordTestText words the outcome of a device's MQTT password test.
+func passwordTestText(outcome string) string {
+	switch outcome {
+	case "accepted":
+		return "Password accepted"
+	case "refused":
+		return "Password refused"
+	case "blocked":
+		return "Test not possible"
+	case "error":
+		return "Test did not finish"
+	}
+	return ""
 }
 
 func auditShort(e model.AuditEvent) string { return clip(auditSummary(e), auditSummaryMax) }
@@ -227,7 +273,12 @@ func summaryOK(e model.AuditEvent, d map[string]any) (string, bool) {
 			return "via SSO", true
 		}
 		return "via password", true
-	case "account.manage", "account.create", "account.role", "account.disable", "account.enable", "account.password", "account.delete":
+	case "user.add", "user.role":
+		return roleText(dStr(d, "role")), true
+	case "sessions.revoke_user", "sessions.revoke_all":
+		n, _ := dInt(d, "sessions")
+		return count(n, "session", "sessions"), true
+	case "account.manage", "account.create", "account.role", "account.disable", "account.enable", "account.password", "account.delete", "account.otp":
 		return dStr(d, "user"), true
 	case "backup.create":
 		n, _ := dInt(d, "files")
@@ -247,7 +298,7 @@ func summaryOK(e model.AuditEvent, d map[string]any) (string, bool) {
 		return join(fmt.Sprintf("relay %d %s", n, strings.ToLower(dStr(d, "action"))), dStr(d, "via")), true
 	case "device.create", "device.upsert":
 		return join(dStr(d, "address"), dStr(d, "via")), true
-	case "device.update":
+	case "device.update", "device.address_changed":
 		if from, to := dStr(d, "address_from"), dStr(d, "address_to"); from != "" {
 			return from + " → " + to, true
 		}
@@ -264,7 +315,7 @@ func summaryOK(e model.AuditEvent, d map[string]any) (string, bool) {
 		return strings.Join(names, ", "), true
 	case "device.delete":
 		return join(dStr(d, "address")), true
-	case "settings.set":
+	case "settings.set", "policy.copy":
 		return dStr(d, "command"), true
 	case "policy.live":
 		if dStr(d, "throttled") == "true" {
@@ -281,9 +332,22 @@ func summaryOK(e model.AuditEvent, d map[string]any) (string, bool) {
 		}
 		return join(v, count(n, "rule", "rules"), count(c, "change", "changes")), true
 	case "sysconfig.update", "sysconfig.reset":
-		return settingKeys(d, "changes"), true
+		return settingsSentence("Changed", settingLabels(d, "changes")), true
 	case "sysconfig.env_import":
-		return settingKeys(d, "keys"), true
+		if names := settingLabels(d, "keys"); len(names) > 0 {
+			return "From the environment: " + strings.Join(names, ", "), true
+		}
+		return "", true
+	case "sysconfig.mqtt_test":
+		if h := dStr(d, "host"); h != "" {
+			return "Broker " + h, true
+		}
+		return "", true
+	case "sysconfig.sso_test":
+		if i := dStr(d, "issuer"); i != "" {
+			return "Issuer " + i, true
+		}
+		return "", true
 	case "snapshot.download", "snapshot.scheduled", "snapshot.delete", "snapshot.create":
 		if dStr(d, "with_key") == "true" {
 			return join(dStr(d, "file"), "with secret.key"), true
@@ -308,7 +372,13 @@ func summaryOK(e model.AuditEvent, d map[string]any) (string, bool) {
 		return strings.Join(cs, ", "), true
 	case "discovery.scan_end":
 		n, _ := dInt(d, "hits")
-		return join(label(dStr(d, "state")), fmt.Sprintf("%d found", n)), true
+		if st := dStr(d, "state"); st != "done" { // a state that is not "done" is news; "done" repeats the OK badge
+			return join(label(st), fmt.Sprintf("%d found", n)), true
+		}
+		if n == 0 {
+			return "No devices found", true
+		}
+		return "Found " + count(n, "device", "devices"), true
 	case "discovery.accept", "discovery.dismiss", "discovery.undismiss":
 		return join(label(dStr(d, "kind")), dStr(d, "address")), true // older dismiss rows have an empty detail: ""
 	case "firmware.delete":
@@ -329,15 +399,63 @@ func summaryOK(e model.AuditEvent, d map[string]any) (string, bool) {
 		c, _ := dInt(d, "created")
 		u, _ := dInt(d, "updated")
 		f, _ := dInt(d, "failed")
-		out := join(fmt.Sprintf("%d created", c), fmt.Sprintf("%d updated", u))
-		if f > 0 {
-			out = join(out, fmt.Sprintf("%d failed", f))
+		sk, _ := dInt(d, "skipped")
+		return "Imported " + count(c+u, "device", "devices") + importParts(": ", c, "new", u, "updated", f, "failed", sk, "skipped"), true
+	case "import.tasmoadmin.plan":
+		n, _ := dInt(d, "rows")
+		c, _ := dInt(d, "create")
+		m, _ := dInt(d, "merge")
+		sk, _ := dInt(d, "skip")
+		return "Checked " + count(n, "device", "devices") + importParts(": ", c, "new", m, "to merge", sk, "skipped"), true
+	case "device.fwreach":
+		switch dStr(d, "state") {
+		case "yes":
+			return "Device reaches the firmware server", true
+		case "no":
+			return "Device cannot reach the firmware server", true
+		}
+		return "Not known, will be tried again", true
+	case "device.mqtt_password_test":
+		return passwordTestText(dStr(d, "result")), true
+	case "device.mqtt_password":
+		mode := ""
+		switch dStr(d, "mode") {
+		case string(model.MQTTPasswordBroker):
+			mode = "Uses the broker password"
+		case string(model.MQTTPasswordOwn):
+			mode = "Own password stored"
+		case string(model.MQTTPasswordEmpty):
+			mode = "Empty password"
+		}
+		if dStr(d, "source") == string(model.MQTTPasswordFromBackup) {
+			return join(mode, "from the backup"), true
+		}
+		return mode, true
+	case "device.mqtt_password_bulk":
+		n, _ := dList(d, "applied")
+		sk, _ := dList(d, "skipped")
+		out := count(n, "device", "devices")
+		if sk > 0 {
+			out = join(out, fmt.Sprintf("%d skipped", sk))
 		}
 		return out, true
+	case "device.topic_changed":
+		if from, to := dStr(d, "old"), dStr(d, "new"); from != "" && to != "" {
+			return from + " → " + to, true
+		}
+		return "", true
+	case "backup.keep", "backup.release":
+		n, _ := dInt(d, "files")
+		return count(n, "file", "files"), true
+	case "backup.delete", "backup.prune":
+		n, _ := dInt(d, "runs")
+		return count(n, "backup", "backups"), true
+	case "discovery.identify_refused", "discovery.identify_unverified":
+		return capital(dStr(d, "reason")), true
 	case "transaction.retry":
 		n, _ := dList(d, "devices")
 		return join(count(n, "device", "devices"), "as "+dTx(d, "batch")), true
-	case "policy.fix.start":
+	case "policy.fix.start", "policy.template.start":
 		n, _ := dList(d, "devices")
 		s, _ := dInt(d, "skipped")
 		out := count(n, "device", "devices")
@@ -417,6 +535,21 @@ func summaryOK(e model.AuditEvent, d map[string]any) (string, bool) {
 	return "", false
 }
 
+// importParts is ": 27 new, 3 updated" from value and word pairs; a pair of zero is left out, and nothing is
+// left of the lead when every pair is zero.
+func importParts(lead string, pairs ...any) string {
+	var parts []string
+	for i := 0; i+1 < len(pairs); i += 2 {
+		if n := pairs[i].(int); n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, pairs[i+1]))
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return lead + strings.Join(parts, ", ")
+}
+
 // plannedSummary words the planned start of a scheduled update's entry: "planned Sat, Nov 7 at 03:00"; "" when
 // the entry has none (an update that was not planned).
 func plannedSummary(d map[string]any) string {
@@ -434,40 +567,40 @@ func roleText(role string) string {
 	return "role " + role
 }
 
-// settingKeys names the changed settings of a sysconfig audit record
-// ({"changes":[{"key":..}]} or {"keys":[..]}).
-func settingKeys(d map[string]any, field string) string {
+// settingLabels names the settings of a sysconfig audit record ({"changes":[{"key":..}]} or {"keys":[..]}) as
+// the settings page names them (sysconfig.Lookup, the same source). A key the code no longer knows stays as
+// stored. Only the keys are read: the old and new values of the record are never shown here.
+func settingLabels(d map[string]any, field string) []string {
 	list, _ := d[field].([]any)
-	var keys []string
+	var names []string
 	for _, x := range list {
+		key := ""
 		switch v := x.(type) {
 		case string:
-			keys = append(keys, v)
+			key = v
 		case map[string]any:
-			if k := dStr(v, "key"); k != "" {
-				keys = append(keys, k)
-			}
+			key = dStr(v, "key")
 		}
+		if key == "" {
+			continue
+		}
+		if f, ok := sysconfig.Lookup(key); ok && f.Label != "" {
+			key = f.Label
+		}
+		names = append(names, key)
 	}
-	return strings.Join(keys, ", ")
+	return names
 }
 
-// fallbackSummary is key=value for the scalar details of an action this page
-// does not know yet, so a new audit record is never blank.
-func fallbackSummary(d map[string]any) string {
-	var keys []string
-	for k, v := range d {
-		switch v.(type) {
-		case string, float64, bool:
-			keys = append(keys, k)
-		}
+// settingsSentence is "Changed setting: X" or "Changed settings: X, Y"; "" when the record names none.
+func settingsSentence(lead string, names []string) string {
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return lead + " setting: " + names[0]
 	}
-	sort.Strings(keys)
-	var parts []string
-	for _, k := range keys {
-		parts = append(parts, k+"="+dStr(d, k))
-	}
-	return strings.Join(parts, " ")
+	return lead + " settings: " + strings.Join(names, ", ")
 }
 
 // auditNameMax is the longest device name shown in the target cell.

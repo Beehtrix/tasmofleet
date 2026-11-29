@@ -51,7 +51,7 @@ templ auditView(base string, p auditPage) {
 						<tr>
 							<td data-label="When" class="nowrap s"><time title={ stamp(ev.At) } { ui.StampAttrs(ev.At, ui.StampDateTime)... }>{ ui.StampText(ev.At, ui.StampDateTime) }</time></td>
 							<td data-label="User" class="nowrap s">@auditWho(ev.Who)</td>
-							<td data-label="Action" class="nowrap p1" title={ tip(ev.Action) }>{ ev.Label }</td>
+							<td data-label="Action" class="nowrap act p1" title={ tip(ev.Label) }>{ ev.Label }</td>
 							<td data-label="Target" class="nowrap p1x" title={ tip(ev.Target) }>
 								if ev.TargetHref != "" {
 									<a href={ templ.SafeURL(ev.TargetHref) }>{ ev.TargetText }</a>
@@ -59,12 +59,13 @@ templ auditView(base string, p auditPage) {
 									{ ev.TargetText }
 								}
 							</td>
-							<td data-label="Summary" class="nowrap s grow m-hide" title={ tip(ev.SummaryAll) }>{ ev.Summary }</td>
+							<td data-label="Summary" class="nowrap sum s grow m-hide" title={ tip(ev.SummaryAll) }>{ ev.Summary }</td>
 							<td data-label="Result" class="res p2">@ui.Badge(auditBadge(ev.Status))</td>
 							<td data-label="Details" class="detail s"><details><summary class="btn btn-sm" aria-controls={ "audit-detail-" + strconv.Itoa(i) }>Details<span class="sr-only">{ " of " + auditEventName(ev) + " at " }<time { ui.StampAttrs(ev.At, ui.StampDateTime)... }>{ ui.StampText(ev.At, ui.StampDateTime) }</time></span></summary></details></td>
 						</tr>
 						<tr class="detail-row" id={ "audit-detail-" + strconv.Itoa(i) }>
 							<td colspan="7">
+								<p><strong>Action</strong> { ev.Action }</p>
 								<p><strong>Result</strong> { ev.Result }</p>
 								if ev.Detail != "" {
 									<pre class="log">

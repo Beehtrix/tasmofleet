@@ -77,6 +77,37 @@ func TestPasswordChangeNamesTheFailingField(t *testing.T) {
 	}
 }
 
+// Why: the Account page shows the display name and email as open fields above the password form. A failed
+// password change renders the same page again; if the fields came back empty, the person would think the profile
+// was lost, and pressing "Save profile" would really clear it (#1118).
+func TestPasswordChangeErrorKeepsTheProfileFields(t *testing.T) {
+	pages := &captureAccountPages{}
+	e := localEnvWith(t, pages)
+	u := e.users.users["ops"]
+	u.DisplayName, u.Email = "Olive Ops", "olive@example.org"
+	e.users.users["ops"] = u
+	ops := e.login("ops", opsPassword)
+	cases := []struct {
+		name string
+		form url.Values
+	}{
+		{"wrong current", url.Values{"current": {"not the password"}, "new": {newPassword}, "confirm": {newPassword}}},
+		{"mismatch", url.Values{"current": {opsPassword}, "new": {newPassword}, "confirm": {"something else 123"}}},
+		{"too short", url.Values{"current": {opsPassword}, "new": {"short"}, "confirm": {"short"}}},
+	}
+	for _, c := range cases {
+		if r := ops.post("/account/password", c.form); r.code == http.StatusSeeOther {
+			t.Fatalf("%s: accepted", c.name)
+		}
+		if pages.pw.Error == "" {
+			t.Fatalf("%s: no error page was rendered", c.name)
+		}
+		if pages.pw.DisplayName != "Olive Ops" || pages.pw.Email != "olive@example.org" {
+			t.Errorf("%s: the error page carries name %q and email %q, want the stored ones", c.name, pages.pw.DisplayName, pages.pw.Email)
+		}
+	}
+}
+
 // Why: a rate-limited attempt belongs to no input; it stays a page message.
 func TestPasswordChangeRateLimitHasNoField(t *testing.T) {
 	pages := &captureAccountPages{}

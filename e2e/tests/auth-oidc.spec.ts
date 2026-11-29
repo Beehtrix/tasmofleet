@@ -84,7 +84,6 @@ test("the login page offers the IdP first and the local form in a fold", async (
 test("an SSO user sets a display name that survives the next sign-in", async ({ page }) => {
   await loginAs("operator");
   await page.goto(app.url + "/login/sso?next=%2Faccount"); // a local account may exist: no automatic redirect to the IdP
-  await page.getByText("Edit display name").click();
   await page.getByLabel("Display name").fill("Olivia Operator");
   await page.getByRole("button", { name: "Save display name" }).click();
   await expect(page.getByText("Profile saved.")).toBeVisible();
@@ -93,7 +92,6 @@ test("an SSO user sets a display name that survives the next sign-in", async ({ 
   await loginAs("operator");
   await page.goto(app.url + "/login/sso?next=%2Faccount");
   await expect(page.locator("summary.um-btn").getByText("Olivia", { exact: true })).toBeVisible();
-  await page.getByText("Edit display name").click();
   await page.getByLabel("Display name").fill("");
   await page.getByRole("button", { name: "Save display name" }).click();
   await expect(page.locator("summary.um-btn").getByText("olivia", { exact: true })).toBeVisible();

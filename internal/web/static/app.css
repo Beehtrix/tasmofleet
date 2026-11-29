@@ -2252,6 +2252,17 @@ details.job-log > summary {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* the action label and the summary are words now (#1118): on a wide screen they wrap inside their column instead of
+   ending in an ellipsis; a phone keeps its own one-line layout. break-word, not anywhere: anywhere lets the auto
+   table layout (below 72rem) shrink the column to one letter and cut "Firmware" in two, break-word keeps the
+   longest word whole and only breaks a word that is longer than the column */
+@media (min-width: 45rem) {
+  .audittable td.nowrap.act,
+  .audittable td.nowrap.sum {
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+}
 .audittable td.res {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -6645,13 +6656,20 @@ body.page-auth main {
   justify-content: center;
   margin: 0;
 }
-/* account page: profile and password side by side, one column on a phone */
+/* account page: one card, the name and email as fields, the password form below it (#1118) */
 .acct-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-14);
   align-items: start;
-  max-width: 900px;
+  max-width: 460px;
+}
+.acct-sub {
+  margin: var(--sp-14) 0 0;
+  padding-top: var(--sp-14);
+  border-top: var(--hair-w) solid var(--color-border);
+  font-size: var(--fs-body);
+  font-weight: 600;
 }
 .acct-grid .ukv {
   display: grid;
@@ -6670,9 +6688,6 @@ body.page-auth main {
 }
 .acct-submit {
   align-self: flex-end;
-}
-.acct-edit .acct-form {
-  margin-top: var(--sp-10);
 }
 /* user list: one wrapping row per user (who, badges, source, last sign-in, menu) */
 .users-list {
@@ -14370,6 +14385,27 @@ a.pol-tpl {
 .ud-edit .acct-form {
   margin: var(--sp-6) 0 var(--sp-10);
 }
+/* "Set a password instead" (#1118): the second way of Reset password. A link under the action buttons that opens
+   its form, not a section with a rule. */
+details.fold.ud-setpw {
+  border-top: 0;
+  margin: 0 0 var(--sp-14);
+  max-width: 28rem;
+}
+details.fold.ud-setpw > summary {
+  display: inline-flex;
+  min-height: var(--ctl-sm);
+  font-weight: 500;
+  font-size: var(--fs-ui);
+  color: var(--color-accent-fg);
+}
+details.fold.ud-setpw > summary:hover {
+  background: none;
+  text-decoration: underline;
+}
+.ud-setpw .acct-form {
+  margin: var(--sp-6) 0 0;
+}
 .ud-edit .acct-form .btn {
   align-self: flex-end;
 }
@@ -14435,9 +14471,10 @@ a.pol-tpl {
   overflow-wrap: anywhere;
 }
 .ud-act-what {
-  font: 500 var(--fs-meta) var(--font-mono);
+  font-weight: 500;
 }
 .ud-act-sum {
+  display: block; /* the sentence under the action's name, not run on after it */
   color: var(--color-text-2);
 }
 @media (max-width: 44.99rem) {

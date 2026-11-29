@@ -48,7 +48,7 @@ func TestUsersPageFillsTheWidthWithTwoStacks(t *testing.T) {
 		t.Error("the user list belongs alone in the wide stack")
 	}
 	narrow := stackOf(t, body, "cstack")
-	for _, want := range []string{">Roles</h2>", ">Safeguards</h2>", "Nobody can deactivate, delete or demote themselves"} {
+	for _, want := range []string{">Roles</h2>", ">Safeguards</h2>", "Admins can’t remove their own admin role."} {
 		if !strings.Contains(narrow, want) {
 			t.Errorf("the narrow stack lacks %q", want)
 		}

@@ -141,7 +141,7 @@ func TestDisplayNameLabels(t *testing.T) {
 			t.Errorf("%s: the display name input is labelled %q", name, m)
 		}
 	}
-	if strings.Contains(account, "<dt>Name</dt>") || !strings.Contains(account, "<dt>Display name</dt>") {
+	if strings.Contains(account, "<dt>Name</dt>") {
 		t.Error("the account's profile names the field differently from its form")
 	}
 }

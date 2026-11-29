@@ -23,10 +23,10 @@ func TestAuditSummaryPerActionType(t *testing.T) {
 		status string
 		want   string
 	}{
-		{"login local", ev("auth.login.local", "", "ok", ""), "Sign-in (local)", "ok", ""},
-		{"login sso", ev("auth.login.oidc", "", "ok", `{"user":"alice","role":"admin"}`), "Sign-in (SSO)", "ok", "role admin"},
-		{"login sso denied", ev("auth.login.oidc", "", "denied: no matching group", `{"user":"x"}`), "Sign-in (SSO)", "refused", "No matching group"},
-		{"logout", ev("auth.logout", "", "ok", ""), "Sign-out", "ok", ""},
+		{"login local", ev("auth.login.local", "", "ok", ""), "Signed in", "ok", ""},
+		{"login sso", ev("auth.login.oidc", "", "ok", `{"user":"alice","role":"admin"}`), "Signed in with SSO", "ok", "role admin"},
+		{"login sso denied", ev("auth.login.oidc", "", "denied: no matching group", `{"user":"x"}`), "Signed in with SSO", "refused", "No matching group"},
+		{"logout", ev("auth.logout", "", "ok", ""), "Signed out", "ok", ""},
 		{"recheck role", ev("auth.session.recheck", "", "role changed", `{"role":"operator"}`), "Session re-check", "ok", "role operator"},
 		{"recheck ended", ev("auth.session.recheck", "", "denied: refresh failed", ""), "Session re-check", "refused", "Refresh failed"},
 		{"stepup password", ev("account.stepup", "", "ok", ""), "Confirm identity", "ok", "via password"},
@@ -63,16 +63,16 @@ func TestAuditSummaryPerActionType(t *testing.T) {
 		{"fix device failed", ev("policy.fix", "device:1", "the device is unreachable", `{"transaction":5,"commands":["SaveData 0"]}`), "Make compliant (device)", "failed", "The device is unreachable"},
 		{"rules save", ev("policy.rules.save", "policy:rules", "ok", `{"version":7,"revert_of":0,"rules":12,"changes":[{"kind":"added"},{"kind":"removed"}]}`), "Save policy rules", "ok", "v7 · 12 rules · 2 changes"},
 		{"rules revert", ev("policy.rules.revert", "policy:rules", "ok", `{"version":8,"revert_of":3,"rules":10,"changes":[]}`), "Revert policy rules", "ok", "v8 from v3 · 10 rules · 0 changes"},
-		{"sysconfig", ev("sysconfig.update", "settings:system", "ok", `{"changes":[{"key":"BACKUP_KEEP","old":"5","new":"7"},{"key":"POLL_INTERVAL"}]}`), "System settings", "ok", "BACKUP_KEEP, POLL_INTERVAL"},
-		{"sysconfig reset", ev("sysconfig.reset", "settings:system", "ok", `{"changes":[{"key":"BACKUP_KEEP","old":"4","new":"10"}]}`), "Settings reset", "ok", "BACKUP_KEEP"},
+		{"sysconfig", ev("sysconfig.update", "settings:system", "ok", `{"changes":[{"key":"BACKUP_KEEP","old":"5","new":"7"},{"key":"POLL_INTERVAL"}]}`), "System settings", "ok", "Changed settings: Backups kept per device, HTTP poll interval"},
+		{"sysconfig reset", ev("sysconfig.reset", "settings:system", "ok", `{"changes":[{"key":"BACKUP_KEEP","old":"4","new":"10"}]}`), "Settings reset", "ok", "Changed setting: Backups kept per device"},
 		{"sysconfig denied", ev("sysconfig.update", "settings:system", "denied: step-up required", `{"changes":[]}`), "System settings", "refused", "Step-up required"},
 		{"snapshot download with key", ev("snapshot.download", "database", "ok", `{"with_key":true,"file":"tasmofleet-20261031-0300.tar","bytes":10}`), "Database snapshot download", "ok", "tasmofleet-20261031-0300.tar · with secret.key"},
-		{"env import", ev("sysconfig.env_import", "settings:system", "ok", `{"keys":["MQTT_URL"]}`), "Settings from environment", "ok", "MQTT_URL"},
+		{"env import", ev("sysconfig.env_import", "settings:system", "ok", `{"keys":["MQTT_URL"]}`), "Settings from environment", "ok", "From the environment: Broker URL"},
 		{"restore start", ev("restore.start", "device:1", "ok", `{"restore":4,"info":"backup 9 (16.0.0)"}`), "Restore", "ok", "backup 9 (16.0.0)"},
 		{"restore finish", ev("restore.finish", "device:1", "ok", `{"restore":4,"info":"settings restored"}`), "Restore finished", "ok", "settings restored"},
 		{"restore download", ev("restore.download", "device:1", "ok", `{"restore":4}`), "Restore download", "ok", "served once"},
 		{"scan start", ev("discovery.scan_start", "scan:s1", "ok", `{"cidrs":["172.31.13.0/24"],"probes":254}`), "Network scan", "ok", "172.31.13.0/24 · 254 probes"},
-		{"scan end", ev("discovery.scan_end", "scan:s1", "ok", `{"state":"done","hits":3}`), "Network scan finished", "ok", "Done · 3 found"},
+		{"scan end", ev("discovery.scan_end", "scan:s1", "ok", `{"state":"done","hits":3}`), "Network scan finished", "ok", "Found 3 devices"},
 		{"scan refused", ev("discovery.scan_refused", "", "refused: outside device networks", `{"cidrs":["10.0.0.0/8"]}`), "Network scan refused", "refused", "Outside device networks"},
 		{"accept", ev("discovery.accept", "proposal:5", "ok", `{"kind":"address-change","mac":"aa","address":"172.31.13.9"}`), "Accept discovered device", "ok", "Known device – address changed · 172.31.13.9"},
 		{"dismiss", ev("discovery.dismiss", "proposal:5", "ok", `{"kind":"new","name":"Lamp","mac":"aa","address":"172.31.13.9"}`), "Ignore discovered device", "ok", "New device · 172.31.13.9"},
@@ -84,10 +84,10 @@ func TestAuditSummaryPerActionType(t *testing.T) {
 		{"custom upload", ev("firmware.custom.upload", "firmware:1.2.3/tasmota.bin", "ok", `{"label":"my build","release":"1.2.3"}`), "Upload firmware", "ok", "my build · 1.2.3"},
 		{"custom upload refused", ev("firmware.custom.upload", "", "refused", `{"reason":"not a Tasmota image"}`), "Upload firmware", "refused", "not a Tasmota image"},
 		{"custom use", ev("firmware.custom.use", "transaction:3", "ok", `{"label":"my build","devices":2}`), "Use uploaded firmware", "ok", "my build · 2 devices"},
-		{"import", ev("import.tasmoadmin", "inventory", "ok", `{"rows":30,"created":27,"updated":3,"failed":0}`), "TasmoAdmin import", "ok", "27 created · 3 updated"},
+		{"import", ev("import.tasmoadmin", "inventory", "ok", `{"rows":30,"created":27,"updated":3,"failed":0}`), "TasmoAdmin import", "ok", "Imported 30 devices: 27 new, 3 updated"},
 		{"retry", ev("transaction.retry", "transaction:3", "ok", `{"retry_of":3,"batch":4,"devices":[1,2]}`), "Retry job", "ok", "2 devices · as TX-0004"},
 		{"start", ev("transaction.start", "transaction:12", "ok", `{"devices":5,"release":"16.1.0"}`), "Start update", "ok", "5 devices · 16.1.0"},
-		{"unknown type", ev("thing.happened", "x:1", "ok", `{"b":2,"a":"x","nested":{"k":1}}`), "Thing happened", "ok", "a=x b=2"},
+		{"an unknown type has no summary: its details are not dumped as key=value (#1118)", ev("thing.happened", "x:1", "ok", `{"b":2,"a":"x","nested":{"k":1}}`), "Thing happened", "ok", ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

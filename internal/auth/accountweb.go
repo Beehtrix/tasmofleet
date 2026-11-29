@@ -209,9 +209,7 @@ func (s *Service) passwordForm(w http.ResponseWriter, r *http.Request) {
 		ProfileSaved: r.URL.Query().Get("profile") == "saved", Local: ci.p.Method == ModeLocal, IdP: s.idpName(),
 	}
 	if d.Local {
-		if u, err := s.accounts.Get(r.Context(), ci.p.Name); err == nil {
-			d.DisplayName, d.Email = u.DisplayName, u.Email
-		}
+		s.fillLocalProfile(r.Context(), &d, ci.p.Name)
 	} else if dir := s.o.Directory; dir != nil {
 		// SSO and proxy users: the address of their last sign-in, the name of it and the name they chose.
 		d.NameForm = true
@@ -226,6 +224,15 @@ func (s *Service) passwordForm(w http.ResponseWriter, r *http.Request) {
 	s.accountPages().ChangePassword(w, r, http.StatusOK, d)
 }
 
+// fillLocalProfile puts the stored display name and email of a local user into the page data. The Account page
+// shows them as open fields, so every render of it, an error page included, must carry them: an empty field
+// next to a failed password change would look like the profile was lost, and saving it would clear it.
+func (s *Service) fillLocalProfile(ctx context.Context, d *PasswordPageData, name string) {
+	if u, err := s.accounts.Get(ctx, name); err == nil {
+		d.DisplayName, d.Email = u.DisplayName, u.Email
+	}
+}
+
 func (s *Service) passwordSubmit(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ci := s.resolve(r)
@@ -233,6 +240,7 @@ func (s *Service) passwordSubmit(w http.ResponseWriter, r *http.Request) {
 	d := PasswordPageData{BasePath: httpx.BasePath(ctx), CSRFToken: ci.csrf, Forced: ci.mustChange, Self: p.Name, Local: true}
 	fail := func(status int, field, msg string) {
 		d.Error, d.ErrField = msg, field
+		s.fillLocalProfile(ctx, &d, p.Name)
 		s.accountPages().ChangePassword(w, r, status, d)
 	}
 	// Only the three named fields are read: a crafted POST cannot smuggle in
