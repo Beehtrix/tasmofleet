@@ -8,8 +8,8 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 
+	"github.com/a-h/templ"
 	"github.com/hellwand/tasmofleet/internal/httpx"
 	"github.com/hellwand/tasmofleet/internal/model"
 	"github.com/hellwand/tasmofleet/internal/transport"
@@ -39,27 +39,92 @@ type pwCardRow struct {
 	SetHref string // its edit form
 }
 
-// pwCard is the data of the card: the counts, and the devices without a password (every one of them is on
-// TasmoFleet's broker; the others need none).
+// The tiles of the card are filters (#1117): ?pw= names one, anything else is the whole list.
+const (
+	pwAll     = "all"
+	pwBackups = "backups" // devices whose password came from a backup
+	pwEntered = "entered" // devices whose password a person entered (or set in bulk)
+	pwMissing = "missing" // devices with none
+)
+
+// pwFilterOf is the filter the query names; a closed list of words, so nothing of the request is written into the page.
+func pwFilterOf(q string) string {
+	switch q {
+	case pwBackups, pwEntered, pwMissing:
+		return q
+	}
+	return pwAll
+}
+
+// pwCard is the data of the card: the counts, the devices grouped by reason, and the devices without a password
+// (every one of them is on TasmoFleet's broker; the others need none).
 type pwCard struct {
 	OnBroker    int // devices on TasmoFleet's broker
 	FromBackups int // of them, with a password taken from a backup
 	Entered     int // of them, with one a person entered (or set in bulk)
-	Refused     int
-	NotTested   int
+	Missing     int // of them, with none: the three counts add up to OnBroker
 	LearnOn     bool
-	Rows        []pwCardRow
-	Testing     int  // devices whose test is queued or running
-	CanBulk     bool // a broker password is set and there are devices to give it to
+	Filter      string // the tile that is on: pwAll, pwBackups, pwEntered or pwMissing
+	Groups      []pwGroup
+	Rows        []pwCardRow // the devices without a password: the bulk action and its dialog
+	Testing     int         // devices whose test is queued or running
+	CanBulk     bool        // a broker password is set and there are devices to give it to
 	Base, CSRF  string
 }
 
-// NotKnown is the number of devices without a password.
-func (c pwCard) NotKnown() int { return len(c.Rows) }
+// pwGroup is the devices of one reason on the card (#1117): one sentence with the count, then either rows with the
+// action (the administrator has to act) or a fold of names (it resolves by itself).
+type pwGroup struct {
+	Key      string
+	Sentence string
+	Action   bool
+	Fold     bool // drawn as a fold: every group that needs no action, and an action group longer than foldOpen
+	Open     bool // the fold starts open
+	Rows     []pwCardRow
+}
+
+// TileHref is the address of a tile's filter, the card as the anchor.
+func (c pwCard) TileHref(filter string) string {
+	href := c.Base + sysTabPath("mqtt")
+	if filter != pwAll {
+		href += "&pw=" + filter
+	}
+	return href + "#card-devicepasswords"
+}
+
+// curAttrs marks the tile that is on.
+func curAttrs(on bool) templ.Attributes {
+	if !on {
+		return nil
+	}
+	return templ.Attributes{"aria-current": "true"}
+}
+
+// pwEntry is a device on TasmoFleet's broker, with the group it belongs to and the tile that counts it.
+type pwEntry struct {
+	row pwCardRow
+	key string // the group's reason
+	cat string // pwBackups, pwEntered or pwMissing
+}
+
+// pwReasonKey is the reason group of a device with a password; the devices without one are grouped by pwGapKey.
+func pwReasonKey(k pwKind) string {
+	switch k {
+	case pwRefused:
+		return "refused"
+	case pwUnusable:
+		return "unusable"
+	case pwNotTested:
+		return "nottested"
+	case pwNotKnown, pwNotSet, pwNotNeeded, pwWorks:
+	}
+	return "works"
+}
 
 // passwordCardOf collects the card's data; nil without the fleet service, the inventory or the facts, and when the
-// facts of the devices could not be read (the card then shows the switch only, as before).
-func (h *handler) passwordCardOf(ctx context.Context, v view) *pwCard {
+// facts of the devices could not be read (the card then shows the switch only, as before). filter is the tile that
+// is on ("" for the bulk action's pages, which need no groups).
+func (h *handler) passwordCardOf(ctx context.Context, v view, filter string) *pwCard {
 	if h.d.PasswordFleet == nil || h.d.Inventory == nil || h.d.Transport == nil {
 		return nil
 	}
@@ -73,31 +138,18 @@ func (h *handler) passwordCardOf(ctx context.Context, v view) *pwCard {
 		h.log.Warn("password card: could not read the transport facts", "err", err)
 		return nil
 	}
-	c := &pwCard{LearnOn: h.learnPasswordsOn(), Base: v.Base, CSRF: v.CSRF, Testing: h.d.PasswordFleet.Testing()}
+	c := &pwCard{LearnOn: h.learnPasswordsOn(), Filter: pwFilterOf(filter), Base: v.Base, CSRF: v.CSRF, Testing: h.d.PasswordFleet.Testing()}
 	var unset []model.Device
+	var on []model.Device // the devices on the broker, in the inventory's order
 	for _, d := range devs {
 		f, ok := facts[d.ID]
 		if !ok {
 			continue
 		}
-		st := mqttPasswordState(pwInputOf(d, f), c.LearnOn)
-		if st.Kind != pwNotNeeded {
-			c.OnBroker++
-		}
-		switch st.Kind {
-		case pwNotKnown, pwNotSet:
-			unset = append(unset, d)
-		case pwRefused:
-			c.Refused++
-		case pwNotTested:
-			c.NotTested++
-		case pwNotNeeded, pwUnusable, pwWorks:
-		}
-		if d.MQTTPasswordMode != model.MQTTPasswordNone && st.Kind != pwNotNeeded {
-			if d.MQTTPasswordSource == model.MQTTPasswordFromBackup {
-				c.FromBackups++
-			} else {
-				c.Entered++
+		if st := mqttPasswordState(pwInputOf(d, f), c.LearnOn); st.Kind != pwNotNeeded {
+			on = append(on, d)
+			if st.Kind == pwNotKnown || st.Kind == pwNotSet {
+				unset = append(unset, d)
 			}
 		}
 	}
@@ -109,18 +161,66 @@ func (h *handler) passwordCardOf(ctx context.Context, v view) *pwCard {
 	if len(ids) > 0 {
 		gaps = h.d.PasswordFleet.Gaps(ctx, ids)
 	}
-	for _, d := range unset {
+	var entries []pwEntry
+	for _, d := range on {
 		f := facts[d.ID]
 		st := mqttPasswordState(pwInputOf(d, f), c.LearnOn)
-		row := pwCardRow{ID: d.ID, Name: d.Name, Word: st.Word, Tone: st.Tone, Reason: gapText(gaps[d.ID], f), Meta: "offline",
+		row := pwCardRow{ID: d.ID, Name: d.Name, Word: st.Word, Tone: st.Tone, Meta: "offline",
 			Href: v.Base + devPath(d.ID, ""), SetHref: v.Base + devPath(d.ID, "/edit")}
 		if h.d.Health != nil && h.d.Health.Get(d.ID).State == model.HealthOnline {
 			row.Meta = "online"
 		}
-		c.Rows = append(c.Rows, row)
+		e := pwEntry{row: row}
+		switch st.Kind {
+		case pwNotKnown, pwNotSet:
+			e.cat, e.key = pwMissing, pwGapKey(gaps[d.ID], f)
+			full := row
+			full.Reason = gapText(gaps[d.ID], f)
+			c.Rows = append(c.Rows, full)
+		case pwNotNeeded, pwUnusable, pwRefused, pwWorks, pwNotTested:
+			e.cat, e.key = pwEntered, pwReasonKey(st.Kind)
+			if d.MQTTPasswordSource == model.MQTTPasswordFromBackup {
+				e.cat = pwBackups
+			}
+			if st.Kind == pwUnusable {
+				e.row.Reason = st.Line // what keeps it from being sent, in words
+			}
+		}
+		switch e.cat {
+		case pwBackups:
+			c.FromBackups++
+		case pwEntered:
+			c.Entered++
+		case pwMissing:
+			c.Missing++
+		}
+		c.OnBroker++
+		entries = append(entries, e)
 	}
+	c.Groups = groupPWEntries(entries, c.Filter)
 	c.CanBulk = v.IsAdmin && len(c.Rows) > 0 && h.brokerHasPassword()
 	return c
+}
+
+// groupPWEntries groups the entries the filter keeps by reason, in the order of pwReasons.
+func groupPWEntries(entries []pwEntry, filter string) []pwGroup {
+	var out []pwGroup
+	for _, r := range pwReasons {
+		var rows []pwCardRow
+		for _, e := range entries {
+			if e.key == r.Key && (filter == pwAll || filter == e.cat) {
+				rows = append(rows, e.row)
+			}
+		}
+		if len(rows) == 0 {
+			continue
+		}
+		g := pwGroup{Key: r.Key, Sentence: r.Sentence(len(rows)), Action: r.Action, Rows: rows}
+		g.Fold = !r.Action || len(rows) > foldOpen
+		g.Open = r.Action && g.Fold
+		out = append(out, g)
+	}
+	return out
 }
 
 // passwordFacts reads the facts of devs: one call when the source can, else one per device.
@@ -156,16 +256,27 @@ type pwBrokerData struct {
 }
 
 func (h *handler) pwBrokerRefuse(w http.ResponseWriter, r *http.Request, status int, text string) {
-	h.message(w, r, status, h.view(r, "Nothing changed", "system", messageData{Text: text, LinkText: "Back to the MQTT settings", Link: sysTabPath("mqtt"), LinkPrimary: true}))
+	h.message(w, r, status, h.view(r, "Nothing changed", "system", messageData{Text: text, LinkText: "Back to the MQTT settings", Link: sysTabPath("mqtt"), LinkOnly: true}))
+}
+
+// pwNoBrokerPassword refuses a bulk action for want of a broker password: the title names the cause, and the one
+// button leads to the Broker card where it is fixed.
+func (h *handler) pwNoBrokerPassword(w http.ResponseWriter, r *http.Request, text string) {
+	h.message(w, r, http.StatusUnprocessableEntity, h.view(r, "No broker password set", "system",
+		messageData{Text: text, LinkText: "Back to MQTT settings", Link: sysTabPath("mqtt") + "#card-broker", LinkOnly: true}))
 }
 
 // pwBrokerConfirm is the page that asks before the broker password is given to the devices without one (the twin
 // of the dialog for browsers without scripts). ?id= limits it to those devices (the device page's link names one).
 func (h *handler) pwBrokerConfirm(w http.ResponseWriter, r *http.Request) {
 	v := h.view(r, "Use the broker password", "system", nil)
-	c := h.passwordCardOf(r.Context(), v)
-	if c == nil || !h.brokerHasPassword() {
-		h.pwBrokerRefuse(w, r, http.StatusUnprocessableEntity, "TasmoFleet has no broker password to use. Set it under Broker first.")
+	c := h.passwordCardOf(r.Context(), v, "")
+	if c == nil {
+		h.fail(w, r, errors.New("the devices' passwords could not be read"))
+		return
+	}
+	if !h.brokerHasPassword() {
+		h.pwNoBrokerPassword(w, r, "TasmoFleet has no broker password to use. Set it under Broker first.")
 		return
 	}
 	rows := c.Rows
@@ -212,10 +323,10 @@ func (h *handler) pwBrokerSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !h.brokerHasPassword() {
-		h.pwBrokerRefuse(w, r, http.StatusUnprocessableEntity, "Nothing was changed: TasmoFleet has no broker password to use.")
+		h.pwNoBrokerPassword(w, r, "Nothing was changed: TasmoFleet has no broker password to use.")
 		return
 	}
-	c := h.passwordCardOf(r.Context(), h.view(r, "", "system", nil))
+	c := h.passwordCardOf(r.Context(), h.view(r, "", "system", nil), "")
 	if c == nil {
 		h.fail(w, r, errors.New("the devices' passwords could not be read"))
 		return
@@ -278,16 +389,4 @@ func pwBulkText(q url.Values) string {
 		t += " " + plural(s, "device") + " left out: it has a password now."
 	}
 	return t
-}
-
-// pwCardNote is the line under the counts: how many devices refused their password or were never tested.
-func pwCardNote(c *pwCard) string {
-	var parts []string
-	if c.Refused > 0 {
-		parts = append(parts, strconv.Itoa(c.Refused)+" refused")
-	}
-	if c.NotTested > 0 {
-		parts = append(parts, strconv.Itoa(c.NotTested)+" not tested yet")
-	}
-	return strings.Join(parts, " · ") + ". Open the device to test it or change its password."
 }

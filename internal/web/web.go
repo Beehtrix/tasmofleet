@@ -652,6 +652,8 @@ type messageData struct {
 	LinkLead bool
 	// LinkPrimary: the link is the page's primary action (the way out), the dashboard link steps back.
 	LinkPrimary bool
+	// LinkOnly: the link is the page's only button (a refusal that leads back to where its cause is fixed).
+	LinkOnly bool
 	// Code is a name (a setting) set in <code> after the text.
 	Code string
 	Left []leftItem // devices left out, one line each

@@ -171,7 +171,7 @@ func (h *handler) sysData(r *http.Request, posted map[string]string, errs map[st
 	p.MQTT.KeepTicked = posted["reuse.MQTT_PASSWORD"] == "1"
 	p.Tabs = sysTabsOf(rows)
 	if !onSnapshots(r) && !onBackups(r) {
-		p.PW = h.passwordCardOf(r.Context(), view{Base: p.Base, CSRF: p.CSRF, IsAdmin: true}) // the Settings pages are admin pages
+		p.PW = h.passwordCardOf(r.Context(), view{Base: p.Base, CSRF: p.CSRF, IsAdmin: true}, r.URL.Query().Get("pw")) // the Settings pages are admin pages
 		p.Topics = h.topicCheckOf(r.Context(), p.Base)
 	}
 	p.Discovery = h.sysDiscoveryOf(r, discoveryOn)

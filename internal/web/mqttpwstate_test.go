@@ -14,6 +14,7 @@ import (
 
 	"github.com/hellwand/tasmofleet/internal/model"
 	"github.com/hellwand/tasmofleet/internal/mqttcmd"
+	"github.com/hellwand/tasmofleet/internal/sysconfig"
 	"github.com/hellwand/tasmofleet/internal/transport"
 )
 
@@ -91,9 +92,16 @@ func (f *fakePWTester) TestMQTTPassword(_ context.Context, id model.DeviceID) er
 // pwEnv is an env with three devices on the broker (one typed and tested, one refused, one unset) and one on another broker.
 func pwEnv(t *testing.T, tester *fakePWTester, fleet *fakePWFleet) (*env, *fakeAudit) {
 	t.Helper()
+	e, aud, _ := pwEnvSvc(t, tester, fleet)
+	return e, aud
+}
+
+// pwEnvSvc is pwEnv with the settings service, for the tests that change the broker password.
+func pwEnvSvc(t *testing.T, tester *fakePWTester, fleet *fakePWFleet) (*env, *fakeAudit, *sysconfig.Service) {
+	t.Helper()
 	facts := fakeFacts{f: map[model.DeviceID]transport.Facts{}}
 	aud := &fakeAudit{}
-	e, _, _, _ := sysEnvFull(t, true, func(d *Deps) {
+	e, svc, _, _ := sysEnvFull(t, true, func(d *Deps) {
 		inv := d.Inventory.(*fakeInv)
 		inv.devs[11] = model.Device{ID: 11, Name: "porch", Address: "10.0.0.11", MQTTPasswordMode: model.MQTTPasswordOwn, MQTTPassword: "typed-secret-4711", MQTTPasswordSetAt: pwNow.Add(-2 * time.Hour), MQTTPasswordOKAt: pwNow.Add(-time.Hour)}
 		inv.devs[12] = model.Device{ID: 12, Name: "garage", Address: "10.0.0.12"}
@@ -118,7 +126,7 @@ func pwEnv(t *testing.T, tester *fakePWTester, fleet *fakePWFleet) (*env, *fakeA
 		d.MQTTPasswords = &fakeMQTTPW{inv: inv}
 		d.Recorder = aud
 	})
-	return e, aud
+	return e, aud, svc
 }
 
 // fakePWFleet is the fleet service on the fake inventory: the reasons it was given, and a bulk set that, like the
@@ -237,13 +245,13 @@ func TestMQTTCardListsDevicesWithoutUsableBackupWithReason(t *testing.T) {
 	e, _ := pwEnv(t, &fakePWTester{}, fleet)
 	_, page := e.do(t, "GET", "/settings/system?tab=mqtt", "admin", nil)
 	sums := sumsOf(page)
-	for label, want := range map[string]string{"On this broker": "5", "From backups": "1", "Entered": "2", "Not known": "2"} {
+	for label, want := range map[string]string{"On this broker": "5", "From backups": "1", "Entered by you": "2", "Password missing": "2"} {
 		if sums[label] != want {
 			t.Errorf("%s = %q, want %q (sums %v)", label, sums[label], want, sums)
 		}
 	}
-	for _, want := range []string{"Not known (2)", "garage", "shed", mqttOnlyGap, GapDmpOnly.Text(), `href="/tf/devices/12/edit"`, `href="/tf/devices/13/edit"`,
-		"Use the broker password for 2 devices…", `data-dialog="dlg-pwbroker"`, `id="dlg-pwbroker"`, "1 refused"} {
+	for _, want := range []string{"garage", "shed", pwReasons[1].One, pwReasons[2].One, "1 device refused its password", ">Enter password<", `href="/tf/devices/12/edit"`, `href="/tf/devices/13/edit"`,
+		"Use the broker password for 2 devices…", `data-dialog="dlg-pwbroker"`, `id="dlg-pwbroker"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the card lacks %q", want)
 		}

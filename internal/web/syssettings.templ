@@ -611,7 +611,14 @@ templ sysKeepLegacy(p sysPage) {
 // sysSumLink is a total that opens the list of what it counts (the whole tile is the link). Children, if
 // any, follow the value inside the tile (a note on what the count means).
 templ sysSumLink(label, value, href string) {
-	<a class="sys-sum" href={ templ.SafeURL(href) }>
+	@sysSumLinkCur(label, value, href, false) {
+		{ children... }
+	}
+}
+
+// sysSumLinkCur is sysSumLink for a tile that is a filter: the one that is on is aria-current.
+templ sysSumLinkCur(label, value, href string, on bool) {
+	<a class="sys-sum" href={ templ.SafeURL(href) } { curAttrs(on)... }>
 		<div class="sys-sum-label">{ label }</div>
 		<div class="sys-sum-value">{ value }</div>
 		{ children... }
@@ -993,17 +1000,19 @@ templ sysContainerTable(rows []sysconfig.Row) {
 	</div>
 }
 
-// sysPasswordsCard is what the card of the devices' MQTT passwords shows under its switch (#609): the counts, the
-// devices without a password with the reason and Set…, and the one step for the rest, "Use the broker password for
-// these…". No value is shown, ever: the card knows words, dates and reasons only. The button opens a dialog posted
-// outside the settings form; without scripts its link is the page that asks the same question.
+// sysPasswordsCard is what the card of the devices' MQTT passwords shows under its switch (#609, #1117): four tiles
+// that filter the list (links, so they work without scripts), the devices grouped by reason with one sentence per
+// group, and the one step for the devices without a password, "Use the broker password for these…". A group that
+// needs an action is open rows with "Enter password"; a reason that resolves by itself is a closed fold of names.
+// No value is shown, ever: the card knows words, dates and reasons only. The button opens a dialog posted outside
+// the settings form; without scripts its link is the page that asks the same question.
 templ sysPasswordsCard(p sysPage) {
 	{{ c := p.PW }}
 	<div class="sys-sums">
-		@sysSum("On this broker", strconv.Itoa(c.OnBroker))
-		@sysSum("From backups", strconv.Itoa(c.FromBackups))
-		@sysSum("Entered", strconv.Itoa(c.Entered))
-		@sysSum("Not known", strconv.Itoa(c.NotKnown()))
+		@sysSumLinkCur("On this broker", strconv.Itoa(c.OnBroker), c.TileHref(pwAll), c.Filter == pwAll)
+		@sysSumLinkCur("From backups", strconv.Itoa(c.FromBackups), c.TileHref(pwBackups), c.Filter == pwBackups)
+		@sysSumLinkCur("Entered by you", strconv.Itoa(c.Entered), c.TileHref(pwEntered), c.Filter == pwEntered)
+		@sysSumLinkCur("Password missing", strconv.Itoa(c.Missing), c.TileHref(pwMissing), c.Filter == pwMissing)
 	</div>
 	if c.Testing > 0 {
 		<div class="sys-status">
@@ -1014,25 +1023,31 @@ templ sysPasswordsCard(p sysPage) {
 			</div>
 		</div>
 	}
-	if c.Refused > 0 || c.NotTested > 0 {
-		<p class="cnote">{ pwCardNote(c) }</p>
+	if len(c.Groups) == 0 {
+		<p class="cnote">No devices in this view.</p>
+	}
+	for _, g := range c.Groups {
+		if g.Fold {
+			<details class="fold pw-group" data-pw-group={ g.Key } open?={ g.Open }>
+				<summary>{ g.Sentence }</summary>
+				if g.Action {
+					@sysPasswordRows(g.Rows)
+				} else {
+					<ul class="pw-names">
+						for _, row := range g.Rows {
+							<li><a href={ templ.SafeURL(row.Href) } class="sys-store-name">{ row.Name }</a></li>
+						}
+					</ul>
+				}
+			</details>
+		} else {
+			<div class="pw-group" data-pw-group={ g.Key }>
+				<h3 class="sys-subhead">{ g.Sentence }</h3>
+				@sysPasswordRows(g.Rows)
+			</div>
+		}
 	}
 	if len(c.Rows) > 0 {
-		<h3 class="sys-subhead">{ "Not known (" + strconv.Itoa(len(c.Rows)) + ")" }</h3>
-		<div class="sys-orphans">
-			for _, row := range c.Rows {
-				<div class="sys-orphan">
-					<div class="sys-orphan-main">
-						<div class="sys-orphan-title">
-							<a href={ templ.SafeURL(row.Href) } class="sys-store-name">{ row.Name }</a>
-							@ui.Badge(row.Tone, row.Word)
-						</div>
-						<div class="sys-orphan-detail">{ row.Reason }</div>
-					</div>
-					<div class="sys-orphan-acts"><a class="btn btn-link" href={ templ.SafeURL(row.SetHref) } aria-label={ "Set the password of " + row.Name }>Set…</a></div>
-				</div>
-			}
-		</div>
 		<div class="sys-test">
 			if c.CanBulk {
 				<a class="btn" href={ templ.SafeURL(c.Base + sysPath + pwBrokerPath) } data-dialog="dlg-pwbroker">{ "Use the broker password for " + plural(len(c.Rows), "device") + "…" }</a>
@@ -1043,6 +1058,26 @@ templ sysPasswordsCard(p sysPage) {
 		</div>
 	}
 	<p class="cnote">Updated after every backup. A password you enter is kept until a newer backup holds a different one.</p>
+}
+
+// sysPasswordRows are the devices of a group that needs an action: the name, the state word and "Enter password".
+templ sysPasswordRows(rows []pwCardRow) {
+	<div class="sys-orphans">
+		for _, row := range rows {
+			<div class="sys-orphan">
+				<div class="sys-orphan-main">
+					<div class="sys-orphan-title">
+						<a href={ templ.SafeURL(row.Href) } class="sys-store-name">{ row.Name }</a>
+						@ui.Badge(row.Tone, row.Word)
+					</div>
+					if row.Reason != "" {
+						<div class="sys-orphan-detail">{ row.Reason }</div>
+					}
+				</div>
+				<div class="sys-orphan-acts"><a class="btn btn-link" href={ templ.SafeURL(row.SetHref) } aria-label={ "Enter the password of " + row.Name }>Enter password</a></div>
+			</div>
+		}
+	</div>
 }
 
 // sysTopicCheck is the Topic check card (#1047): the status line, the collisions with every device involved and how

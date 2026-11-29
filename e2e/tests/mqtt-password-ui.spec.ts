@@ -114,10 +114,10 @@ test("the card counts the fleet, lists the devices without a password and gives 
   await expect(card).toContainText("Device MQTT passwords");
   await expect(card.locator(".sys-sum").filter({ hasText: "On this broker" })).toContainText("4");
   await expect(card.locator(".sys-sum").filter({ hasText: "From backups" })).toContainText("1");
-  await expect(card.locator(".sys-sum").filter({ hasText: "Not known" })).toContainText("1");
-  await expect(card).toContainText("Not known (1)");
-  await expect(card.locator(".sys-orphan").filter({ hasText: "mq-esp8266-1m" })).toContainText("TasmoFleet reaches it only over MQTT, so no backup can bring its password");
-  await expect(card.getByRole("link", { name: "Set the password of mq-esp8266-1m" })).toBeVisible();
+  await expect(card.locator(".sys-sum").filter({ hasText: "Password missing" })).toContainText("1");
+  await expect(card.locator('[data-pw-group="mqttonly"]')).toContainText("1 device is reached only over MQTT");
+  await expect(card.locator(".sys-orphan").filter({ hasText: "mq-esp8266-1m" })).toBeVisible();
+  await expect(card.getByRole("link", { name: "Enter the password of mq-esp8266-1m" })).toBeVisible();
   expect(await page.content()).not.toContain(brokerSecret);
   await aclShots(page, "settings-mqtt");
   await expectNoOverflow(page, "settings, MQTT");
@@ -144,7 +144,7 @@ test("the card counts the fleet, lists the devices without a password and gives 
   await page.getByRole("button", { name: /Use the broker password/ }).click();
   await expect(page).toHaveURL(/ok=pw-bulk/);
   await expect(page.getByText("TasmoFleet's broker password is set for 1 device.")).toBeVisible();
-  await expect(page.locator("#card-devicepasswords").locator(".sys-sum").filter({ hasText: "Not known" })).toContainText("0");
+  await expect(page.locator("#card-devicepasswords").locator(".sys-sum").filter({ hasText: "Password missing" })).toContainText("0");
   const row = await openRow(page, "mq-esp8266-1m");
   await expect(row).toContainText("Not tested");
   await expect(row).toContainText("Same as TasmoFleet's broker password");

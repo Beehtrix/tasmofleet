@@ -29,6 +29,8 @@ templ noticePage(base, title string, m messageData) {
 			if m.LinkLead {
 				@ui.Button(ui.Btn{Label: "Open the job", Kind: "primary", Href: base + m.Link})
 				@ui.Button(ui.Btn{Label: "Go to the dashboard", Href: base + "/"})
+			} else if m.LinkOnly {
+				@ui.Button(ui.Btn{Label: m.LinkText, Kind: "primary", Href: base + m.Link})
 			} else if m.LinkPrimary {
 				@ui.Button(ui.Btn{Label: m.LinkText, Kind: "primary", Href: base + m.Link})
 				@ui.Button(ui.Btn{Label: "Go to the dashboard", Href: base + "/"})

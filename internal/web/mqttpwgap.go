@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/hellwand/tasmofleet/internal/model"
 	"github.com/hellwand/tasmofleet/internal/transport"
@@ -46,14 +47,64 @@ func (g PasswordGap) Text() string {
 	return "TasmoFleet has no password for it."
 }
 
-// gapText is Text with the one fact the learner does not know: a device that TasmoFleet reaches only over MQTT
-// (its HTTP fails) never gets a backup of its own before it has a password, so "read after the next backup" would
-// promise what cannot happen. The device page's row and the card share it.
+// gapMQTTOnlyText is what the device page's row says of a device without a backup whose HTTP fails.
+const gapMQTTOnlyText = "TasmoFleet reaches it only over MQTT, so no backup can bring its password: enter it, or use the broker password."
+
+// pwGapKey is the reason a device is listed under on the card: the learner's reason code, with the one fact the
+// learner does not know. A device that TasmoFleet reaches only over MQTT (its HTTP fails) never gets a backup of its
+// own before it has a password, so "read after the first backup" would promise what cannot happen: it is "mqttonly".
+func pwGapKey(g PasswordGap, f transport.Facts) string {
+	switch {
+	case g == GapNoBackup && f.HTTP.State == transport.HTTPFailing:
+		return "mqttonly"
+	case g == GapNone:
+		return "none"
+	}
+	return string(g)
+}
+
+// gapText is Text with that fact. The device page's row and the card's one-device rows share it.
 func gapText(g PasswordGap, f transport.Facts) string {
-	if g == GapNoBackup && f.HTTP.State == transport.HTTPFailing {
-		return "TasmoFleet reaches it only over MQTT, so no backup can bring its password: enter it, or use the broker password."
+	if pwGapKey(g, f) == "mqttonly" {
+		return gapMQTTOnlyText
 	}
 	return g.Text()
+}
+
+// pwReason is one reason the card groups devices by (#1117): the sentence of a group (One for a single device, Many
+// with the count) and whether the administrator has to act. A reason that resolves by itself (the first backup, a
+// backup that is taken in a moment, a test) is not an action: its devices are a closed fold of names. The group
+// sentences sit next to the one-device sentences of Text so a change to one shows beside the other in review.
+type pwReason struct {
+	Key       string
+	Action    bool
+	One, Many string // Many takes the count
+}
+
+// pwReasons are the groups in the order the card draws them: what needs an action first. The first eight are the
+// reasons a device has no password (the keys of pwGapKey); the rest are what a device with a password can be.
+var pwReasons = []pwReason{
+	{"off", true, "Taking passwords from backups is off: 1 device needs its password entered.", "Taking passwords from backups is off: %d devices need their password entered."},
+	{"mqttonly", true, "1 device is reached only over MQTT, so no backup can bring its password: enter it, or use the broker password.", "%d devices are reached only over MQTT, so no backup can bring their password: enter it, or use the broker password."},
+	{"dmponly", true, "1 device has its newest backup as a .dmp file only, without a decoded copy to read the password from.", "%d devices have their newest backup as a .dmp file only, without a decoded copy to read the password from."},
+	{"notproven", true, "The newest backup of 1 device is not proven to be its own (its snapshot shows none of its MACs), so its password is not taken.", "The newest backups of %d devices are not proven to be their own (their snapshots show none of their MACs), so no password is taken."},
+	{"unreadable", true, "The newest decoded backup of 1 device could not be read.", "The newest decoded backups of %d devices could not be read."},
+	{"nofield", true, "The newest decoded backup of 1 device holds no MQTT password.", "The newest decoded backups of %d devices hold no MQTT password."},
+	{"none", true, "TasmoFleet has no password for 1 device.", "TasmoFleet has no password for %d devices."},
+	{"refused", true, "1 device refused its password, so backups and restores over MQTT are off for it: enter the device's own password.", "%d devices refused their password, so backups and restores over MQTT are off for them: enter the device's own password."},
+	{"unusable", true, "1 device has a password TasmoFleet cannot send.", "%d devices have a password TasmoFleet cannot send."},
+	{"nobackup", false, "1 device has no backup yet, so its password is read after the first backup.", "%d devices have no backup yet, so their password is read after the first backup."},
+	{"pending", false, "1 device has a backup with its password; it is taken in a moment.", "%d devices have a backup with their password; it is taken in a moment."},
+	{"nottested", false, "1 device has a password it has not accepted yet. The next backup over MQTT tests it, or open the device and press Test.", "%d devices have a password they have not accepted yet. The next backup over MQTT tests them, or open a device and press Test."},
+	{"works", false, "1 device has a password that works.", "%d devices have a password that works."},
+}
+
+// Sentence is the group's sentence for n devices.
+func (r pwReason) Sentence(n int) string {
+	if n == 1 {
+		return r.One
+	}
+	return fmt.Sprintf(r.Many, n)
 }
 
 // MQTTPasswordFleet is the fleet side of the device MQTT passwords (#609; package app implements it): why devices

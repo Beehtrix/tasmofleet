@@ -12630,6 +12630,23 @@ a.sys-sum {
 a.sys-sum:hover {
   border-color: var(--color-border-strong);
 }
+/* the tile that is on (a filter, like the selected chip) */
+a.sys-sum[aria-current] {
+  background: var(--color-accent-bg);
+  border-color: var(--color-accent);
+}
+/* System, MQTT: the groups of the passwords card (#1117); a group that resolves by itself lists its names */
+.pw-group {
+  margin-top: var(--sp-12);
+}
+.pw-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4) var(--sp-16);
+  margin: 0;
+  padding: var(--sp-8) 0;
+  list-style: none;
+}
 .sys-sum-label {
   font-size: var(--fs-meta);
   color: var(--color-text-2);
