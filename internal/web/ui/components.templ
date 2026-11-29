@@ -214,6 +214,9 @@ templ Chip(c ChipData) {
 						form={ c.Form }
 					}
 					checked?={ c.Checked }
+					if c.AriaLabel != "" {
+						aria-label={ c.AriaLabel }
+					}
 					{ c.attrs()... }
 				/>
 				@chipBody(c)

@@ -513,10 +513,10 @@ var sysCopies = map[string]sysCopy{
 	"DISCOVERY_SCAN_CIDRS":    {Help: "Inside the device networks, max /22 each.", Width: "full", Dep: "DISCOVERY_SCAN", Info: "Each CIDR must lie inside the device networks and hold at most 1024 addresses (/22)."},
 
 	"BACKUP_DAYS":    {Label: "Days", Help: "None ticked = manual only.", Width: "full"},
-	"BACKUP_TIME":    {Label: "Time", Help: "On the server's clock (TZ).", Width: "full", Info: "Time of day on the server's clock (TZ). A run missed while TasmoFleet was down starts late within 60 minutes; after that it is skipped and a notification is sent. Saving the schedule never starts a run."},
+	"BACKUP_TIME":    {Label: "Time", Width: "full", Info: "A run missed while TasmoFleet was down starts late within 60 minutes; after that it is skipped and a notification is sent. Saving the schedule never starts a run."},
 	"BACKUP_KEEP":    {Label: "Kept per device", Help: "Lowering it can delete restore points.", Width: "xs"},
 	"SNAPSHOT_DAYS":  {Label: "Days", Help: "None ticked = off.", Width: "full"},
-	"SNAPSHOT_TIME":  {Label: "Time", Help: "On the server's clock (TZ).", Width: "full", Info: "Time of day on the server's clock (TZ). A snapshot missed while TasmoFleet was down is taken late within 60 minutes; after that it is skipped and a notification is sent. Saving the schedule never takes one."},
+	"SNAPSHOT_TIME":  {Label: "Time", Width: "full", Info: "A snapshot missed while TasmoFleet was down is taken late within 60 minutes; after that it is skipped and a notification is sent. Saving the schedule never takes one."},
 	"SNAPSHOT_KEEP":  {Label: "Snapshots kept", Help: "The oldest are deleted first.", Width: "xs"},
 	"BACKUP_MAX_AGE": {Label: "Never prune younger than", Help: "e.g. 720h.", Width: "xs", Info: "Protects restore points from repeated manual runs: a backup younger than this is never pruned, even above the per-device count."},
 

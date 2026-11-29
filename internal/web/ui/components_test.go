@@ -906,6 +906,12 @@ func TestChipForms(t *testing.T) {
 			t.Errorf("checkbox chip: want %s in %s", want, box)
 		}
 	}
+	// Why (#1119): a day chip shows "Mo" and names the day on the input. aria-label cannot go through Attrs (pageAttrs
+	// drops it), so it is a field, and it replaces Long: a screen reader hears "Monday", not "Mo Monday".
+	short := tight(comp(t, Chip(ChipData{Label: "Mo", AriaLabel: "Monday", Name: "day", Value: "mon", Attrs: templ.Attributes{"aria-label": "dropped"}})))
+	if want := `<input type="checkbox" name="day" value="mon" aria-label="Monday">`; !strings.Contains(short, want) || strings.Contains(short, "sr-only") || strings.Contains(short, "dropped") {
+		t.Errorf("chip with an aria-label: want %s and no hidden text in %s", want, short)
+	}
 	if got := comp(t, Chip(ChipData{Label: "Now", Name: "at", Value: "now", Radio: true})); !strings.Contains(got, `type="radio"`) || strings.Contains(got, "checked") {
 		t.Errorf("radio chip: %s", got)
 	}

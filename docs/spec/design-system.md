@@ -367,6 +367,16 @@ The knob is `--color-knob` (`#fff` in light, `#0b1015` in dark): 3:1 or more on 
 
 Radio cards (auth method, backup keep or drop) are `label > input[type=radio]` with a title and a line; the checked card takes the accent tint. Segmented controls (Advisory / Required, Operator / Admin, Side by side / Unified) are radio inputs in one frame, so they work without JavaScript; the theme switch in the shell is the same look. Checkboxes are 16 px in the accent colour. There are two switches and no third (#1096). A setting switch is a checkbox with `role=switch` (38 x 22, knob `--shadow-knob`; on a phone its target reaches 44 x 44): `ui.Toggle(ToggleData{Name, Value, ID, Label, Text, On, Disabled, Attrs})` draws the setting's card with a `Label`, and the switch alone without one, for a setting whose label is drawn elsewhere (System settings and the broker's TLS, named by their `<label for>`; the rule editor's Enabled). It posts `Value` ("true" unless a page names another) when on and nothing when off. The power switch of a row, a card, the header and a relay is `ui.PowerSwitch(PowerSwitchData{Label or LabelledBy, On, Disabled, Submit, Class, Attrs})`, 34 x 20 inside a 48 x 44 px target (44 px wide where a row has several relays), disabled while the device is offline. Every switch has one off state, the `--color-control-border` fill, and the accent when on (a setting that warns takes `--color-warn-fg`: `--color-warn` is 2.19:1 on a light card). `Attrs` of both are `hx-*`, `data-*`, `aria-describedby` and the like; `role`, `aria-checked`, `checked` and the keys the component writes are its own. A row's power switch is `role="switch"` with `aria-checked` (the state is never in its name) and is named by its row through `aria-labelledby`: the device name in the Name cell (`dvn-<id>`) and the page's hidden `relay N` text (`rly-N`), so the live fragment the stream sends needs no device name and carries no id of its own (#1074).
 
+The weekday picker of a schedule (Snapshots and Device backups, `sysDayChips`, #1119) is a group of seven `ui.Chip`
+checkboxes in a grid of seven equal columns (`.cks.chips.days`), so the row never wraps (it used to leave "Sun" alone on a
+second line and split 5 + 2 on a phone). A chip shows two letters (Mo Tu We Th Fr Sa Su) and the input is named by its
+whole day through `ChipData.AriaLabel` ("Monday"; `Long` stays empty so a screen reader does not hear "Mo Monday";
+`Attrs` cannot carry an `aria-label`, `pageAttrs` drops it). It stays plain checkboxes with no script: none ticked is
+off or manual only. A ticked day is the accent tint with the accent border, the one selected look of every chip: the
+issue's "accent fill" is read as that tint, because a solid accent fill would be the inverted look the Selected rule
+forbids. The cells are the column width (about 40 px of a 310 px card on a phone) by 44 px high: the width is below
+the 44 px HIG target, the height and WCAG 2.5.8 (24 px) are met, like the setting switch above.
+
 Component: `ui.RadioCards`, `ui.Segmented`, `ui.Check`, `ui.Toggle`, `ui.PowerSwitch`.
 
 ![Choices and switches, desktop, light](../design/styleguide/controls-desktop-light.png)

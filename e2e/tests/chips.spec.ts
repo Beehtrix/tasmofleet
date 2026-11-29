@@ -101,6 +101,30 @@ for (const scheme of ["light", "dark"] as const) {
   }
 }
 
+// Why (#1119): the seven weekday boxes of a schedule were pills in a wrapping row: Sun fell alone onto a second line
+// at 1280 px and the row split 5 + 2 on a phone, so a person could not see the week at a glance. They are one row
+// of seven equal columns now, on both schedules that use the component (Snapshots and Device backups).
+test("the seven day boxes of a schedule share one row at 375 px", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.setExtraHTTPHeaders(adam);
+  for (const [path, name, fold] of [
+    ["/settings/system/snapshots", "v.SNAPSHOT_DAYS", ""],
+    ["/devices/backups", "v.BACKUP_DAYS", "#card-schedule details.fold > summary"],
+  ] as const) {
+    await page.goto(app.url + path);
+    if (fold) await page.locator(fold).click(); // the Device backups schedule sits in a fold
+    const boxes = page.locator(`input[name='${name}']`);
+    await expect(boxes, `${path}: seven day boxes`).toHaveCount(7);
+    await expect(boxes.first()).toBeVisible();
+    const rows = await boxes.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().y)));
+    expect(new Set(rows).size, `${path}: the day boxes share one y, got ${rows}`).toBe(1);
+    // each box names its whole day for a screen reader while the chip shows two letters
+    await expect(boxes.first()).toHaveAttribute("aria-label", "Monday");
+    await expect(boxes.last()).toHaveAttribute("aria-label", "Sunday");
+    await expect(page.locator(`label.chip:has(input[name='${name}'])`).first()).toHaveText("Mo");
+  }
+});
+
 // An audit tag is the kind or the source of who acted (Proxy, CLI): outlined, radius 5, 500 11.5px, never a state.
 test("audit tags are the outlined 5 px label of the design system", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });

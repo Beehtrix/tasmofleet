@@ -266,10 +266,12 @@ func (h *handler) scheduleOf(daysKey, timeKey string) schedule.Schedule {
 	return s
 }
 
+// The three spellings of a weekday, kept side by side so they cannot drift: dayFull is the whole name (the day
+// picker's aria-label), dayLabels the short word in a sentence ("Mon, Wed at 03:00") and dayTwo the two letters on
+// a day chip, which sit in a seven-column grid that must never wrap (#1119).
 var dayFull = map[string]string{"mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday", "fri": "Friday", "sat": "Saturday", "sun": "Sunday"}
-
-// dayLabels are the short weekday names; the chips show them.
 var dayLabels = map[string]string{"mon": "Mon", "tue": "Tue", "wed": "Wed", "thu": "Thu", "fri": "Fri", "sat": "Sat", "sun": "Sun"}
+var dayTwo = map[string]string{"mon": "Mo", "tue": "Tu", "wed": "We", "thu": "Th", "fri": "Fr", "sat": "Sa", "sun": "Su"}
 
 // schedulePlan words a schedule: "every day at 03:00", "Mon, Wed, Fri at 03:00"; empty when off.
 func schedulePlan(s schedule.Schedule) string {

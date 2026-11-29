@@ -273,13 +273,17 @@ type StatusBadgeData struct {
 //   - neither: a button for a filter that has no page to link to; Current gives aria-current="true", Attrs carry hx-*.
 //
 // Label is the text; Count follows it (a string, so a list can show a dash while a count is unknown); Sub is a second
-// line (the update quick picks); Long is the full word for a screen reader after an abbreviation ("Mon"); Remove
+// line (the update quick picks); Long is the full word for a screen reader after an abbreviation ("Mon"); AriaLabel is the
+// same for a chip whose text is a letter or two ("Mo", #1119): it names the input itself, Long stays empty so nothing
+// is read twice, and the visible text must start the name ("Mo" starts "Monday"). It is a field of its own because
+// pageAttrs drops an aria-label given through Attrs; Remove
 // adds a cross that shows while a label chip is ticked (a policy tag or exception takes the place of its count).
 // Everything is text, never markup. The classes are one set (chip, chip-l, chip-sub, chip-n, chip-x); the selected look is
 // the accent tint, drawn by the CSS from the input, aria-current or chip-on.
 type ChipData struct {
 	Label, Count, Sub, Long, Title string
 	Name, Value, Form              string
+	AriaLabel                      string
 	Radio, Checked                 bool
 	Href                           string
 	Current                        bool

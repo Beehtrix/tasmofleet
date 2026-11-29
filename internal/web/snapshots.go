@@ -302,14 +302,14 @@ func (h *handler) snapAuditCtx(ctx context.Context, r *http.Request, action, res
 	})
 }
 
-// sysCreateHelp is the line next to "Create snapshot now": it says where the file goes and that it
-// counts toward the retention, because one click can delete the oldest snapshot beyond it.
+// sysCreateHelp is the line next to "Create snapshot now": it says that it counts toward the retention, because
+// one click can delete the oldest snapshot beyond it. Where it is saved is the card's note (#1119).
 func sysCreateHelp(db sysDB) string {
 	kept := "the number you keep"
 	if db.Kept > 0 {
 		kept = "the " + strconv.Itoa(db.Kept) + " kept"
 	}
-	return "Written to " + db.Dir + " like a scheduled one; it counts toward " + kept + ", and the oldest beyond that is deleted. A second one in the same minute replaces the first."
+	return "Counts toward " + kept + ": the oldest beyond that is deleted. A second one in the same minute replaces the first."
 }
 
 func snapReason(err error) string {

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -424,6 +425,8 @@ func TestSystemSettingsBackupDaysAndTimeAreSaved(t *testing.T) {
 // Why (#601, accessible, no JavaScript): the weekday chips are real checkboxes in a labelled group,
 // Monday first, one per day, with the full day name for screen readers; the time is a time input
 // holding the stored value; and the page says whose clock the time is on.
+// Why (#1119): the chips show two letters so seven fit one row; the full name is the input's aria-label (a screen
+// reader hears "Monday, checkbox", not "Mo Monday"), and the clock is said once, in the schedule note.
 func TestBackupScheduleControlsAreChipsAndATimeInput(t *testing.T) {
 	e := fleetEnv(t, &fakeFleet{}, "TASMOFLEET_BACKUP_TIME=04:30")
 	_, page := e.do(t, "GET", "/devices/backups", "admin", nil)
@@ -444,10 +447,21 @@ func TestBackupScheduleControlsAreChipsAndATimeInput(t *testing.T) {
 		}
 		last = i
 	}
-	for _, want := range []string{">Mon<", "sr-only\">", "Monday", `type="time" name="v.BACKUP_TIME"`, `value="04:30"`, "Times are on the server&#39;s clock"} {
+	for _, want := range []string{">Mo<", ">Su<", `class="cks chips days"`, `type="time" name="v.BACKUP_TIME"`, `value="04:30"`, "Times are on the server&#39;s clock"} {
 		if !strings.Contains(card, want) && !strings.Contains(card, strings.ReplaceAll(want, "&#39;", "'")) {
 			t.Errorf("schedule card lacks %q", want)
 		}
+	}
+	for d, full := range dayFull {
+		if want := `name="v.BACKUP_DAYS" value="` + d + `" checked aria-label="` + full + `"`; !strings.Contains(card, want) {
+			t.Errorf("the %s box has no aria-label %q: %s", d, full, card)
+		}
+		if strings.Contains(card, `sr-only"> `+full) {
+			t.Errorf("%s is also hidden text next to the aria-label, a screen reader would read it twice", full)
+		}
+	}
+	if n := strings.Count(html.UnescapeString(visibleText(page)), "server's clock"); n != 1 {
+		t.Errorf("the device backups page says the server's clock %d times, want once", n)
 	}
 	if strings.Contains(page, `name="sw.BACKUP`) || strings.Contains(page, `name="v.BACKUP_INTERVAL"`) {
 		t.Error("the interval and its switch are gone")

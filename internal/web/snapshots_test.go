@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -310,12 +311,19 @@ func TestSnapshotsPageShowsDownloadStoredScheduleAndRestore(t *testing.T) {
 	}
 }
 
-// Why (#683): a snapshot's file name carries its time in UTC (the trailing Z) so names stay unique and
-// in order across the summer-time switch, while the app shows the same instant on the viewer's clock.
-// Someone comparing the list with the files on disk saw 09:00 next to a -0800Z name and could not tell
-// which was wrong. The stored list therefore says the names are UTC and gives a worked example, and the
-// example must itself be a valid name, or the sentence would teach a format the app does not write.
-func TestStoredSnapshotsCardSaysFileNamesAreUTC(t *testing.T) {
+// Why (#1119, replaces the #683 explanation): the page used to teach the UTC file-name convention with a worked
+// example, say the server's clock twice and print the snapshots folder up to four times, so a person who only
+// wanted to see their backups read paragraphs. The decision: times in the browser's zone only (the list's own
+// stamps), no UTC explanation, one server-clock hint on the schedule, the folder once, the disk warning as one
+// line, and the info box's list behind a closed fold. The file names on disk do not change (a name still carries
+// its UTC instant); the page just no longer lectures about it.
+// The zone is pinned to CET because the one server-clock hint names the server's zone: on a server in UTC it reads
+// "(UTC)", which is a zone name and not an explanation, and the test must not depend on that.
+// The failing-snapshot alert is a separate state and legitimately repeats the folder, so it is not in this page.
+func TestSnapshotsPageSaysItInShortSentences(t *testing.T) {
+	oldLocal := time.Local
+	time.Local = time.FixedZone("CET", 3600)
+	t.Cleanup(func() { time.Local = oldLocal })
 	s := snapSetup(t, true)
 	if _, err := s.mgr.Run(t.Context(), 7); err != nil {
 		t.Fatal(err)
@@ -333,30 +341,60 @@ func TestStoredSnapshotsCardSaysFileNamesAreUTC(t *testing.T) {
 			}
 		}
 		_, body := s.do(t, "GET", "/settings/system/snapshots", "admin", nil)
-		card := cardOf(t, body, "stored")
-		for _, want := range []string{"File names are in UTC", "tasmofleet-20261106-0800Z.db", "09:00 in Central European Time", "browser&#39;s clock"} {
-			if !strings.Contains(card, want) && !strings.Contains(card, strings.ReplaceAll(want, "&#39;", "'")) {
-				t.Errorf("stored snapshots card (files listed: %v) lacks %q: %s", withFiles, want, card)
+		for _, banned := range []string{"UTC", "(the Z)", "the Z)"} {
+			if strings.Contains(body, banned) {
+				t.Errorf("files listed %v: the page still says %q", withFiles, banned)
 			}
 		}
-	}
-	if !snapshot.ValidName("tasmofleet-20261106-0800Z.db") {
-		t.Error("the example file name in the note is not a name the app writes")
+		text := html.UnescapeString(visibleText(body))
+		for _, c := range []struct {
+			what, text string
+		}{
+			{"the snapshots folder", filepath.Join(s.dir, "snapshots")},
+			{"the disk sentence", "Same disk as the database: protects against bad upgrades, not disk failure."},
+			{"the server clock", "server's clock"},
+		} {
+			if n := strings.Count(text, c.text); n != 1 {
+				t.Errorf("files listed %v: %s appears %d times, want once: %s", withFiles, c.what, n, text)
+			}
+		}
+		i := strings.Index(body, `<details class="fold db-fold"`)
+		if i < 0 {
+			t.Fatalf("files listed %v: the info box has no fold", withFiles)
+		}
+		fold := body[i : i+strings.Index(body[i:], "</summary>")]
+		if strings.Contains(fold, " open") || !strings.Contains(html.UnescapeString(fold), "What's inside") {
+			t.Errorf("files listed %v: the fold must be closed and named What's inside: %s", withFiles, fold)
+		}
 	}
 }
 
-// Why (#766): the worked example in that note is one inline mono span. A browser may break a name at its
-// hyphen, and the span's text then covers two lines: its box reaches back over the "Z" earlier in the
-// sentence, so the text of two elements overlaps (the tablet layout guard failed on exactly that at 768
-// and 1024 px) and the name is hard to read split in two. The example stays whole and moves to the next
-// line when it does not fit, so it carries the nowrap class.
-func TestStoredSnapshotsExampleNameNeverBreaksAcrossLines(t *testing.T) {
+// Why (#1119): every row of the stored list leads with the time the snapshot was taken, in the viewer's zone (a
+// <time> the browser rewrites), and keeps the file name as a detail next to Download and Delete, which need it.
+// The name carries the UTC instant, so leading with it made a person compare 09:00 with "-0800Z".
+func TestStoredSnapshotRowLeadsWithItsTimeNotItsFileName(t *testing.T) {
 	s := snapSetup(t, true)
+	if _, err := s.mgr.Run(t.Context(), 7); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.mgr.List()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list: %v %v", list, err)
+	}
 	_, body := s.do(t, "GET", "/settings/system/snapshots", "admin", nil)
-	card := cardOf(t, body, "stored")
-	const want = `<span class="mono nowrap">tasmofleet-20261106-0800Z.db</span>`
-	if !strings.Contains(card, want) {
-		t.Errorf("the example file name in the stored snapshots note can break across lines; want %s in: %s", want, card)
+	row := cardOf(t, body, "stored")
+	title := row[strings.Index(row, `class="sys-orphan-title"`):]
+	title = title[:strings.Index(title, "</div>")]
+	detail := row[strings.Index(row, `class="sys-orphan-detail"`):]
+	detail = detail[:strings.Index(detail, "</div>")]
+	if !strings.Contains(title, "<time ") {
+		t.Errorf("the row title must lead with the time: %s", title)
+	}
+	if strings.Contains(title, list[0].Name) {
+		t.Errorf("the file name must not lead the row: %s", title)
+	}
+	if !strings.Contains(detail, list[0].Name) {
+		t.Errorf("the file name belongs in the detail line: %s", detail)
 	}
 }
 

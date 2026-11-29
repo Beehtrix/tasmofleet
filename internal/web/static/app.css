@@ -11924,6 +11924,13 @@ a.bk-namelink:hover {
   margin: var(--sp-12) 0 0;
   max-width: none;
 }
+/* the contents of a snapshot sit in a fold under the notice's lead (#1119): closed, it adds one line, not a section */
+.db-contents details.db-fold {
+  margin: var(--sp-8) 0 0;
+}
+.db-contents details.db-fold > summary {
+  min-height: var(--ctl);
+}
 .db-list {
   margin: var(--sp-6) 0 0;
   padding-left: var(--sp-18);
@@ -12703,6 +12710,11 @@ a.sys-sum[aria-current] {
 .sys-orphan-detail {
   font-size: var(--fs-meta);
   color: var(--color-text-2);
+}
+/* the file name in the detail line (#1119) is one word of it: it may break inside itself on a narrow phone */
+.sys-orphan-detail .sys-store-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 /* Topic check (#1047): the devices of a collision, each with how it uses the topic; a topic or stem wraps anywhere */
 .topic-name {
@@ -15854,6 +15866,18 @@ time[data-ts]:not([data-painted]):not([data-ts="title"]) {
 .cks .chip {
   min-width: 3rem;
   justify-content: center;
+}
+/* The day picker of a schedule (#1119): seven equal columns, so the row is one line in a card of any width and
+   Sunday never wraps alone. The chips shrink to the column (two letters, no minimum width, the chip rules still draw
+   the pill and the accent tint when ticked); the same ui.Chip serves the Snapshots and the Device backups schedule. */
+.cks.chips.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+.cks.chips.days .chip {
+  min-width: 0;
+  padding-inline: 0;
 }
 
 /* A control a person changes (a field, a drop zone, a live preview; form.js sets aria-busy on it) draws
