@@ -86,13 +86,17 @@ for (const tlsMode of ["plain", "self-signed"] as const) {
       await page.getByLabel("Password").fill(newPassword);
       await page.getByRole("button", { name: "Sign in" }).click();
       await page.goto(app.url + "/users/new");
-      // step-up: the current password again, asked for when the form is sent
-      await page.getByRole("link", { name: "Add user" }).click();
-      await page.locator("dialog#users-stepup").getByLabel("Password").fill(newPassword);
-      await page.locator("dialog#users-stepup").getByRole("button", { name: "Confirm" }).click();
-      await page.goto(app.url + "/users/new");
       await page.getByLabel("Username").fill("olivia");
       await page.getByText("Set an initial password").click();
+      await page.locator('input[name="password"]').fill("operator-pass-123");
+      await page.locator('input[name="confirm"]').fill("operator-pass-123");
+      // step-up (#1148): Add user sends the form; the answer asks for the current password again
+      await page.getByRole("button", { name: "Add user" }).click();
+      await page.locator("dialog#users-stepup").getByLabel("Password").fill(newPassword);
+      await page.locator("dialog#users-stepup").getByRole("button", { name: "Confirm" }).click();
+      // the form comes back with what was typed, the passwords excepted
+      await expect(page.getByLabel("Username")).toHaveValue("olivia");
+      await expect(page.locator('input[name="password"]')).toHaveValue("");
       await page.locator('input[name="password"]').fill("operator-pass-123");
       await page.locator('input[name="confirm"]').fill("operator-pass-123");
       await page.getByRole("button", { name: "Add user" }).click();

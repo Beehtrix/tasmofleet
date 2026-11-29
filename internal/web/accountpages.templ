@@ -284,13 +284,13 @@ templ accountPage(v accountView) {
 	}
 	<div class="acct-grid">
 		@ui.Card("Profile", "") {
-			@ui.KV([]ui.KVRow{{Key: "Name", Value: v.Name}, {Key: "Email", Value: orDash(v.D.Email)}, {Key: "Role", Value: v.Role}, {Key: "Sign-in", Value: v.SignIn}})
+			@ui.KV([]ui.KVRow{{Key: "Display name", Value: v.Name}, {Key: "Email", Value: orDash(v.D.Email)}, {Key: "Role", Value: v.Role}, {Key: "Sign-in", Value: v.SignIn}})
 			if v.D.Local {
 				<details class="fold acct-edit" open?={ v.D.ErrField == "display_name" || v.D.ErrField == "email" }>
 					<summary>Edit name and email</summary>
 					<form class="acct-form" method="post" action={ templ.SafeURL(v.D.BasePath + "/account/profile") }>
 						<input type="hidden" name="csrf" value={ v.D.CSRFToken }/>
-						@ui.Field(ui.FieldData{Label: "Name", Name: "display_name", Value: v.D.DisplayName, Autocomplete: "name", Error: fieldErr(v.D.ErrField, "display_name", v.D.Error), Autofocus: focus(v.D.ErrField, "display_name", false)})
+						@ui.Field(ui.FieldData{Label: "Display name", Name: "display_name", Value: v.D.DisplayName, Autocomplete: "name", Error: fieldErr(v.D.ErrField, "display_name", v.D.Error), Autofocus: focus(v.D.ErrField, "display_name", false)})
 						@ui.Field(ui.FieldData{Label: "Email (optional)", Name: "email", Type: "email", Value: v.D.Email, Autocomplete: "email", Error: fieldErr(v.D.ErrField, "email", v.D.Error), Autofocus: focus(v.D.ErrField, "email", false)})
 						@ui.Button(ui.Btn{Label: "Save profile", Type: "submit"})
 					</form>
@@ -389,7 +389,9 @@ templ usersPage(v usersView) {
 								@ui.Badge(ui.ToneNeutral, "You")
 							}
 						</span>
-						<span class="urow-sub" if u.SubTitle != "" { title={ u.SubTitle } }>{ u.Sub }</span>
+						if u.Sub != "" {
+							<span class="urow-sub" if u.SubTitle != "" { title={ u.SubTitle } }>{ u.Sub }</span>
+						}
 					</span>
 				</div>
 				<span class="urow-badges">
@@ -478,36 +480,40 @@ type userAddView struct {
 templ userAddPage(v userAddView) {
 	@ui.PageHeader("Add local user", "For people without an SSO account. They change the password at first sign-in.")
 	@usersBanners(auth.UsersPageData{Notice: v.D.Notice, ViewOnly: v.D.ViewOnly, Error: v.D.Error, ErrField: v.D.ErrField})
-	@ui.CardOf(ui.CardData{Tag: "form", Class: "useradd", Attrs: templ.Attributes{"method": "post", "action": templ.SafeURL(v.D.BasePath + "/users")}}) {
-		<input type="hidden" name="csrf" value={ v.D.CSRFToken }/>
-		@ui.Field(ui.FieldData{Label: "Name", Name: "display_name", Value: v.D.DisplayName, Autocomplete: "off", Error: fieldErr(v.D.ErrField, "display_name", v.D.Error), Autofocus: focus(v.D.ErrField, "display_name", false)})
-		@ui.Field(ui.FieldData{Label: "Username", Name: "username", Value: v.D.Username, Mono: true, Autocomplete: "off", NoAutocapitalize: true, NoSpellcheck: true, Error: fieldErr(v.D.ErrField, "username", v.D.Error), Autofocus: focus(v.D.ErrField, "username", false)})
-		@ui.Field(ui.FieldData{Label: "Email (optional)", Name: "email", Type: "email", Value: v.D.Email, Autocomplete: "off", Error: fieldErr(v.D.ErrField, "email", v.D.Error), Autofocus: focus(v.D.ErrField, "email", false)})
-		<div class="ufield">
-			<span class="ufield-label">Role</span>
-			@ui.Segmented("Role", "role", []ui.Option{{Value: "operator", Label: "Operator", Checked: v.D.Role != "admin"}, {Value: "admin", Label: "Admin", Checked: v.D.Role == "admin"}})
+	if v.D.ViewOnly {
+		// nothing here can be sent: no form to fill in for nothing (#1148)
+		<div>
+			@ui.Button(ui.Btn{Label: "Back to users", Href: v.D.BasePath + "/users"})
 		</div>
-		<div class="useradd-mode">
-			@ui.RadioCards("Password", "otp", []ui.Option{
-				{Value: "1", Label: "Generate a temporary password", Text: "Shown once after saving. Expires in 24 hours.", Checked: v.D.OTP},
-				{Value: "", Label: "Set an initial password", Text: "You tell them the password yourself.", Checked: !v.D.OTP},
-			})
-		</div>
-		<div class="useradd-pw">
-			@ui.Field(ui.FieldData{Label: "Initial password", Name: "password", Type: "password", Autocomplete: "new-password", Help: "Use at least " + strconv.Itoa(auth.PasswordMinLength) + " characters.", Error: fieldErr(v.D.ErrField, "password", v.D.Error), Autofocus: focus(v.D.ErrField, "password", false)})
-			@ui.Field(ui.FieldData{Label: "Repeat password", Name: "confirm", Type: "password", Autocomplete: "new-password", Error: fieldErr(v.D.ErrField, "confirm", v.D.Error), Autofocus: focus(v.D.ErrField, "confirm", false)})
-		</div>
-		<div class="useradd-foot">
-			@ui.Button(ui.Btn{Label: "Cancel", Href: v.D.BasePath + "/users"})
-			if v.StepUp != nil {
-				@ui.Button(ui.Btn{Label: "Add user", Kind: "primary", Href: v.D.BasePath + "/users", Dialog: v.StepUp.ID})
-			} else {
-				@ui.Button(ui.Btn{Label: "Add user", Kind: "primary", Type: "submit", Disabled: v.D.ViewOnly})
-			}
-		</div>
-	}
-	if v.StepUp != nil {
-		@ui.StepUp(*v.StepUp)
+	} else {
+		@ui.CardOf(ui.CardData{Tag: "form", Class: "useradd", Attrs: templ.Attributes{"method": "post", "action": templ.SafeURL(v.D.BasePath + "/users")}}) {
+			<input type="hidden" name="csrf" value={ v.D.CSRFToken }/>
+			@ui.Field(ui.FieldData{Label: "Display name", Name: "display_name", Value: v.D.DisplayName, Autocomplete: "off", Error: fieldErr(v.D.ErrField, "display_name", v.D.Error), Autofocus: focus(v.D.ErrField, "display_name", false)})
+			@ui.Field(ui.FieldData{Label: "Username", Name: "username", Value: v.D.Username, Mono: true, Autocomplete: "off", NoAutocapitalize: true, NoSpellcheck: true, Error: fieldErr(v.D.ErrField, "username", v.D.Error), Autofocus: focus(v.D.ErrField, "username", false)})
+			@ui.Field(ui.FieldData{Label: "Email (optional)", Name: "email", Type: "email", Value: v.D.Email, Autocomplete: "off", Error: fieldErr(v.D.ErrField, "email", v.D.Error), Autofocus: focus(v.D.ErrField, "email", false)})
+			<div class="ufield">
+				<span class="ufield-label">Role</span>
+				@ui.Segmented("Role", "role", []ui.Option{{Value: "operator", Label: "Operator", Checked: v.D.Role != "admin"}, {Value: "admin", Label: "Admin", Checked: v.D.Role == "admin"}})
+			</div>
+			<div class="useradd-mode">
+				@ui.RadioCards("Password", "otp", []ui.Option{
+					{Value: "1", Label: "Generate a temporary password", Text: "Shown once after saving. Expires in 24 hours.", Checked: v.D.OTP},
+					{Value: "", Label: "Set an initial password", Text: "You tell them the password yourself.", Checked: !v.D.OTP},
+				})
+			</div>
+			<div class="useradd-pw">
+				@ui.Field(ui.FieldData{Label: "Initial password", Name: "password", Type: "password", Autocomplete: "new-password", Help: "Use at least " + strconv.Itoa(auth.PasswordMinLength) + " characters.", Error: fieldErr(v.D.ErrField, "password", v.D.Error), Autofocus: focus(v.D.ErrField, "password", false)})
+				@ui.Field(ui.FieldData{Label: "Repeat password", Name: "confirm", Type: "password", Autocomplete: "new-password", Error: fieldErr(v.D.ErrField, "confirm", v.D.Error), Autofocus: focus(v.D.ErrField, "confirm", false)})
+			</div>
+			<div class="useradd-foot">
+				@ui.Button(ui.Btn{Label: "Cancel", Href: v.D.BasePath + "/users"})
+				// always sends the form: a step-up still due is asked for by the answer, the dialog open (#1148)
+				@ui.Button(ui.Btn{Label: "Add user", Kind: "primary", Type: "submit"})
+			</div>
+		}
+		if v.StepUp != nil {
+			@ui.StepUp(*v.StepUp)
+		}
 	}
 }
 

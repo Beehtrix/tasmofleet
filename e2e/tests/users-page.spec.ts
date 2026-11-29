@@ -71,7 +71,7 @@ test("OIDC admin sees everyone, steps up, manages a local account and ends an SS
   // create a local operator on its own page
   await page.getByRole("link", { name: "Add local user" }).click();
   await expect(page.getByRole("heading", { name: "Add local user" })).toBeVisible();
-  await page.getByLabel("Name", { exact: true }).fill("Lena Berg");
+  await page.getByLabel("Display name", { exact: true }).fill("Lena Berg");
   await page.getByLabel("Username").fill("lena");
   await page.getByText("Set an initial password").click();
   await page.locator('input[name="password"]').fill("local-operator-pass-1");

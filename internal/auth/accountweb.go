@@ -94,6 +94,9 @@ type UsersPageData struct {
 	Email       string
 	OTP         bool   // "Generate a one-time password" was chosen
 	IdP         string // the identity provider's name with AUTH_MODE=oidc (source column, step-up button)
+	// StepUpOpen: the add page answers a POST that needs the step-up first (POST /users refused,
+	// or a wrong step-up password), so its "Confirm it's you" dialog opens at once.
+	StepUpOpen bool
 }
 
 // AccountPages renders the account pages. Pages implementations may also
@@ -383,9 +386,16 @@ func (s *Service) usersPage(w http.ResponseWriter, r *http.Request) {
 	s.renderUsers(w, r, http.StatusOK, "", "")
 }
 
-// renderNewUser is the add-user page again after POST /users was refused:
-// what was typed stays (never the passwords), the error names its field.
+// renderNewUser is the add-user page again for a POST from it: POST /users refused, or the step-up the
+// add page asked for (#1148). What was typed stays (never the passwords), the error names its field.
+// It only ever answers a POST, so a step-up still due means the change was refused for it: the
+// "Confirm it's you" dialog opens at once.
 func (s *Service) renderNewUser(w http.ResponseWriter, r *http.Request, status int, errMsg, errField string) {
+	s.renderNewUserNotice(w, r, status, "", errMsg, errField)
+}
+
+// renderNewUserNotice is renderNewUser with a notice above the form.
+func (s *Service) renderNewUserNotice(w http.ResponseWriter, r *http.Request, status int, notice, errMsg, errField string) {
 	ci := s.resolve(r)
 	d, err := s.usersData(r, ci)
 	if err != nil {
@@ -393,7 +403,8 @@ func (s *Service) renderNewUser(w http.ResponseWriter, r *http.Request, status i
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	d.New, d.Error, d.ErrField = true, errMsg, errField
+	d.New, d.Notice, d.Error, d.ErrField = true, notice, errMsg, errField
+	d.StepUpOpen = d.NeedStepUp
 	d.Username, d.Role = r.PostFormValue("username"), r.PostFormValue("role")
 	d.DisplayName, d.Email, d.OTP = r.PostFormValue("display_name"), r.PostFormValue("email"), r.PostFormValue("otp") != ""
 	s.accountPages().Users(w, r, status, d)
@@ -421,10 +432,17 @@ func (s *Service) userNewPage(w http.ResponseWriter, r *http.Request) {
 	s.accountPages().Users(w, r, http.StatusOK, d)
 }
 
+// stepUpNextAddPage is the one page a local step-up returns to other than the list: the add page,
+// with what was typed (the dialog posts it along, #1148). Compared as it is, never resolved: no
+// other path, and no other host, is reachable through it.
+const stepUpNextAddPage = "/users/new"
+
 // stepUpSubmit takes the password of a local admin. OIDC admins confirm at the
-// IdP (POST /oidc/stepup), header principals cannot confirm at all.
+// IdP (POST /oidc/stepup), header principals cannot confirm at all. It only grants the
+// step-up; the change itself goes through its own route and the gate there (safety rule 5).
 func (s *Service) stepUpSubmit(w http.ResponseWriter, r *http.Request) {
 	ci := s.resolve(r)
+	fromAdd := r.PostFormValue("next") == stepUpNextAddPage
 	if ci.p.Method != ModeLocal {
 		s.record(r, ci.p.Subject, "account.stepup", "denied: password step-up needs a local account ("+ci.p.Method+")", nil)
 		s.renderUsers(w, r, http.StatusForbidden, "", "A password confirmation is only available for local accounts.")
@@ -434,21 +452,48 @@ func (s *Service) stepUpSubmit(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case limited:
 		s.record(r, ci.p.Subject, "account.stepup", "denied: rate limited", nil)
-		s.renderUsers(w, r, http.StatusTooManyRequests, "", "Too many attempts. Wait a minute and try again.")
+		if fromAdd {
+			s.renderNewUser(w, r, http.StatusTooManyRequests, msgStepUpLimited, "current") // under the dialog's field: it covers the page
+			return
+		}
+		s.renderUsers(w, r, http.StatusTooManyRequests, "", msgStepUpLimited)
 	case !ok:
 		s.record(r, ci.p.Subject, "account.stepup", "denied: wrong password", nil)
-		s.renderUsersField(w, r, http.StatusForbidden, "", "The password is wrong.", "current", "", "")
+		if fromAdd {
+			s.renderNewUser(w, r, http.StatusForbidden, msgStepUpWrong, "current")
+			return
+		}
+		s.renderUsersField(w, r, http.StatusForbidden, "", msgStepUpWrong, "current", "", "")
 	default:
 		s.steps.grant(ci.sessionID, ci.passwordGen, s.o.Clock.Now())
 		s.record(r, ci.p.Subject, "account.stepup", "ok", nil)
+		if fromAdd {
+			notice := "Confirmed. Enter the password again and select Add user." // passwords never come back
+			if r.PostFormValue("otp") != "" {
+				notice = "Confirmed. Check the form and select Add user."
+			}
+			s.renderNewUserNotice(w, r, http.StatusOK, notice, "", "")
+			return
+		}
 		http.Redirect(w, r, httpx.BasePath(r.Context())+"/users", http.StatusSeeOther)
 	}
 }
 
+// Messages of a refused local step-up.
+const (
+	msgStepUpLimited = "Too many attempts. Wait a minute and try again."
+	msgStepUpWrong   = "The password is wrong."
+)
+
 // stepped returns the admin's context when the step-up is still valid, else
-// renders the page with the prompt (403) and returns false. Every change goes
-// through it; the list does not.
+// renders the list with the prompt (403) and returns false. Every change goes
+// through it or steppedOr; the list does not.
 func (s *Service) stepped(w http.ResponseWriter, r *http.Request) (ctxInfo, bool) {
+	return s.steppedOr(w, r, s.refuseOnList)
+}
+
+// steppedOr is stepped with the page that answers a refusal: refused renders it (403).
+func (s *Service) steppedOr(w http.ResponseWriter, r *http.Request, refused func(w http.ResponseWriter, r *http.Request, status int, msg string)) (ctxInfo, bool) {
 	ci := s.resolve(r)
 	if !s.steppedUp(ci) {
 		msg := "Confirm your identity to change users."
@@ -456,14 +501,24 @@ func (s *Service) stepped(w http.ResponseWriter, r *http.Request) (ctxInfo, bool
 			msg = "Behind a header-authenticating proxy this page is view only: there is nothing to confirm with. Sign in as a local or SSO administrator to change users."
 		}
 		s.record(r, ci.p.Subject, "account.manage", "denied: step-up required", nil)
-		s.renderUsers(w, r, http.StatusForbidden, "", msg)
+		refused(w, r, http.StatusForbidden, msg)
 		return ci, false
 	}
 	return ci, true
 }
 
+// refuseOnList answers a refused row action with the list, the reason as a banner.
+func (s *Service) refuseOnList(w http.ResponseWriter, r *http.Request, status int, msg string) {
+	s.renderUsers(w, r, status, "", msg)
+}
+
+// refuseOnAddPage answers a refused POST /users with the add page: what was typed stays (#1148).
+func (s *Service) refuseOnAddPage(w http.ResponseWriter, r *http.Request, status int, msg string) {
+	s.renderNewUser(w, r, status, msg, "")
+}
+
 func (s *Service) userCreate(w http.ResponseWriter, r *http.Request) {
-	ci, ok := s.stepped(w, r)
+	ci, ok := s.steppedOr(w, r, s.refuseOnAddPage)
 	if !ok {
 		return
 	}

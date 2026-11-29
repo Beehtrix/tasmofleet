@@ -534,6 +534,160 @@ func TestAddUserPage(t *testing.T) {
 	}
 }
 
+// addUserForm is a filled add-user form: what an admin types before the click.
+func addUserForm() url.Values {
+	return url.Values{"username": {"lena"}, "display_name": {"Lena Berg"}, "email": {"lena@example.org"}, "role": {"admin"},
+		"password": {newPassword}, "confirm": {newPassword}}
+}
+
+// keptAddForm reports what of addUserForm the add page lost (empty: everything kept).
+func keptAddForm(d UsersPageData) string {
+	if !d.New || d.Username != "lena" || d.DisplayName != "Lena Berg" || d.Email != "lena@example.org" || d.Role != "admin" || d.OTP {
+		return "typed values lost: " + strconv.Quote(d.Username) + " " + strconv.Quote(d.DisplayName) + " " + strconv.Quote(d.Email) + " " + d.Role
+	}
+	return ""
+}
+
+// Why (#1148): "Add user" sends the form. While the five-minute confirmation is due the
+// change is refused (safety rule 5: every change needs the step-up, nothing is created),
+// but the admin's typing must survive: the answer is the add page again with the values
+// and the "Confirm it's you" dialog open, never the list where the form is lost. The typed
+// password never comes back into the page.
+func TestRefusedAddUserKeepsTheFormForTheStepUp(t *testing.T) {
+	rec := &recordingPages{}
+	e := newEnv(t, ModeLocal, func(o *Options) { o.Proxy.PublicURL = ""; o.DataDir = t.TempDir(); o.Pages = rec })
+	adm := e.login("admin", testPassword)
+	r := adm.post("/users", addUserForm())
+	if r.code != http.StatusForbidden {
+		t.Fatalf("POST /users without step-up: %d, want 403", r.code)
+	}
+	if _, ok := e.users.users["lena"]; ok || len(e.users.users) != 1 {
+		t.Fatalf("a user was created without the step-up: %+v", e.users.users)
+	}
+	if a := e.audit.last(); a.Action != "account.manage" || a.Result != "denied: step-up required" {
+		t.Errorf("audit row of the refusal: %+v", a)
+	}
+	d := rec.users
+	if lost := keptAddForm(d); lost != "" {
+		t.Error(lost)
+	}
+	if !d.NeedStepUp || !d.StepUpOpen || d.Error == "" {
+		t.Errorf("the add page must open the step-up dialog with the reason: NeedStepUp=%v StepUpOpen=%v Error=%q", d.NeedStepUp, d.StepUpOpen, d.Error)
+	}
+	if strings.Contains(r.body, newPassword) {
+		t.Error("the typed password came back in the page")
+	}
+	// The generated one-time password stays chosen too.
+	otp := addUserForm()
+	otp.Set("otp", "1")
+	if r := adm.post("/users", otp); r.code != http.StatusForbidden || !rec.users.OTP || !rec.users.StepUpOpen {
+		t.Errorf("refused with a one-time password: %d OTP=%v StepUpOpen=%v", r.code, rec.users.OTP, rec.users.StepUpOpen)
+	}
+
+	// A proxy admin cannot confirm at all: the add page stays view only, no dialog to open.
+	h := &recordingPages{}
+	he := newEnv(t, ModeHeader, func(o *Options) { o.Pages = h })
+	hdr := map[string]string{"X-authentik-username": "boss", "X-authentik-groups": "fleet-admins"}
+	form := addUserForm()
+	form.Set("csrf", he.svc.headerToken("boss"))
+	if r := he.browser().do(http.MethodPost, "/users", form, hdr); r.code != http.StatusForbidden || !h.users.New || !h.users.ViewOnly || h.users.StepUpOpen {
+		t.Errorf("header admin POST /users: %d New=%v ViewOnly=%v StepUpOpen=%v", r.code, h.users.New, h.users.ViewOnly, h.users.StepUpOpen)
+	}
+	if len(he.users.users) != 1 {
+		t.Errorf("a header admin created a user: %+v", he.users.users)
+	}
+}
+
+// Why (#1148): the step-up asked for by the add page returns to the add page with what was
+// typed, so the admin checks it and sends it with one more click. The step-up itself
+// creates nothing (safety rule 5: the change goes through POST /users and its gate), and
+// a wrong password keeps the form too, or a typo would lose it.
+func TestStepUpFromAddPageReturnsToTheForm(t *testing.T) {
+	rec := &recordingPages{}
+	e := newEnv(t, ModeLocal, func(o *Options) { o.Proxy.PublicURL = ""; o.DataDir = t.TempDir(); o.Pages = rec })
+	adm := e.login("admin", testPassword)
+	// what the open dialog posts: the password, next and the non-secret values
+	stepUp := func(pass, next string) resp {
+		f := addUserForm()
+		f.Del("password")
+		f.Del("confirm")
+		f.Set("current", pass)
+		f.Set("next", next)
+		return adm.post("/users/stepup", f)
+	}
+
+	r := stepUp("wrong", "/users/new")
+	if r.code != http.StatusForbidden || rec.users.ErrField != "current" || !rec.users.StepUpOpen || !rec.users.NeedStepUp {
+		t.Fatalf("wrong password from the add page: %d field=%q open=%v", r.code, rec.users.ErrField, rec.users.StepUpOpen)
+	}
+	if lost := keptAddForm(rec.users); lost != "" {
+		t.Error("wrong password: " + lost)
+	}
+
+	r = stepUp(testPassword, "/users/new")
+	if r.code != http.StatusOK {
+		t.Fatalf("step-up from the add page: %d %q, want the add page (200)", r.code, r.loc)
+	}
+	if lost := keptAddForm(rec.users); lost != "" {
+		t.Error(lost)
+	}
+	if rec.users.NeedStepUp || rec.users.StepUpOpen || rec.users.Error != "" {
+		t.Errorf("after the step-up the form is ready to send: NeedStepUp=%v open=%v error=%q", rec.users.NeedStepUp, rec.users.StepUpOpen, rec.users.Error)
+	}
+	if _, ok := e.users.users["lena"]; ok || len(e.users.users) != 1 {
+		t.Fatalf("the step-up created the user without the final click: %+v", e.users.users)
+	}
+	if strings.Contains(r.body, testPassword) {
+		t.Error("the step-up password came back in the page")
+	}
+	// The passwords never come back, so in "Set an initial password" mode the notice asks for
+	// them again; with a generated one-time password there is nothing to type again.
+	if !strings.Contains(rec.users.Notice, "Enter the password again") {
+		t.Errorf("set-password mode: notice %q does not ask to type the password again", rec.users.Notice)
+	}
+	withOTP := addUserForm()
+	withOTP.Del("password")
+	withOTP.Del("confirm")
+	withOTP.Set("otp", "1")
+	withOTP.Set("current", testPassword)
+	withOTP.Set("next", "/users/new")
+	if r := adm.post("/users/stepup", withOTP); r.code != http.StatusOK || !rec.users.OTP || rec.users.Notice == "" || strings.Contains(rec.users.Notice, "password again") {
+		t.Errorf("one-time password mode: %d otp=%v notice %q, want a notice without a password to retype", r.code, rec.users.OTP, rec.users.Notice)
+	}
+	if r := adm.post("/users", addUserForm()); r.code != http.StatusOK || e.users.users["lena"].Role != model.RoleAdmin {
+		t.Fatalf("the form sent after the step-up: %d %+v", r.code, e.users.users["lena"])
+	}
+
+	// The open-redirect guard: next is only ever the add page; every other value, a
+	// local page or another host, keeps the old answer, the list.
+	for _, next := range []string{"", "/users", "/devices", "https://evil.example/users/new", "//evil.example/users/new", "/users/new/../../devices"} {
+		if r := stepUp(testPassword, next); r.code != http.StatusSeeOther || r.loc != "/users" {
+			t.Errorf("next=%q: %d %q, want 303 to /users", next, r.code, r.loc)
+		}
+	}
+
+	// Guessing is limited like a login; the limit too keeps the form, the dialog open to try again later.
+	adm = e.login("admin", testPassword) // a session without the step-up
+	var limited resp
+	for range 8 {
+		if limited = stepUp("wrong guess 123", "/users/new"); limited.code == http.StatusTooManyRequests {
+			break
+		}
+	}
+	// The open dialog covers the page, so the reason goes under its password field too
+	// (ErrField "current"), not only into the banner behind the modal.
+	if limited.code != http.StatusTooManyRequests || !rec.users.StepUpOpen || rec.users.Error == "" || rec.users.ErrField != "current" {
+		t.Fatalf("rate-limited step-up from the add page: %d open=%v error=%q field=%q", limited.code, rec.users.StepUpOpen, rec.users.Error, rec.users.ErrField)
+	}
+	if lost := keptAddForm(rec.users); lost != "" {
+		t.Error("rate limited: " + lost)
+	}
+	// from the list the limit answers with the list, as before
+	if r := adm.post("/users/stepup", url.Values{"current": {"wrong guess 123"}}); r.code != http.StatusTooManyRequests || rec.users.New {
+		t.Errorf("rate-limited step-up from the list: %d New=%v", r.code, rec.users.New)
+	}
+}
+
 // Why: the Users page shows every change the rules forbid as a disabled menu
 // item with the reason; the list must carry the same guards the handlers
 // enforce (no self lock-out, the last admin stays, SSO users are managed at the

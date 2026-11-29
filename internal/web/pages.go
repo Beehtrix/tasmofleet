@@ -138,7 +138,7 @@ func (p *Pages) Users(w http.ResponseWriter, r *http.Request, status int, d auth
 	if d.New {
 		v := p.h.view(r, "Add local user", "users", nil)
 		v.Crumbs = []ui.Crumb{{Label: "Add local user"}}
-		a := userAddView{D: d, StepUp: stepUpOf(d, p.h.d.Clock.Now(), "Adding a user")}
+		a := userAddView{D: d, StepUp: addUserStepUp(d, p.h.d.Clock.Now())}
 		p.h.show(w, r, status, "useradd", v, userAddPage(a))
 		return
 	}
@@ -198,7 +198,14 @@ func usersViewOf(d auth.UsersPageData, now time.Time, nameOf func(subject string
 			row.SubTitle = username
 			row.Sub = orDash(u.Email)
 		} else {
-			row.Sub = username + " · " + orDash(u.Email)
+			// what the name does not say already: the username, the address when there is one
+			var sub []string
+			for _, s := range []string{username, u.Email} {
+				if s != "" && s != row.Name {
+					sub = append(sub, s)
+				}
+			}
+			row.Sub = strings.Join(sub, " · ")
 		}
 		switch {
 		case u.Disabled:
@@ -291,6 +298,27 @@ func stepUpOf(d auth.UsersPageData, now time.Time, what string) *ui.StepUpData {
 		s.Local, s.PasswordName, s.Action = true, "current", d.BasePath+"/users/stepup"
 		if d.ErrField == "current" {
 			s.Error = d.Error
+		}
+	}
+	return s
+}
+
+// addUserStepUp is the add page's step-up dialog. "Add user" always sends the form; when the step-up is
+// due the server answers with this dialog open (#1148), and only then is it on the page: nothing else
+// opens it. It returns to the add page: a local confirmation brings back the typed values it carries
+// (never a password, so only these named fields), the IdP round trip keeps nothing and returns to an
+// empty form.
+func addUserStepUp(d auth.UsersPageData, now time.Time) *ui.StepUpData {
+	s := stepUpOf(d, now, "Adding a user")
+	if s == nil || !d.StepUpOpen {
+		return nil
+	}
+	s.Open, s.Next, s.Fields = true, "/users/new", nil
+	if s.Local {
+		s.Fields = []ui.KVRow{{Key: "username", Value: d.Username}, {Key: "display_name", Value: d.DisplayName},
+			{Key: "email", Value: d.Email}, {Key: "role", Value: d.Role}}
+		if d.OTP {
+			s.Fields = append(s.Fields, ui.KVRow{Key: "otp", Value: "1"})
 		}
 	}
 	return s
