@@ -109,6 +109,20 @@ async function seed(page: Page, name: string) {
   expect(status).toBe(204);
 }
 
+// Why (#1115): a browser that blocks notifications blocks both the Browser card and this one, and the person was told
+// "Blocked by this browser" twice, with the same way out, one card apart. The Browser card says it; this card says that
+// subscribing waits for it and where to look, and offers no Subscribe button that cannot work.
+test("denied: this card points to the Browser card and offers no Subscribe button", async ({ page, context }) => {
+  await stubPush(context);
+  await context.addInitScript(() => localStorage.setItem("e2e-permission", "denied"));
+  await signIn(page);
+  await openCard(page);
+  await expect(card(page)).toContainText("Browser card");
+  await expect(card(page)).not.toContainText("Blocked by this browser");
+  await expect(card(page).getByRole("button", { name: /Subscribe/ })).toBeHidden();
+  await expect(page.locator("#card-notify-browser")).toContainText("Blocked by this browser");
+});
+
 // Why: the person must be able to subscribe a browser, see it in the list as this browser, see that a test
 // reaches the server's sender, and remove it again, which must also drop the subscription the browser
 // holds (otherwise it stays subscribed in the browser, with nothing on the server).
@@ -131,7 +145,7 @@ test("subscribe this browser, test it, remove it", { tag: "@core" }, async ({ pa
   expect(endpointInPage, "the endpoint's path must never be in the page").toBe(false);
 
   // the push service of this stub does not exist: the test must fail visibly, on the row, with its reason
-  await card(page).getByRole("button", { name: "Send test" }).first().click();
+  await card(page).getByRole("button", { name: "Send a test" }).first().click();
   await expect(row.getByRole("alert")).toContainText("Push test: failed", { timeout: 20_000 });
   await expect(row).toContainText("Last delivery failed");
   await expect(row).not.toContainText("/send/");
@@ -181,16 +195,16 @@ test("plain HTTP explains instead of offering the button, and the list still wor
   const row = card(page).locator("[data-push-id]");
   await expect(row).toHaveCount(1);
   await expect(row.locator("[data-push-this]")).toBeHidden();
-  await row.getByRole("button", { name: "Send test" }).click();
+  await row.getByRole("button", { name: "Send a test" }).click();
   await expect(row.getByRole("alert")).toContainText("Push test: failed", { timeout: 20_000 });
   await row.getByRole("link", { name: "Remove" }).click();
   await page.locator("dialog[open]").getByRole("button", { name: "Remove" }).click();
   await expect(card(page)).toContainText("No browser is subscribed yet.");
 });
 
-// Why: without scripts Remove is a link to a confirmation page and Send test posts the page; both must work
+// Why: without scripts Remove is a link to a confirmation page and Send a test posts the page; both must work
 // (the list is the server's), and opening the confirmation changes nothing.
-test("without scripts: confirmation page for Remove, Send test reloads with the result", async ({ browser, page, context }) => {
+test("without scripts: confirmation page for Remove, Send a test reloads with the result", async ({ browser, page, context }) => {
   await stubPush(context);
   await signIn(page);
   await openCard(page);
@@ -206,7 +220,7 @@ test("without scripts: confirmation page for Remove, Send test reloads with the 
     await p.goto(app.url + "/settings/system?tab=notifications");
     const row = p.locator("#card-notify-push [data-push-id]");
     await expect(row).toHaveCount(1);
-    await row.getByRole("button", { name: "Send test" }).click();
+    await row.getByRole("button", { name: "Send a test" }).click();
     await expect(p.locator("#card-notify-push [data-push-id]")).toContainText("Push test: failed", { timeout: 20_000 });
     const removeLink = p.locator("#card-notify-push [data-push-id]").getByRole("link", { name: "Remove" });
     // the dialog's question; the server renders it, so it is there without scripts
@@ -225,10 +239,10 @@ test("without scripts: confirmation page for Remove, Send test reloads with the 
   }
 });
 
-// Why (#1059): a row that Send test swaps in comes from the server without the mark of the browser that
+// Why (#1059): a row that Send a test swaps in comes from the server without the mark of the browser that
 // is looking at it. push.js marks it and puts it first again, but only after a swap that brings a row, no
 // longer after every settled swap of the page: the person must still see which row is this browser.
-test("a row swapped by Send test is still marked as this browser and listed first (#1059)", async ({ page, context }) => {
+test("a row swapped by Send a test is still marked as this browser and listed first (#1059)", async ({ page, context }) => {
   await stubPush(context);
   await signIn(page);
   await openCard(page);
@@ -239,7 +253,7 @@ test("a row swapped by Send test is still marked as this browser and listed firs
   const mine = card(page).locator("[data-push-id]").filter({ has: page.locator("[data-push-this]:visible") });
   await expect(mine).toHaveCount(1);
   const id = await mine.getAttribute("data-push-id");
-  await mine.getByRole("button", { name: "Send test" }).click();
+  await mine.getByRole("button", { name: "Send a test" }).click();
   await expect(mine.getByRole("alert")).toContainText("Push test: failed", { timeout: 20_000 });
   const row = card(page).locator(`[data-push-id="${id}"]`);
   await expect(row.locator("[data-push-this]")).toBeVisible();

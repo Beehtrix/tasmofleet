@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/hellwand/tasmofleet/internal/config"
 	"github.com/hellwand/tasmofleet/internal/sysconfig"
 	"github.com/hellwand/tasmofleet/internal/web/ui"
 )
@@ -251,7 +252,7 @@ templ sysCardView(p sysPage, c sysCard) {
 					for _, row := range c.Rows {
 						@sysRowView(p, row)
 						if c.ID == "idp" && row.Key == "OIDC_ISSUER" {
-							@sysTestRow("Test discovery", p.Base+sysPath+"/sso-test"+sysTabQuery("signin"), "SSO check", p.SSOResult, "Saves nothing.", "")
+							@sysTestRow("Test sign-in provider", p.Base+sysPath+"/sso-test"+sysTabQuery("signin"), testSignIn, p.SSOResult, ssoTestHelp, sysIssuerFilled)
 						}
 					}
 					if c.ID == "snapshots" && p.DB != nil {
@@ -265,14 +266,14 @@ templ sysCardView(p sysPage, c sysCard) {
 					}
 					if c.ID == "mqttdiscovery" && p.Discovery.Link {
 						<div class="sys-card-foot">
-							@ui.Button(ui.Btn{Label: "Open Discovered", Href: p.Base + "/devices/new#card-discovered"})
+							@ui.Button(ui.Btn{Label: sysDiscoveryButton(p.Discovery.Waiting), Href: p.Base + "/devices/new#card-discovered"})
 						</div>
 					}
 					if c.ID == "scan" {
 						<p class="ufield-help scan-nets">Scans only inside the <a href={ templ.SafeURL(p.Base + sysTabPath("network") + "#card-networks") } data-sys-goto="network">device networks</a>.</p>
 					}
 					if c.ID == "broker" && p.MQTT.Legacy == "" {
-						@sysTestRow("Test connection", p.Base+sysPath+"/mqtt-test"+sysTabQuery("mqtt"), "MQTT connection test", p.MQTTResult, "Saves nothing.", "")
+						@sysTestRow("Test connection", p.Base+sysPath+"/mqtt-test"+sysTabQuery("mqtt"), testMQTT, p.MQTTResult, "Saves nothing.", "")
 					}
 					if c.ID == "notify-browser" {
 						@sysBrowserNotify()
@@ -290,11 +291,11 @@ templ sysCardView(p sysPage, c sysCard) {
 					}
 					if c.ID == "notify-webhook" && p.Notify.On {
 						@sysChannelStatus(p.Notify.Webhook)
-						@sysTestRow("Send test", p.Base+sysPath+"/notify-test/webhook"+sysTabQuery("notifications"), "Webhook test", p.Notify.WebhookResult, webhookTestHelp, sysDependsOn("NOTIFY_WEBHOOK"))
+						@sysTestRow("Send a test", p.Base+sysPath+"/notify-test/webhook"+sysTabQuery("notifications"), testWebhook, p.Notify.WebhookResult, webhookTestHelp, sysDependsOn("NOTIFY_WEBHOOK"))
 					}
 					if c.ID == "notify-email" && p.Notify.On {
 						@sysChannelStatus(p.Notify.Email)
-						@sysTestRow("Send test", p.Base+sysPath+"/notify-test/email"+sysTabQuery("notifications"), "E-mail test", p.Notify.EmailResult, emailTestHelp, sysDependsOn("NOTIFY_SMTP"))
+						@sysTestRow("Send a test", p.Base+sysPath+"/notify-test/email"+sysTabQuery("notifications"), testEmail, p.Notify.EmailResult, emailTestHelp, sysDependsOn("NOTIFY_SMTP"))
 					}
 				}
 			}
@@ -315,7 +316,7 @@ templ sysBrowserNotify() {
 		</div>
 		<div class="sys-test">
 			<button type="button" class="btn" data-bn-enable hidden>Enable browser notifications</button>
-			<button type="button" class="btn" data-bn-test hidden>Send test</button>
+			<button type="button" class="btn" data-bn-test hidden>Send a test</button>
 			<button type="button" class="btn" data-bn-disable hidden>Turn off</button>
 		</div>
 	</div>
@@ -337,7 +338,7 @@ templ sysPushBlock(l sysPushList) {
 		<div class="sys-test">
 			<button type="button" class="btn" data-push-subscribe hidden>Subscribe this browser</button>
 			<button type="button" class="btn" data-push-again hidden>Subscribe again</button>
-			<button type="button" class="btn" data-push-test hidden>Send test</button>
+			<button type="button" class="btn" data-push-test hidden>Send a test</button>
 			<span class="sys-test-help" role="status" data-push-result></span>
 		</div>
 	</div>
@@ -383,16 +384,16 @@ templ sysPushRowView(row sysPushRow) {
 				}
 			</div>
 			if row.Result != "" {
-				if testNote("Push test", row.Result).Failed {
-					<div class="sys-test-res t-danger" role="alert">Push test: { row.Result }</div>
+				if note := testNote(testPush, row.Result); note.Failed {
+					<div class="sys-test-res t-danger" role="alert">{ note.Text }</div>
 				} else {
-					<div class="sys-test-res t-ok" role="status">Push test: { row.Result }</div>
+					<div class="sys-test-res t-ok" role="status">{ note.Text }</div>
 				}
 			}
 		</div>
 		<div class="bk-acts">
 			if row.TestURL != "" {
-				<button type="submit" class="btn" data-push-row-test formaction={ templ.SafeURL(row.TestURL) } formnovalidate hx-post={ row.TestURL } hx-params="none" hx-target="closest .sys-orphan" hx-swap="outerHTML">Send test</button>
+				<button type="submit" class="btn" data-push-row-test formaction={ templ.SafeURL(row.TestURL) } formnovalidate hx-post={ row.TestURL } hx-params="none" hx-target="closest .sys-orphan" hx-swap="outerHTML">Send a test</button>
 			}
 			<a
 				class="btn btn-danger bk-del"
@@ -436,8 +437,11 @@ templ sysRowView(p sysPage, row sysRow) {
 	if row.Key == "MQTT_URL" && p.MQTT.Legacy != "" {
 		@sysKeepLegacy(p)
 	}
+	if row.Key == "NOTIFY_WEBHOOK_FORMAT" {
+		@sysWebhookExamples(p)
+	}
 	if len(row.Deps) > 0 {
-		<div class="dep" data-depends={ sysDependsOn(row.Key) }>
+		<div class={ "dep", templ.KV("dep-hide", p.depHidden(row)), templ.KV("is-off", p.depOff(row)) } data-depends={ sysDependsOn(row.Key) } inert?={ p.depOff(row) }>
 			for _, d := range row.Deps {
 				switch d.Key {
 					case "NOTIFY_SMTP_HOST":
@@ -449,6 +453,17 @@ templ sysRowView(p sysPage, row sysRow) {
 				}
 			}
 		</div>
+	}
+}
+
+// sysWebhookExamples is one line per webhook format under the format select, the one of the chosen format shown. Each
+// line follows the select by the same data-depends rule every dependent follows (sysform.js; the page draws the
+// stored one), so there is no script of its own and a page without scripts shows the current format's line (#1115).
+templ sysWebhookExamples(p sysPage) {
+	for _, f := range config.NotifyChoices("NOTIFY_WEBHOOK_FORMAT") {
+		if text := sysWebhookExample[f]; text != "" {
+			<p class={ "ufield-help", "sys-example", "dep-hide", templ.KV("is-off", !p.ruleOn(sysFormatRule(f))) } data-example={ f } data-depends={ sysFormatRule(f) } inert?={ !p.ruleOn(sysFormatRule(f)) }>{ text }</p>
+		}
 	}
 }
 
@@ -550,27 +565,34 @@ templ sysLocked(row sysRow) {
 	}
 }
 
-// sysBroker is MQTT_URL as the Broker host, port and TLS in one row (N18).
+// sysBroker is MQTT_URL as the broker's host, port and TLS in one row (N18), and the option to keep the stored password.
 templ sysBroker(p sysPage, row sysRow) {
+	@brokerFields(brokerFieldsData{Host: p.MQTT.Host, Port: p.MQTT.Port, TLS: p.MQTT.TLS, Err: row.Err, CanReset: row.Source == "stored", Attrs: sysDescribe(row)})
+	if p.MQTT.HasPassword {
+		<label class="ucheck sopt bkeep" data-broker-keep data-stored-host={ p.MQTT.StoredHost } data-stored-port={ p.MQTT.StoredPort }><input type="checkbox" name="reuse.MQTT_PASSWORD" value="1" checked?={ p.MQTT.KeepTicked }/><span>Broker changed: keep the stored password for the new broker</span></label>
+	}
+}
+
+// brokerFields is the broker as one group of controls: host, port and TLS (a switch, like every on/off setting). The
+// Settings tab and the setup wizard both draw it, so a setting has one label, one placeholder and one control in both
+// (#1115): the same posted names (mqtt.host, mqtt.port, mqtt.tls) are read by the same server code.
+templ brokerFields(d brokerFieldsData) {
 	<div class="brow">
-		@ui.SettingField(ui.SettingFieldData{Key: row.Key, Label: "Host", Width: "grow", Err: row.Err, CanReset: row.Source == "stored"}) {
-			<input name="mqtt.host" id={ ui.SettingControlID(row.Key) } class="mono" value={ p.MQTT.Host } maxlength="255" placeholder="empty: MQTT off" { sysDescribe(row)... }/>
+		@ui.SettingField(ui.SettingFieldData{Key: "MQTT_URL", Label: brokerHostLabel, Width: "grow", Err: d.Err, CanReset: d.CanReset}) {
+			<input name="mqtt.host" id={ ui.SettingControlID("MQTT_URL") } class="mono" value={ d.Host } maxlength="255" placeholder={ brokerHostPlaceholder } { d.Attrs... }/>
 		}
 		<div class="sf w-port">
 			<div class="lrow"><label class="lbl" for="f-mqtt-port">Port</label></div>
-			<input name="mqtt.port" id="f-mqtt-port" class="mono" value={ p.MQTT.Port } inputmode="numeric" maxlength="5" placeholder="1883"/>
+			<input name="mqtt.port" id="f-mqtt-port" class="mono" value={ d.Port } inputmode="numeric" maxlength="5" placeholder="1883"/>
 		</div>
 		<div class="sf w-tls">
 			<div class="lrow"><span class="lbl">TLS</span></div>
 			<div class="sf-switch tlsrow">
-				@ui.Toggle(ui.ToggleData{Name: "mqtt.tls", Value: "1", ID: "f-mqtt-tls", On: p.MQTT.TLS})
+				@ui.Toggle(ui.ToggleData{Name: "mqtt.tls", Value: "1", ID: "f-mqtt-tls", On: d.TLS})
 				<div class="sf-main"><div class="lrow"><label class="lbl" for="f-mqtt-tls">Use TLS</label></div></div>
 			</div>
 		</div>
 	</div>
-	if p.MQTT.HasPassword {
-		<label class="ucheck sopt bkeep" data-broker-keep data-stored-host={ p.MQTT.StoredHost } data-stored-port={ p.MQTT.StoredPort }><input type="checkbox" name="reuse.MQTT_PASSWORD" value="1" checked?={ p.MQTT.KeepTicked }/><span>Broker changed: keep the stored password for the new broker</span></label>
-	}
 }
 
 // aclHelp is the plain help line about the broker ACL where the notice itself does not stand (#1078): the setup's
@@ -954,14 +976,14 @@ templ sysResetBox(p sysPage) {
 // posts the form and the page reloads. A failure in the danger tone as an alert, a success as a status.
 // depends names the form control of the switch the test needs (sysDependsOn); sysform.js marks the row is-off (its button is faded)
 // and makes it inert while that switch is off, so a channel that is off cannot be tested (#471).
-templ sysTestRow(label, action, what, result, help, depends string) {
+templ sysTestRow(label, action string, kind testKind, result, help, depends string) {
 	<div class="sys-test" { sysDependsAttrs(depends)... }>
 		<button type="submit" class="btn" formaction={ templ.SafeURL(action) } formnovalidate hx-post={ action } hx-include="#sysform" hx-target="closest .sys-test" hx-swap="outerHTML">{ label }</button>
 		if result != "" {
-			if testNote(what, result).Failed {
-				<span class="sys-test-res t-danger" role="alert">{ what }: { result }</span>
+			if note := testNote(kind, result); note.Failed {
+				<span class="sys-test-res t-danger" role="alert">{ note.Text }</span>
 			} else {
-				<span class="sys-test-res t-ok" role="status">{ what }: { result }</span>
+				<span class="sys-test-res t-ok" role="status">{ note.Text }</span>
 			}
 		} else {
 			<span class="sys-test-help">{ help }</span>
@@ -975,12 +997,7 @@ templ sysDiscoveryCard(p sysPage) {
 		<span class={ "sys-status-dot", "t-" + p.Discovery.Tone } aria-hidden="true"></span>
 		<div class="sys-status-text">
 			<b>{ p.Discovery.Title }</b>
-			<span>
-				{ p.Discovery.Text }
-				if p.Discovery.Waiting > 0 {
-					{ " · " + plural(p.Discovery.Waiting, "new device") + " waiting" }
-				}
-			</span>
+			<span>{ p.Discovery.Text }</span>
 		</div>
 	</div>
 }

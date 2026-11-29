@@ -91,7 +91,7 @@ does both with its default settings: it asks for the credentials again and adds 
 
 Set `TASMOFLEET_PUBLIC_URL` (container configuration; only the environment or the env file can
 set it), then fill in the rest under System, Settings, tab "Sign-in" (admin, needs your
-password), and press "Test discovery". The values are stored in the database; they take effect
+password), and press "Test sign-in provider". The values are stored in the database; they take effect
 after a restart, and local accounts keep working if anything is wrong.
 
 Alternatively set them in the container configuration (the page then shows them read-only,
@@ -113,7 +113,7 @@ The issuer is the realm URL, `https://<keycloak host>/realms/<realm>`, with no s
 logs "issuer URL provided to client ... did not match" and sign-in stays unavailable. Check the
 discovery document in a browser and copy the value from it.
 
-"Test discovery" refuses an issuer on the loopback interface ("no usable OIDC provider"), so a
+"Test sign-in provider" refuses an issuer on the loopback interface ("Could not reach the sign-in provider: no usable OIDC provider ..."), so a
 test Keycloak on `127.0.0.1` shows that message on the page while sign-in itself works; a private
 network address passes.
 

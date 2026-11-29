@@ -196,12 +196,12 @@ test("nothing is shown before the opt-in, and Turn off stops it again", async ({
     await openCard(page, a);
     await expect(card(page)).toContainText("Off in this browser");
     await expect(
-      card(page).getByRole("button", { name: "Send test" }),
+      card(page).getByRole("button", { name: "Send a test" }),
     ).toBeHidden();
     await card(page)
       .getByRole("button", { name: "Enable browser notifications" })
       .click();
-    await card(page).getByRole("button", { name: "Send test" }).click();
+    await card(page).getByRole("button", { name: "Send a test" }).click();
     await expect.poll(() => shown.length).toBe(1);
     expect(shown[0].title).toBe("TasmoFleet test notification");
     await card(page).getByRole("button", { name: "Turn off" }).click();

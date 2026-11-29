@@ -262,7 +262,7 @@ func TestPushTestOfAGoneRow(t *testing.T) {
 	id = addPush(t, st, endpointA, "oidc", "sso-former", "Chrome on Android")
 	f.pushDo = func(string) { _, _ = st.DeletePushSubscription(t.Context(), endpointA) }
 	_, row = e.do(t, "POST", "/settings/system/push/test/"+id, "admin", url.Values{}, "HX-Request", "true")
-	if !strings.Contains(row, "no longer an admin") || strings.Contains(row, "Send test") {
+	if !strings.Contains(row, "no longer an admin") || strings.Contains(row, "data-push-row-test") {
 		t.Errorf("the owner-gone answer must replace the row with the reason: %s", row)
 	}
 }

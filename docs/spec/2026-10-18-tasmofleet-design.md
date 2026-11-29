@@ -2373,7 +2373,7 @@ per failed device with hostname, address and reason, linking to the failed rows 
   and subscribes with `userVisibleOnly`. The second part is the list of every subscribed browser (the server's, so
   it works without scripts and over plain HTTP): label (browser and system, made from the User-Agent of the
   subscribing request through a fixed table; `push_subscriptions.label`, migration 0050), owner, push service
-  host, subscribed, last delivery or its `last_error`, with Send test (`POST /settings/system/push/test/{id}`:
+  host, subscribed, last delivery or its `last_error`, with Send a test (`POST /settings/system/push/test/{id}`:
   the same owner check and sender as an event, rate-limited like the channel tests, the result in the row) and
   Remove (`GET` confirmation page and `POST /settings/system/push/remove/{id}`, any admin, any row; removing
   this browser's row also drops the subscription the browser holds). A row is named by the SHA-256 of its
@@ -2387,7 +2387,7 @@ Delivery runs in the background and never fails the caller. The last delivery an
 channel are kept in memory (empty after a restart). The two secrets are write-only and stored with
 the other secrets (secretbox) and bound to the target they were entered for (the webhook address in full;
 mail host, port, security and user), like the MQTT password: a save that changes the target must enter the
-secret again, and a test with another target in the form sends the stored secret nowhere. "Send test" posts the form of the tab, saves nothing and uses the
+secret again, and a test with another target in the form sends the stored secret nowhere. "Send a test" posts the form of the tab, saves nothing and uses the
 stored secret when the field is empty. Not in this version: device-offline events, HMAC signatures,
 provider APIs, a delivery queue or history.
 

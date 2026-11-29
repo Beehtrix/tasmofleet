@@ -115,7 +115,7 @@ func TestSetupFinishSavesAndRejectsOtherKeys(t *testing.T) {
 		t.Fatalf("operator: %d", r.StatusCode)
 	}
 	r, body = e.do(t, "POST", "/setup/mqtt-test", "admin", url.Values{"csrf": {"tok"}, "v.DEVICE_NETWORKS": {"192.168.7.0/24"}, "mqtt.host": {"broker.lan"}, "mqtt.port": {"1883"}})
-	if r.StatusCode != 200 || !strings.Contains(body, "connected") || fs.done || len(svc.Snapshot().DeviceNetworks) != 0 {
+	if r.StatusCode != 200 || !strings.Contains(body, "Connected to tcp://broker.lan:1883") || fs.done || len(svc.Snapshot().DeviceNetworks) != 0 {
 		t.Fatalf("mqtt test: %d; a test saves nothing and finishes nothing", r.StatusCode)
 	}
 	// The stored password belongs to the old broker: a new broker without one is refused at the field.

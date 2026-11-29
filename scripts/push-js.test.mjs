@@ -96,6 +96,21 @@ test("every state has a tone, a title and a sentence; the insecure one names the
   assert.match(text, /localhost/);
 });
 
+// Why (#1115): the Browser card and the Web Push card both said "Blocked by this browser" with the same way out, for
+// one permission. The Browser card owns the notice; the Web Push card only says that subscribing waits for it and
+// where to look, so a person sees the instruction once. It still has no live Subscribe button (draw() shows one
+// only in the "off" state), so nothing is offered that cannot work.
+test("denied: the Web Push card points to the Browser card instead of repeating its notice", () => {
+  const [tone, title, text] = push.describe("denied", "https://tasmofleet.lan");
+  const browser = notify.TEXT.denied;
+  assert.notEqual(title, browser[1]);
+  assert.doesNotMatch(title + " " + text, /Blocked by this browser/);
+  assert.doesNotMatch(text, /site settings/);
+  assert.match(text, /Browser card/);
+  assert.equal(tone, "neutral");
+  assert.equal(browser[1], "Blocked by this browser");
+});
+
 test("iOS: iPhone and iPad, also an iPad that reports itself as a Mac", () => {
   assert.equal(
     push.isIOS(

@@ -47,6 +47,22 @@ test("edits survive a tab change, the bar lists the tabs with changes, one Save 
   await expect(page.locator("[data-sys-bar]")).toBeHidden();
 });
 
+// Why (#1115): with the scheduled scan off, its interval and its networks box stayed on the page, faded and empty. They
+// are hidden while the switch is off and follow it live, before anything is saved.
+test("the scan's fields are hidden while the scheduled scan is off and follow its switch", async ({ page }) => {
+  await page.setExtraHTTPHeaders(admin);
+  await page.goto(app.url + "/settings/system?tab=network");
+  const fields = page.locator("#card-scan [data-key='DISCOVERY_SCAN_CIDRS'], #card-scan [data-key='DISCOVERY_SCAN_INTERVAL']");
+  await expect(fields.first()).toBeHidden();
+  await expect(fields.last()).toBeHidden();
+  await page.locator("[data-key='DISCOVERY_SCAN'] .uswitch").click();
+  await expect(fields.first()).toBeVisible();
+  await expect(fields.last()).toBeVisible();
+  await page.locator("[data-key='DISCOVERY_SCAN'] .uswitch").click();
+  await expect(fields.first()).toBeHidden();
+  await expect(page.locator("#card-scan")).toContainText("device networks");
+});
+
 // Why: touch and keyboard users cannot hover. The info button opens a popover; Escape closes it;
 // opening another one closes the first.
 test("info popovers open on click, close on Escape and show one at a time", async ({ page }) => {
@@ -133,8 +149,8 @@ test("a click on the edge of an info button's hit box opens its popover", async 
   await expect(btn).toHaveAttribute("aria-expanded", "true");
 });
 
-// Why: scan interval and networks do nothing while the scan is off; they are dimmed (and not
-// focusable) until the switch is on.
+// Why: scan interval and networks do nothing while the scan is off; they are hidden (and not
+// focusable) until the switch is on (#1115; the other dependents are dimmed).
 test("dependent settings follow their switch", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
   await page.goto(app.url + "/settings/system?tab=network");
@@ -150,6 +166,7 @@ test("dependent settings follow their switch", async ({ page }) => {
 test("dependent settings are not drawn as an indented block", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
   await page.goto(app.url + "/settings/system?tab=network");
+  await page.locator("[data-key='DISCOVERY_SCAN'] .uswitch").click(); // the group is hidden while the scan is off
   const dep = page.locator("[data-depends='v.DISCOVERY_SCAN']");
   const css = await dep.evaluate((el) => { const c = getComputedStyle(el); return [c.borderLeftWidth, c.marginLeft, c.paddingLeft]; });
   expect(css).toEqual(["0px", "0px", "0px"]);
@@ -458,7 +475,7 @@ test.describe("with local accounts", () => {
     await expect(page.locator("#card-mode")).toContainText("In use now: Local accounts.");
   });
 
-  // Why (#705): "Test discovery" posts with htmx and swaps its own row, but the server answered with
+  // Why (#705): "Test sign-in provider" posts with htmx and swaps its own row, but the server answered with
   // the complete settings page, so a second copy of the page was drawn inside the Identity
   // provider card on every click. Only the result line may change: one page, one form, the typed
   // issuer still in its field, and the button must work again (a second click is answered too).
@@ -475,46 +492,49 @@ test.describe("with local accounts", () => {
     await expect(page.locator("#card-idp form, #card-idp header, #card-idp [data-sys-bar]")).toHaveCount(0);
   }
 
-  test("Test discovery answers in its own row: no issuer, a refused issuer, and a second click", async ({ page }) => {
+  test("Test sign-in provider answers in its own row: off without an issuer, a refused issuer, and a second click", async ({ page }) => {
     await chooseSingleSignOn(page);
     const issuer = page.locator("input[name='v.OIDC_ISSUER']");
-    const button = page.locator("#card-idp").getByRole("button", { name: "Test discovery" });
+    const button = page.locator("#card-idp").getByRole("button", { name: "Test sign-in provider" });
+    const row = page.locator("#card-idp .sys-test");
     const result = page.locator("#card-idp .sys-test-res");
 
+    // Why (#1115): with no issuer there is nothing to test; the button is off instead of the result calling it a failure
     await issuer.fill("");
-    await button.click();
-    await expect(result).toHaveText("SSO check: failed: enter an issuer URL to test");
-    await expect(result).toHaveClass(/t-danger/);
-    await expectOnlyTheRowChanged(page);
-
+    await expect(row).toHaveClass(/is-off/);
+    await expect(row).toHaveAttribute("inert", "");
     await issuer.fill("http://127.0.0.1:9/");
+    await expect(row).not.toHaveClass(/is-off/);
     await button.click();
-    await expect(result).toHaveText(/^SSO check: failed: no usable OIDC provider at 127\.0\.0\.1:9/);
+    await expect(result).toHaveText(/^Could not reach the sign-in provider: no usable OIDC provider at 127\.0\.0\.1:9/);
+    await expect(result).not.toContainText("failed:");
     await expect(result).toHaveClass(/t-danger/);
     await expect(result).toHaveAttribute("role", "alert");
     await expectOnlyTheRowChanged(page);
     await expect(issuer).toHaveValue("http://127.0.0.1:9/"); // the form was not redrawn
 
     await button.click(); // the swapped button still works; the service allows one test per few seconds
-    await expect(result).toHaveText("SSO check: failed: wait a few seconds between connection tests");
+    await expect(result).toHaveText("Could not reach the sign-in provider: wait a few seconds between connection tests.");
     await expectOnlyTheRowChanged(page);
     await expect(issuer).toHaveValue("http://127.0.0.1:9/");
+    await issuer.fill(""); // the row that was swapped in follows the field too
+    await expect(row).toHaveClass(/is-off/);
   });
 
   // The answer is stubbed here: the check cannot reach a provider on loopback, so a working
   // discovery is covered by the Go test. This only shows that a success row swaps in the same way.
-  test("Test discovery: a success row swaps in as a status", async ({ page }) => {
+  test("Test sign-in provider: a success row swaps in as a status", async ({ page }) => {
     await chooseSingleSignOn(page);
     await page.route("**/settings/system/sso-test*", (route) =>
       route.fulfill({
         status: 200,
         contentType: "text/html; charset=utf-8",
-        body: '<div class="sys-test"><button type="submit" class="btn" formaction="/settings/system/sso-test?tab=signin" formnovalidate hx-post="/settings/system/sso-test?tab=signin" hx-include="#sysform" hx-target="closest .sys-test" hx-swap="outerHTML">Test discovery</button><span class="sys-test-res t-ok" role="status">SSO check: discovery OK: authorization at idp.example, token endpoint at idp.example</span></div>',
+        body: '<div class="sys-test" data-depends="v.OIDC_ISSUER!="><button type="submit" class="btn" formaction="/settings/system/sso-test?tab=signin" formnovalidate hx-post="/settings/system/sso-test?tab=signin" hx-include="#sysform" hx-target="closest .sys-test" hx-swap="outerHTML">Test sign-in provider</button><span class="sys-test-res t-ok" role="status">Discovery OK: authorization at idp.example, token endpoint at idp.example</span></div>',
       }),
     );
     await page.locator("input[name='v.OIDC_ISSUER']").fill("https://idp.example/");
-    await page.locator("#card-idp").getByRole("button", { name: "Test discovery" }).click();
-    await expect(page.locator("#card-idp .sys-test-res")).toHaveText(/^SSO check: discovery OK/);
+    await page.locator("#card-idp").getByRole("button", { name: "Test sign-in provider" }).click();
+    await expect(page.locator("#card-idp .sys-test-res")).toHaveText(/^Discovery OK/);
     await expect(page.locator("#card-idp .sys-test-res")).toHaveAttribute("role", "status");
     await expectOnlyTheRowChanged(page);
   });

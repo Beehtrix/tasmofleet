@@ -123,12 +123,32 @@ func probeAddr(ctx context.Context, host string, allow func(netip.Addr) bool) (n
 
 func checkProbeAddr(ip netip.Addr, allow func(netip.Addr) bool) (netip.Addr, error) {
 	if !ip.IsValid() || !allow(ip) {
-		return netip.Addr{}, errNotAllowed
+		return netip.Addr{}, notAllowed(ip)
 	}
 	return ip, nil
 }
 
-var errNotAllowed = errors.New("this address is not allowed as a broker")
+// notAllowed words why an address was refused, from the address itself. The rule that refuses it is the caller's
+// allow function (S18), so no list of refused ranges is kept here: the text names what the address is, which stays
+// true whichever rule refused it. The answer is shown to the person who ran the connection test (#1115).
+func notAllowed(ip netip.Addr) error {
+	var kind string
+	switch {
+	case !ip.IsValid():
+		return errors.New("this address is not allowed as a broker")
+	case ip.IsLoopback():
+		kind = "is a loopback address, which the connection test does not use. Save to connect; the status bar shows whether the broker answers"
+	case ip.IsMulticast():
+		kind = "is a multicast address, which is never used as a broker"
+	case ip.IsLinkLocalUnicast():
+		kind = "is a link-local address, which is never used as a broker"
+	case ip.IsUnspecified():
+		kind = "is an unspecified address, which is never used as a broker"
+	default:
+		kind = "is not an address the connection test may use"
+	}
+	return fmt.Errorf("%s %s", ip, kind)
+}
 
 func unreachable(host string) error {
 	return fmt.Errorf("no MQTT broker reachable at %s", host)

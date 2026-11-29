@@ -504,7 +504,7 @@ func TestSystemSettingsSSOTestAcceptsTheWholeForm(t *testing.T) {
 	e, _, _, _ := sysEnv(t, true)
 	r, body := e.do(t, "POST", "/settings/system/sso-test", "admin", url.Values{"csrf": {"tok"}, "v.OIDC_ISSUER": {"https://idp.example/"},
 		"mqtt.host": {"broker.lan"}, "mqtt.port": {"1883"}})
-	if r.StatusCode != 200 || !strings.Contains(body, "discovery OK") {
+	if r.StatusCode != 200 || !strings.Contains(body, "Discovery OK") {
 		t.Fatalf("status %d", r.StatusCode)
 	}
 }
@@ -567,10 +567,10 @@ func TestSystemSettingsSignInCardsSayWhatTheyAsk(t *testing.T) {
 		t.Errorf("%d Needs restart badges on the Sign-in tab, want 11 (one per setting)", n)
 	}
 	issuer := strings.Index(page, `data-key="OIDC_ISSUER"`)
-	test := strings.Index(page, "Test discovery")
+	test := strings.Index(page, "Test sign-in provider")
 	client := strings.Index(page, `data-key="OIDC_CLIENT_ID"`)
 	if issuer >= test || test >= client {
-		t.Errorf("Test discovery must sit right after the issuer (issuer %d, test %d, client %d)", issuer, test, client)
+		t.Errorf("Test sign-in provider must sit right after the issuer (issuer %d, test %d, client %d)", issuer, test, client)
 	}
 }
 

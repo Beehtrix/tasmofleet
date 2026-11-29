@@ -549,6 +549,39 @@ func TestMQTTTestNeverLeaksThePassword(t *testing.T) {
 	}
 }
 
+// Why (#1115): a passing connection test used to say only "connected", so a form that fell back to the stored
+// broker (the field left empty) could not tell the person which broker had answered. The line names the target
+// and the user, in the stored URL's own form (tcp:// or ssl://, however the URL was spelled), and never the
+// password or anything typed after the host. Without a user there is no "as".
+func TestMQTTTestSuccessNamesTheBrokerAndTheUser(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		stored map[string]string
+		form   map[string]string
+		want   string
+	}{
+		{"typed broker and user", map[string]string{"MQTT_URL": "tcp://broker.lan:1883"}, map[string]string{"MQTT_URL": "tcp://other.lan:1884", "MQTT_USER": "tasmofleet"}, "connected to tcp://other.lan:1884 as tasmofleet"},
+		{"no user", map[string]string{"MQTT_URL": "tcp://broker.lan:1883"}, map[string]string{"MQTT_URL": "tcp://other.lan:1884"}, "connected to tcp://other.lan:1884"},
+		{"TLS is ssl, whatever the spelling", map[string]string{"MQTT_URL": "tcp://broker.lan:1883"}, map[string]string{"MQTT_URL": "mqtts://Other.LAN:8883"}, "connected to ssl://other.lan:8883"},
+		{"the field left empty tests the stored broker", map[string]string{"MQTT_URL": "tcp://broker.lan:1883", "MQTT_USER": "stored-user", "MQTT_PASSWORD": "fake-secret-Zk3"}, map[string]string{}, "connected to tcp://broker.lan:1883 as stored-user"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var seen MQTTParams
+			s := mqttTestSvc(t, c.stored, nil, &seen)
+			msg, err := s.TestMQTT(context.Background(), TestRequest{Actor: "a", StepUp: stepped, Values: c.form})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if msg != c.want {
+				t.Errorf("msg = %q, want %q", msg, c.want)
+			}
+			if strings.Contains(msg, "fake-secret-Zk3") || strings.Contains(msg, "@") {
+				t.Errorf("the result carries a credential: %q", msg)
+			}
+		})
+	}
+}
+
 func mqttTestSvc(t *testing.T, stored map[string]string, env []string, seen *MQTTParams) *Service {
 	t.Helper()
 	return mqttTestSvcBoundTo(t, stored, env, seen, brokerTarget(stored["MQTT_URL"])) // entered for the broker stored with it

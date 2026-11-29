@@ -64,7 +64,7 @@ var sysLayout = []sysTabDef{
 		{ID: "scan", Title: "Network scan", Stack: 2, Keys: []string{"DISCOVERY_SCAN", "DISCOVERY_SCAN_INTERVAL", "DISCOVERY_SCAN_CIDRS"}},
 	}},
 	{"mqtt", "MQTT", []int{2, 1}, []sysCardDef{
-		{ID: "broker", Title: "Broker", Note: "Changes apply at once. An empty host turns MQTT off.", Stack: 0, Keys: []string{"MQTT_URL", "MQTT_USER", "MQTT_PASSWORD", "MQTT_ACL_WARNING_HIDDEN"}},
+		{ID: "broker", Title: "Broker", Note: "Changes apply at once.", Stack: 0, Keys: []string{"MQTT_URL", "MQTT_USER", "MQTT_PASSWORD", "MQTT_ACL_WARNING_HIDDEN"}},
 		{ID: "topics", Title: "Topics", Stack: 1, Keys: []string{"MQTT_FULLTOPIC"}},
 		{ID: "topiccheck", Title: "Topic check", Note: "Whether a command to one device's topic can reach another device. Only reads what TasmoFleet stored; sends nothing.", Stack: 1},
 		{ID: "devicepasswords", Title: "Device MQTT passwords", Note: "TasmoFleet needs each device's MQTT password to back up and restore over MQTT.", Stack: 0, Keys: []string{"MQTT_PASSWORD_FROM_BACKUPS"}},
@@ -88,7 +88,7 @@ var sysLayout = []sysTabDef{
 		{ID: "notify-push", Title: "Web Push", Note: "Notifications also with no TasmoFleet tab open, through the browser maker's push service. One subscription per browser.", Stack: 1, Phone: 3},
 		{ID: "notify-webhook", Title: "Webhook", Note: "Home Assistant, ntfy, Gotify, anything that takes a POST.", Stack: 1, Phone: 4,
 			Keys: []string{"NOTIFY_WEBHOOK", "NOTIFY_WEBHOOK_FORMAT", "NOTIFY_WEBHOOK_URL", "NOTIFY_WEBHOOK_AUTH", "NOTIFY_WEBHOOK_HEADER", "NOTIFY_WEBHOOK_SECRET"}},
-		{ID: "notify-email", Title: "E-mail (SMTP)", Note: "SMTP with STARTTLS, TLS or none. No provider APIs in this version.", Stack: 1, Phone: 6,
+		{ID: "notify-email", Title: "E-mail (SMTP)", Note: "Sends through your own mail server (SMTP).", Stack: 1, Phone: 6,
 			Keys: []string{"NOTIFY_SMTP", "NOTIFY_SMTP_HOST", "NOTIFY_SMTP_PORT", "NOTIFY_SMTP_SECURITY", "NOTIFY_SMTP_USER", "NOTIFY_SMTP_PASSWORD", "NOTIFY_SMTP_FROM", "NOTIFY_SMTP_TO"}},
 	}},
 	{"signin", "Sign-in", []int{ui.SpanAll, 2, 1}, []sysCardDef{
@@ -273,7 +273,7 @@ func sysEditable(rows []sysRow) []sysRow {
 	return out
 }
 
-// sysRuleOn reads a data-depends rule for the values that are configured, as sysform.js reads it from the
+// sysRuleOn reads a data-depends rule for the values that are configured, as sysform.js (isOn: change both together) reads it from the
 // controls of the form: "v.KEY" (a switch is on), "v.KEY=val" (the setting has that value) and "v.KEY!=val" (it has
 // another). A setting the environment fixes has no control, so its configured value counts; an editable one counts
 // as the form shows it, which after a refused save is what was posted. A rule that names no setting of the page
@@ -300,6 +300,38 @@ func sysRuleOn(rule string, rows map[string]sysRow) bool {
 		return cur != want
 	}
 	return cur == "true"
+}
+
+// ruleOn reads a data-depends rule for the values this page shows, over every row of every tab.
+func (p sysPage) ruleOn(rule string) bool {
+	rows := map[string]sysRow{}
+	var walk func(rs []sysRow)
+	walk = func(rs []sysRow) {
+		for _, r := range rs {
+			rows[r.Key] = r
+			walk(r.Deps)
+		}
+	}
+	for _, t := range p.Tabs {
+		for _, c := range t.Cards {
+			walk(c.Rows)
+		}
+	}
+	return sysRuleOn(rule, rows)
+}
+
+// depHidden is whether the group of settings under this row's switch is hidden, not faded, while the switch is off
+// (sysCopy.HideDeps). A group that holds a refused value or a stored secret to enter again is never hidden: a message
+// in a hidden field is a save that fails for no visible reason (#1115).
+func (p sysPage) depHidden(row sysRow) bool {
+	return sysFieldCopy(row.Key).HideDeps && !slices.ContainsFunc(row.Deps, sysRow.hasProblem)
+}
+
+// depOff is whether the page itself draws that hidden group off (and inert): a page without scripts shows the state of
+// the stored settings, sysform.js keeps it current while the form changes. Groups that are only faded are drawn as
+// they always were, so the page without scripts changes for the hidden ones alone.
+func (p sysPage) depOff(row sysRow) bool {
+	return p.depHidden(row) && !p.ruleOn(sysDependsOn(row.Key))
 }
 
 // sysCardData is the frame every settings card shares: header, notes, badges and its phone place. A card
@@ -437,8 +469,11 @@ type sysCopy struct {
 	Info  string
 	Width string // full, half or xs
 	Dep   string // key of the switch this setting only matters for
-	Unit  string // what the number in the field counts, drawn right of the input ("days", "% full")
-	Days  bool   // the field shows and takes whole days; the stored value and the environment keep their duration form (sysDays)
+	// HideDeps hides the settings that hang under this switch while it is off (the page draws them hidden, sysform.js
+	// follows the switch), where the others are only faded: a scan that is off has no interval or networks to show.
+	HideDeps bool
+	Unit     string // what the number in the field counts, drawn right of the input ("days", "% full")
+	Days     bool   // the field shows and takes whole days; the stored value and the environment keep their duration form (sysDays)
 }
 
 // sysCopies is the copy of every setting. Help is the one line under the field; Info is the rest.
@@ -448,8 +483,8 @@ var sysCopies = map[string]sysCopy{
 	"NOTIFY_BACKUP":      {Help: "One message per run, listing the devices.", Width: "full", Info: "Counts the scheduled run only. A manual backup shows its error on screen. All devices that fail in one run make one message."},
 	"NOTIFY_SNAPSHOT":    {Help: "The nightly SQLite snapshot.", Width: "full"},
 	"NOTIFY_WEBHOOK":     {Help: "POST a message when an event above happens.", Width: "full"},
-	"NOTIFY_WEBHOOK_FORMAT": {Help: "What the receiver expects. Details under the info icon.", Width: "full", Dep: "NOTIFY_WEBHOOK",
-		Info: "Generic JSON and Home Assistant send the same body. For Home Assistant use a webhook trigger and the address http://<host>:8123/api/webhook/<id>; the automation reads trigger.json.event, .result, .title and .text. ntfy: enter the topic address (https://ntfy.sh/<topic>); the message is plain text with a title, a link (with TASMOFLEET_PUBLIC_URL) and a priority. Gotify: enter http://<host>/message and put the application token in the secret header X-Gotify-Key (not in the address)."},
+	"NOTIFY_WEBHOOK_FORMAT": {Help: "What the receiver expects.", Width: "full", Dep: "NOTIFY_WEBHOOK",
+		Info: "Generic JSON and Home Assistant send the same body."},
 	"NOTIFY_WEBHOOK_URL": {Help: "http or https. Local addresses are fine.", Width: "full", Dep: "NOTIFY_WEBHOOK", Info: "The address is stored as entered. Its path and query can be a secret (a Home Assistant webhook id): the audit log, the status line and the logs show only scheme, host and port."},
 	"NOTIFY_WEBHOOK_AUTH": {Width: "full", Dep: "NOTIFY_WEBHOOK",
 		Info: "None: a Home Assistant webhook id is its own secret. Secret header: a fixed header such as a bearer token, sent with every message."},
@@ -480,18 +515,18 @@ var sysCopies = map[string]sysCopy{
 	"TELEPERIOD":              {Help: "Offline after twice this time plus a minute.", Width: "xs", Info: "How often devices are expected to report their status (Tasmota calls it TelePeriod). A device without a report for twice this time plus a minute counts as offline."},
 	"DEVICE_DEFAULT_PASSWORD": {Help: "Stored, never shown. Prefills new devices.", Width: "half", Info: "Prefilled as the web password when you add a device or accept a discovered one (user admin). Each device keeps its own copy; you can still change it per device."},
 
-	"MQTT_URL":                {Label: "Host", Width: "full"},
+	"MQTT_URL":                {Width: "full"},
 	"MQTT_USER":               {Help: "Empty if the broker needs no login.", Width: "half"},
 	"MQTT_PASSWORD":           {Help: "Write-only. Empty keeps it.", Width: "half"},
 	"MQTT_ACL_WARNING_HIDDEN": {Width: "full"}, // drawn by sysACLHide: its hint is the field's Help, whole
-	"MQTT_FULLTOPIC":          {Help: "Must contain %prefix% and %topic% once each.", Width: "full", Info: "Discovery listens on tasmota/discovery/+/config."},
+	"MQTT_FULLTOPIC":          {Help: "Must contain %prefix% and %topic% once each. Discovery uses its own.", Width: "full"},
 	"MQTT_PASSWORD_FROM_BACKUPS": {Label: "Take device passwords from backups", Help: "Read from each device's newest decoded backup.", Width: "full",
 		Info: "After every backup, and once over the existing backups at start: equal to the broker password means the broker's, empty means no password, anything else is stored sealed. A password typed after the backup stays. The value is never shown or logged."},
 
-	"DISCOVERY_MQTT":          {Help: "Needs MQTT. Finds are proposals.", Width: "full", Info: "A discovered device is never added on its own: an admin accepts it on the Discovered page."},
-	"DISCOVERY_SCAN":          {Label: "Scheduled network scan", Help: "Probes the networks below on a schedule.", Width: "full"},
+	"DISCOVERY_MQTT":          {Help: "Needs MQTT. New devices are only suggested; you add them yourself.", Width: "full"},
+	"DISCOVERY_SCAN":          {Label: "Scheduled network scan", Help: "Probes the scan networks on a schedule.", Width: "full", HideDeps: true},
 	"DISCOVERY_SCAN_INTERVAL": {Help: "At least 1h.", Width: "xs", Dep: "DISCOVERY_SCAN"},
-	"DISCOVERY_SCAN_CIDRS":    {Help: "Inside the device networks, max /22 each.", Width: "full", Dep: "DISCOVERY_SCAN", Info: "Each CIDR must lie inside the device networks and hold at most 1024 addresses (/22)."},
+	"DISCOVERY_SCAN_CIDRS":    {Help: "Up to 1,024 addresses each (a /22).", Width: "full", Dep: "DISCOVERY_SCAN"},
 
 	"BACKUP_DAYS":    {Label: "Days", Help: "None ticked = manual only.", Width: "full"},
 	"BACKUP_TIME":    {Label: "Time", Width: "full", Info: "A run missed while TasmoFleet was down starts late within 60 minutes; after that it is skipped and a notification is sent. Saving the schedule never starts a run."},
@@ -573,3 +608,24 @@ func sysDependsOn(key string) string {
 func snapDeleteText(name string) string {
 	return "The snapshot " + name + " is deleted from the data directory. The running database and the other snapshots are not touched."
 }
+
+// sysDiscoveryButton is the button from the discovery card to the page where the finds are added: it names the page as
+// the navigation does and, when devices wait, how many.
+func sysDiscoveryButton(waiting int) string {
+	if waiting > 0 {
+		return "Review " + plural(waiting, "new device")
+	}
+	return "Go to Add devices"
+}
+
+// sysWebhookExample is the line under the webhook format select for each format: an address to start from and what
+// the receiver gets. Every format the server accepts (config.NotifyChoices) needs one; a test walks that list.
+var sysWebhookExample = map[string]string{
+	config.NotifyFormatJSON:          "Example: https://example.com/hook. The body is JSON with event, result, title and text.",
+	config.NotifyFormatHomeAssistant: "Example: http://homeassistant.local:8123/api/webhook/<id>. The automation reads trigger.json.title and trigger.json.text.",
+	config.NotifyFormatNtfy:          "Example: https://ntfy.sh/<topic>. A plain text message with a title and a priority.",
+	config.NotifyFormatGotify:        "Example: http://gotify.local/message. Put the application token in the secret header X-Gotify-Key, not in the address.",
+}
+
+// sysFormatRule is the data-depends rule of the example line of one webhook format: the select has that value.
+func sysFormatRule(format string) string { return "v.NOTIFY_WEBHOOK_FORMAT=" + format }

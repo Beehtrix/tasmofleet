@@ -133,7 +133,7 @@ var fields = []Field{
 		Help: "Write-only. Leave empty to keep the stored password."},
 	{Key: "MQTT_ACL_WARNING_HIDDEN", Group: GroupMQTT, Label: "Hide the broker ACL warning", Apply: Live,
 		Help: "Every client of this broker can read device backups, passwords included. The warning comes back when you change the broker."},
-	{Key: "MQTT_FULLTOPIC", Group: GroupMQTT, Label: "Full topic pattern", Apply: Live, Help: "Must contain %prefix% and %topic% once each."},
+	{Key: "MQTT_FULLTOPIC", Group: GroupMQTT, Label: "Topic pattern", Apply: Live, Help: "Must contain %prefix% and %topic% once each."},
 	{Key: "MQTT_PASSWORD_FROM_BACKUPS", Bool: true, Group: GroupMQTT, Label: "Take device MQTT passwords from backups", Apply: Live,
 		Help: "On by default. Each device's MqttPassword is read from its newest decoded backup, after every backup; a password typed after that backup stays. Off: nothing more is learned, learned passwords stay."},
 
@@ -185,15 +185,15 @@ var fields = []Field{
 	{Key: "NOTIFY_WEBHOOK_HEADER", Group: GroupNotify, Label: "Header name", Apply: Live, Help: "Name of the secret header, e.g. Authorization."},
 	{Key: "NOTIFY_WEBHOOK_SECRET", Group: GroupNotify, Label: "Header value", Apply: Live, Secret: true,
 		Help: "Write-only. Empty keeps the stored value."},
-	{Key: "NOTIFY_SMTP", Bool: true, Group: GroupNotify, Label: "Send e-mail", Apply: Live, Help: "One message per event."},
+	{Key: "NOTIFY_SMTP", Bool: true, Group: GroupNotify, Label: "Send by e-mail", Apply: Live, Help: "One message per event."},
 	{Key: "NOTIFY_SMTP_HOST", Group: GroupNotify, Label: "SMTP host", Apply: Live, Help: "Host name of the mail server."},
 	{Key: "NOTIFY_SMTP_PORT", Group: GroupNotify, Label: "Port", Apply: Live, Help: "Usually 587 (STARTTLS), 465 (TLS) or 25 (none)."},
 	{Key: "NOTIFY_SMTP_SECURITY", Group: GroupNotify, Label: "Security", Apply: Live, Enum: config.NotifyChoices("NOTIFY_SMTP_SECURITY"),
 		Help: "starttls, tls (from the first byte) or none (clear text)."},
 	{Key: "NOTIFY_SMTP_USER", Group: GroupNotify, Label: "User", Apply: Live, Help: "Empty if the server needs no login."},
 	{Key: "NOTIFY_SMTP_PASSWORD", Group: GroupNotify, Label: "Password", Apply: Live, Secret: true, Help: "Write-only. Empty keeps the stored password."},
-	{Key: "NOTIFY_SMTP_FROM", Group: GroupNotify, Label: "From", Apply: Live, Help: "Sender address, e.g. TasmoFleet <tasmofleet@example.com>."},
-	{Key: "NOTIFY_SMTP_TO", Group: GroupNotify, Label: "To", Apply: Live, Help: "One or more addresses, comma separated."},
+	{Key: "NOTIFY_SMTP_FROM", Group: GroupNotify, Label: "Sender", Apply: Live, Help: "Sender address, e.g. TasmoFleet <tasmofleet@example.com>."},
+	{Key: "NOTIFY_SMTP_TO", Group: GroupNotify, Label: "Send to", Apply: Live, Help: "One or more addresses, comma separated."},
 }
 
 // Fields returns the editable fields in page order.

@@ -68,19 +68,8 @@ templ setupView(p setupPage) {
 		}
 		<form class="setup-form" method="post" action={ templ.SafeURL(p.Base + setupPath + "/finish") }>
 			<input type="hidden" name="csrf" value={ p.CSRF }/>
-			<div class="setup-broker">
-				<label class="ufield">
-					<span class="ufield-label">MQTT broker host</span>
-					<input name="mqtt.host" class="mono" value={ p.MQTT.Host } maxlength="255" placeholder="empty: poll over HTTP only" { setupInvalid(p, "MQTT_URL")... }/>
-				</label>
-				<label class="ufield">
-					<span class="ufield-label">Port</span>
-					<input name="mqtt.port" class="mono" value={ p.MQTT.Port } inputmode="numeric" maxlength="5" placeholder="1883"/>
-				</label>
-			</div>
-			if e := p.Errors["MQTT_URL"]; e != "" {
-				<span class="ufield-err" id="err-v.MQTT_URL" role="alert">{ e }</span>
-			} else {
+			@brokerFields(brokerFieldsData{Host: p.MQTT.Host, Port: p.MQTT.Port, TLS: p.MQTT.TLS, Err: p.Errors["MQTT_URL"], Attrs: setupInvalid(p, "MQTT_URL")})
+			if p.Errors["MQTT_URL"] == "" {
 				<span class="ufield-help">With a broker TasmoFleet works over MQTT; HTTP is only the fallback.</span>
 			}
 			<div class="setup-broker">
@@ -99,14 +88,13 @@ templ setupView(p setupPage) {
 			if e := p.Errors["MQTT_PASSWORD"]; e != "" {
 				<span class="ufield-err" id="err-v.MQTT_PASSWORD" role="alert">{ e }</span>
 			}
-			<label class="ucheck"><input type="checkbox" name="mqtt.tls" value="1" checked?={ p.MQTT.TLS }/><span>Use TLS</span></label>
 			<div class="sys-test">
 				@ui.Button(ui.Btn{Label: "Test connection", Type: "submit", FormAction: p.Base + setupPath + "/mqtt-test", NoValidate: true})
 				if p.MQTTResult != "" {
-					if testNote("MQTT connection test", p.MQTTResult).Failed {
-						<span class="sys-test-res t-danger" role="alert">MQTT connection test: { p.MQTTResult }</span>
+					if note := testNote(testMQTT, p.MQTTResult); note.Failed {
+						<span class="sys-test-res t-danger" role="alert">{ note.Text }</span>
 					} else {
-						<span class="sys-test-res t-ok" role="status">MQTT connection test: { p.MQTTResult }</span>
+						<span class="sys-test-res t-ok" role="status">{ note.Text }</span>
 					}
 				} else {
 					<span class="sys-test-help">Saves nothing.</span>

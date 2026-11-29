@@ -93,6 +93,21 @@ type sysMQTT struct {
 	Legacy                 string // why the parts cannot hold the stored URL; empty when they can
 }
 
+// brokerFieldsData is what the broker group (host, port, TLS) draws, on the Settings tab and in the setup.
+type brokerFieldsData struct {
+	Host, Port string
+	TLS        bool
+	Err        string           // why the broker was refused, shown under the host
+	CanReset   bool             // the stored broker can be reset to the default (Settings only)
+	Attrs      templ.Attributes // aria attributes of the host input (the error or the help it is described by)
+}
+
+// The words of the broker group, one place for the Settings tab and the setup.
+const (
+	brokerHostLabel       = "Broker host"
+	brokerHostPlaceholder = "Leave empty to poll devices over HTTP"
+)
+
 // sysDiscovery is the status card of MQTT discovery on the Network & discovery tab: what MQTT discovery does right now.
 type sysDiscovery struct {
 	Tone        string // ok, warn, danger, neutral
@@ -230,14 +245,14 @@ func (h *handler) sysDiscoveryOf(r *http.Request, on bool) sysDiscovery {
 	}
 	switch {
 	case !on:
-		d.Tone, d.Title, d.Text = "neutral", "MQTT discovery is off", "Announcements on tasmota/discovery/+/config are ignored. Switch them on below."
+		d.Tone, d.Title, d.Text = "neutral", "MQTT discovery is off", "Devices that announce themselves on MQTT are ignored. Switch discovery on below."
 	case state == "connected":
-		d.Tone, d.Title, d.Text = "ok", "MQTT discovery is listening", "Topic tasmota/discovery/+/config"
+		d.Tone, d.Title, d.Text = "ok", "MQTT discovery is listening", "Devices that announce themselves on MQTT are listed under Add devices."
 		if d.Link {
 			d.Waiting = h.newDeviceCount(r)
 		}
 	case state == "disconnected":
-		d.Tone, d.Title, d.Text = "danger", "MQTT discovery is waiting for the broker", "The broker is not connected; announcements arrive once it is."
+		d.Tone, d.Title, d.Text = "danger", "MQTT discovery is waiting for the broker", "The broker is not connected; new devices appear once it is."
 	default:
 		d.Tone, d.Title, d.Text = "warn", "MQTT discovery needs a broker", "Set the broker on the MQTT tab; until then devices are only found by a network scan."
 	}
@@ -644,12 +659,19 @@ func (h *handler) sysOutcome(w http.ResponseWriter, r *http.Request, posted map[
 
 const mqttTestHelp = "Tries one connection with the values above and saves nothing. A password typed above is the one tested; otherwise the stored one, only for the broker it was entered for."
 
+// sysIssuerFilled is the rule that keeps the sign-in test off while the issuer field is empty: there is nothing to
+// test, and an empty field is not a failure to report (sysform.js reads it as it reads every data-depends rule).
+const sysIssuerFilled = "v.OIDC_ISSUER!="
+
+// ssoTestHelp names what the sign-in test needs, so a button that is off says why (#1115).
+const ssoTestHelp = "Needs the issuer URL above. Saves nothing."
+
 // sysTestFragment answers the script-driven test button (HX-Request) with only the test row. The
 // page stays as it is, so a password typed into the form survives the test and reaches the save
 // that follows; a full reload would blank it, because a secret is never rendered back. The row
 // is the one of the button that was pressed (label, action, what, help as on the page), so a
 // button never swaps in another test's row (#705).
-func (h *handler) sysTestFragment(w http.ResponseWriter, r *http.Request, msg string, err error, label, action, what, help string) {
+func (h *handler) sysTestFragment(w http.ResponseWriter, r *http.Request, msg string, err error, label, action string, kind testKind, help, depends string) {
 	var ve *sysconfig.ValidationError
 	switch {
 	case err == nil:
@@ -665,17 +687,17 @@ func (h *handler) sysTestFragment(w http.ResponseWriter, r *http.Request, msg st
 		h.fail(w, r, err)
 		return
 	}
-	h.component(w, r, http.StatusOK, sysTestRow(label, action, what, msg, help, ""))
+	h.component(w, r, http.StatusOK, sysTestRow(label, action, kind, msg, help, depends))
 }
 
 // sysMQTTFragment and sysSSOFragment are the rows of the two test buttons that answer with
 // sysTestFragment; they must match the rows in syssettings.templ.
 func (h *handler) sysMQTTFragment(w http.ResponseWriter, r *http.Request, msg string, err error) {
-	h.sysTestFragment(w, r, msg, err, "Test connection", httpBase(r)+sysPath+"/mqtt-test"+sysTabQuery("mqtt"), "MQTT connection test", mqttTestHelp)
+	h.sysTestFragment(w, r, msg, err, "Test connection", httpBase(r)+sysPath+"/mqtt-test"+sysTabQuery("mqtt"), testMQTT, mqttTestHelp, "")
 }
 
 func (h *handler) sysSSOFragment(w http.ResponseWriter, r *http.Request, msg string, err error) {
-	h.sysTestFragment(w, r, msg, err, "Test discovery", httpBase(r)+sysPath+"/sso-test"+sysTabQuery("signin"), "SSO check", "Saves nothing.")
+	h.sysTestFragment(w, r, msg, err, "Test sign-in provider", httpBase(r)+sysPath+"/sso-test"+sysTabQuery("signin"), testSignIn, ssoTestHelp, sysIssuerFilled)
 }
 
 // sysMQTTTest checks the broker. The "Test MQTT" button sits in the MQTT tab of the settings

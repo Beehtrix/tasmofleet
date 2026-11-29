@@ -501,18 +501,53 @@ func sentence(s string) string {
 // next to the box instead of at the top.
 const needConfirm = "Tick the box to confirm."
 
-// testNoteView is the result line of a connection test (MQTT, SSO).
-type testNoteView struct {
-	Label, Msg string
-	Failed     bool
+// testKind is how the outcome of one test is worded. A connection test (MQTT, sign-in provider) reads as a sentence:
+// "Connected to ..." and "<Refused>: <reason>." The channel tests keep the name of the test in front ("Webhook test:
+// sent, HTTP 200").
+type testKind struct {
+	What    string // the test's name in front of its message; empty for a test that words itself
+	Refused string // the lead of a refusal, "Could not connect"; set for the tests that read as sentences
 }
 
-// testNote builds the result line. sysconfig reports a test that ran but did not
-// succeed as the message "failed: <reason>" with no error (the audit row says the same),
-// so the prefix is the contract. A failure must show in the error notice, never in the
-// green success one.
-func testNote(label, msg string) testNoteView {
-	return testNoteView{Label: label, Msg: msg, Failed: strings.HasPrefix(msg, "failed")}
+var (
+	testMQTT    = testKind{Refused: "Could not connect"}
+	testSignIn  = testKind{Refused: "Could not reach the sign-in provider"}
+	testWebhook = testKind{What: "Webhook test"}
+	testEmail   = testKind{What: "E-mail test"}
+	testPush    = testKind{What: "Push test"}
+)
+
+// testNoteView is the result line of a test: its words and whether it is a refusal.
+type testNoteView struct {
+	Text   string
+	Failed bool
+}
+
+// testNote builds the result line. sysconfig and the notifiers report a test that ran but did not succeed as the
+// message "failed: <reason>" with no error (the audit row says the same), so the prefix is the contract between them
+// and the page, and this is the only place that reads it: it picks the tone and is never shown. A failure must show in
+// the error notice, never in the green success one. A reason may hold the words "failed" or "connected"; only the
+// start of the message counts.
+func testNote(k testKind, msg string) testNoteView {
+	reason, failed := strings.CutPrefix(msg, "failed")
+	if failed {
+		reason = strings.TrimSpace(strings.TrimPrefix(reason, ":"))
+	}
+	switch {
+	case k.Refused == "":
+		return testNoteView{Text: k.What + ": " + msg, Failed: failed}
+	case failed:
+		return testNoteView{Text: k.Refused + ": " + endSentence(reason), Failed: true}
+	}
+	return testNoteView{Text: upperFirst(msg)}
+}
+
+// endSentence ends a reason with a full stop unless it ends a sentence already.
+func endSentence(s string) string {
+	if s == "" || strings.HasSuffix(s, ".") || strings.HasSuffix(s, "!") || strings.HasSuffix(s, "?") {
+		return s
+	}
+	return s + "."
 }
 
 // stateTone is the design system tone of a state as a status badge draws it: ok, warn, danger or neutral. A state

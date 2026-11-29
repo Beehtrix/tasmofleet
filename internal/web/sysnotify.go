@@ -166,12 +166,12 @@ func (h *handler) sysNotifyTest(w http.ResponseWriter, r *http.Request) {
 // (with the form as it was posted) without.
 func (h *handler) sysNotifyAnswer(w http.ResponseWriter, r *http.Request, ch notify.Channel, values map[string]string, msg string) {
 	prefix := notifyKeyPrefix[ch]
-	what, help := "Webhook test", webhookTestHelp
+	kind, help := testWebhook, webhookTestHelp
 	if ch == notify.Email {
-		what, help = "E-mail test", emailTestHelp
+		kind, help = testEmail, emailTestHelp
 	}
 	if r.Header.Get("HX-Request") != "" {
-		h.component(w, r, http.StatusOK, sysTestRow("Send test", httpBase(r)+sysPath+"/notify-test/"+string(ch)+sysTabQuery("notifications"), what, msg, help, sysDependsOn(prefix)))
+		h.component(w, r, http.StatusOK, sysTestRow("Send a test", httpBase(r)+sysPath+"/notify-test/"+string(ch)+sysTabQuery("notifications"), kind, msg, help, sysDependsOn(prefix)))
 		return
 	}
 	p := h.sysData(r, values, nil)

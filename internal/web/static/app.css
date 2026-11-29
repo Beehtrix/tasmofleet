@@ -12300,6 +12300,18 @@ a.bk-namelink:hover {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--sp-14);
 }
+/* what hangs under a switch that is off is hidden, not faded, when it has nothing to say without it: the scan's
+   fields, and the webhook formats' example lines other than the chosen one (#1115). The page draws the stored state
+   (is-off), sysform.js follows the form; a group that holds a refused value is never given the class. */
+[data-depends].is-off.dep-hide {
+  display: none;
+}
+/* one example line under the webhook format select: drawn tight under the format's help, so it reads as part of the
+   format field and not as a field of its own (the hidden lines take no grid row, so one gap is taken back) */
+.sys-example {
+  grid-column: 1 / -1;
+  margin: calc(var(--sp-4) - var(--sp-14)) 0 0;
+}
 /* the info button and its popover */
 .uinfo {
   position: relative;
@@ -13077,6 +13089,14 @@ main.bare {
 }
 .setup-broker + .setup-broker {
   grid-template-columns: 1fr 1fr;
+}
+/* the setup card is narrow: the broker group drops TLS to its own row, as in a half-width card of the settings (the
+   placeholder "Leave empty to poll devices over HTTP" has to fit in the host field) */
+.setup-form .brow {
+  grid-template-columns: minmax(0, 1fr) 96px;
+}
+.setup-form .brow .w-tls {
+  grid-column: 1 / -1;
 }
 @media (max-width: 44.99rem) {
   main.bare {

@@ -66,7 +66,7 @@ func TestNotificationSecretsAreNeverShownBack(t *testing.T) {
 	}
 }
 
-// Why: "Send test" saves nothing and tests what is on screen: the typed address, the stored
+// Why: "Send a test" saves nothing and tests what is on screen: the typed address, the stored
 // secret when the field is left empty (it is write-only, so it cannot be typed again), and a
 // typed secret over the stored one. The rest of the form (other tabs) must not matter.
 func TestNotificationTestUsesTheFormAndTheStoredSecretAndSavesNothing(t *testing.T) {
@@ -224,7 +224,7 @@ func TestNotificationSettingsAndAboutAreAdminOnly(t *testing.T) {
 	}
 }
 
-// Why (#471): a channel that is switched off is not set up, so its "Send test" must not be usable
+// Why (#471): a channel that is switched off is not set up, so its "Send a test" must not be usable
 // (a test that works with the switch off suggests that the channel is live). The page does it the
 // way it dims every setting that depends on a switch: the row says which switch it follows
 // (data-depends), and sysform.js makes it inert while that switch is off, live, before anything is
@@ -236,14 +236,14 @@ func TestNotificationSendTestFollowsItsChannelSwitch(t *testing.T) {
 	rowOpening := func(body, channel string) string {
 		m := regexp.MustCompile(`(<div[^>]*>)\s*<button[^>]*notify-test/` + channel + `\?tab=notifications`).FindStringSubmatch(body)
 		if m == nil {
-			t.Fatalf("no Send test row for %s in:\n%s", channel, body)
+			t.Fatalf("no Send a test row for %s in:\n%s", channel, body)
 		}
 		return m[1]
 	}
 	_, page := e.do(t, "GET", "/settings/system?tab=notifications", "admin", nil)
 	for channel, sw := range map[string]string{"webhook": "v.NOTIFY_WEBHOOK", "email": "v.NOTIFY_SMTP"} {
 		if row := rowOpening(page, channel); !strings.Contains(row, `data-depends="`+sw+`"`) {
-			t.Errorf("%s: the Send test row does not follow its switch %s: %s", channel, sw, row)
+			t.Errorf("%s: the Send a test row does not follow its switch %s: %s", channel, sw, row)
 		}
 		_, swapped := e.do(t, "POST", "/settings/system/notify-test/"+channel, "admin", url.Values{"csrf": {"tok"}}, "HX-Request", "true")
 		if row := rowOpening(swapped, channel); !strings.Contains(row, `data-depends="`+sw+`"`) {

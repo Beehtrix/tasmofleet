@@ -419,6 +419,30 @@ func TestProbeAppliesTheCallersAddressRule(t *testing.T) {
 	}
 }
 
+// Why (#1115): the connection test refused 127.0.0.1 with "this address is not allowed as a broker", which names
+// no reason and no way out. A broker on this machine is a normal setup, so the person must hear that the TEST
+// does not use a loopback address (the live connection does). The text comes from the address itself, so it
+// stays true whatever rule the caller's allow function applies, and it names the address that was refused.
+func TestProbeSaysWhyAnAddressIsRefused(t *testing.T) {
+	deny := func(netip.Addr) bool { return false }
+	for _, c := range []struct{ host, want string }{
+		{"127.0.0.1", "127.0.0.1 is a loopback address"},
+		{"[::1]", "::1 is a loopback address"},
+		{"169.254.169.254", "169.254.169.254 is a link-local address"},
+		{"224.0.0.1", "224.0.0.1 is a multicast address"},
+		{"0.0.0.0", "0.0.0.0 is an unspecified address"},
+		{"10.0.0.1", "10.0.0.1 is not an address the connection test may use"},
+	} {
+		err := Probe(t.Context(), Options{BrokerURL: "tcp://" + c.host + ":1883", AllowAddr: deny})
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err = %v, want it to say %q", c.host, err, c.want)
+		}
+		if err != nil && strings.Contains(err.Error(), "not allowed as a broker") {
+			t.Errorf("%s: the old wording without a reason is back: %v", c.host, err)
+		}
+	}
+}
+
 type fakeBus struct {
 	mu   sync.Mutex
 	subs map[int]func(Message)

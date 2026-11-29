@@ -759,7 +759,7 @@ var (
 const testGap = 5 * time.Second
 
 // TestMQTT tries to connect with the form's broker settings and the stored
-// password. It returns a short result text ("connected" or "failed: ...").
+// password. It returns a short result text ("connected to <broker> as <user>" or "failed: ...").
 // The stored password goes only to the broker it was entered for.
 func (s *Service) TestMQTT(ctx context.Context, req TestRequest) (string, error) {
 	if s.test == nil {
@@ -802,7 +802,10 @@ func (s *Service) TestMQTT(ctx context.Context, req TestRequest) (string, error)
 	}
 	p := MQTTParams{URL: cand.MQTTURL, User: cand.MQTTUser, Password: password, FullTopic: cand.MQTTFullTopic}
 	err := s.test(ctx, p)
-	msg, result := "connected", "ok"
+	msg, result := "connected to "+brokerTarget(p.URL), "ok" // the target has no user information: brokerTarget keeps scheme, host and port only
+	if p.User != "" {
+		msg += " as " + p.User
+	}
 	if err != nil {
 		text := err.Error()
 		if p.Password != "" {

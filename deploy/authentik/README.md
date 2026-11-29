@@ -39,7 +39,7 @@ bind the two groups to it, and restrict access through those bindings.
 
 Set `TASMOFLEET_PUBLIC_URL` (container configuration; only the environment or the env file can
 set it), then fill in the rest under System, Settings, tab "Sign-in" (admin, needs your
-password), and press "Test discovery". The values are stored in the database; they take effect
+password), and press "Test sign-in provider". The values are stored in the database; they take effect
 after a restart, and local accounts keep working if anything is wrong.
 
 Alternatively set them in the container configuration (the page then shows them read-only,

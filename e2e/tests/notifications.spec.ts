@@ -8,7 +8,7 @@ import { App, freePort, startApp } from "../support/stack";
 import { scheduleSnapshotSoon } from "../support/snapshot-schedule";
 
 // Settings, Notifications tab (issue #249): events, a webhook, e-mail, a message preview, a status
-// line and a "Send test" button per channel. The receivers here are local listeners; nothing leaves
+// line and a "Send a test" button per channel. The receivers here are local listeners; nothing leaves
 // the machine. UI249_DIR makes the spec also write the screenshots that are compared with the mockup.
 test.describe.configure({ mode: "serial" });
 
@@ -67,13 +67,13 @@ test.afterAll(async () => {
   smtp?.server.close();
   await app?.stop();
 });
-// sendTest presses "Send test" of a card; the server allows one test per channel every 3 s.
+// sendTest presses "Send a test" of a card; the server allows one test per channel every 3 s.
 const lastTest: Record<string, number> = {};
 async function sendTest(page: Page, card: string) {
   const wait = (lastTest[card] ?? 0) + 3200 - Date.now();
   if (wait > 0) await page.waitForTimeout(wait);
   lastTest[card] = Date.now();
-  await page.locator(card).getByRole("button", { name: "Send test" }).click();
+  await page.locator(card).getByRole("button", { name: "Send a test" }).click();
 }
 const admin = { "X-authentik-username": "adam", "X-authentik-groups": "adm" };
 
@@ -123,11 +123,11 @@ test("the cards stack per column without gaps; one column on a phone", { tag: "@
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-// Why (#471): a channel that is switched off is not set up, so its "Send test" must not be usable.
+// Why (#471): a channel that is switched off is not set up, so its "Send a test" must not be usable.
 // It follows the switch like every setting that depends on one, live and before anything is saved:
 // dimmed and inert while the switch is off, usable as soon as it is on. (Placed before the tests that save a
 // channel as on: both switches are still off here.)
-test("Send test is not usable while its channel's switch is off", { tag: "@core" }, async ({ page }) => {
+test("Send a test is not usable while its channel's switch is off", { tag: "@core" }, async ({ page }) => {
   await open(page);
   for (const [card, key] of [
     ["#card-notify-webhook", "NOTIFY_WEBHOOK"],
@@ -147,14 +147,14 @@ test("Send test is not usable while its channel's switch is off", { tag: "@core"
 
 // Why: the whole point is that the receiver gets the message. The Home Assistant preset sends the
 // same JSON; the secret header goes with it; and the secret must never come back to the browser.
-test("webhook: save, the secret is not shown again, Send test reaches the receiver", { tag: "@core" }, async ({ page }) => {
+test("webhook: save, the secret is not shown again, Send a test reaches the receiver", { tag: "@core" }, async ({ page }) => {
   await open(page);
   await page.locator("[data-key='NOTIFY_WEBHOOK'] .uswitch").click();
   await page.locator("select[name='v.NOTIFY_WEBHOOK_FORMAT']").selectOption("homeassistant");
   await page.locator("input[name='v.NOTIFY_WEBHOOK_URL']").fill(`http://127.0.0.1:${hook.port}/api/webhook/tf-notify-9c1f`);
   await page.getByLabel("Secret header").check();
   await page.locator("input[name='v.NOTIFY_WEBHOOK_SECRET']").fill(secret);
-  // Send test works with the unsaved form.
+  // Send a test works with the unsaved form.
   await sendTest(page, "#card-notify-webhook");
   await expect(page.locator("#card-notify-webhook .sys-test-res")).toHaveText("Webhook test: sent, HTTP 200");
   expect(hook.seen).toHaveLength(1);
@@ -187,8 +187,26 @@ test("webhook: a refusal is shown as the receiver's answer", async ({ page }) =>
   await expect(res).not.toContainText("tf-notify-9c1f");
 });
 
+// Why (#1115): the format's help was a 120-word popover. Each format has one example line under the select, and only
+// the chosen format's line shows: choosing another in the form switches it at once, before anything is saved (the
+// line follows the select by the same data-depends rule as every other dependent, no script of its own).
+test("webhook: the example line under the format follows the select", async ({ page }) => {
+  await open(page);
+  const lines = page.locator("#card-notify-webhook [data-example]");
+  const format = page.locator("select[name='v.NOTIFY_WEBHOOK_FORMAT']");
+  await format.selectOption("ntfy");
+  await expect(lines.filter({ visible: true })).toHaveCount(1);
+  await expect(page.locator("#card-notify-webhook [data-example='ntfy']")).toBeVisible();
+  await expect(page.locator("#card-notify-webhook [data-example='ntfy']")).toContainText("ntfy.sh");
+  await format.selectOption("gotify");
+  await expect(lines.filter({ visible: true })).toHaveCount(1);
+  await expect(page.locator("#card-notify-webhook [data-example='gotify']")).toContainText("X-Gotify-Key");
+  await expect(page.locator("#card-notify-webhook [data-example='ntfy']")).toBeHidden();
+  await format.selectOption("homeassistant"); // as the other tests expect, nothing was saved
+});
+
 // Why (#469): ntfy shows a plain-text body and a Title header; JSON there would show raw braces. The
-// Format is a select, "Send test" uses the unsaved choice, and the Message card previews the saved one.
+// Format is a select, "Send a test" uses the unsaved choice, and the Message card previews the saved one.
 test("webhook: ntfy format sends plain text with a title; the preview follows the saved format", { tag: "@core" }, async ({ page }) => {
   await open(page);
   const keepStatus = hook.status; // the next test relies on the receiver still answering 404
@@ -217,7 +235,7 @@ test("webhook: ntfy format sends plain text with a title; the preview follows th
 });
 
 // Why: e-mail has its own settings, a status and a test; the password is write-only like the others.
-test("e-mail: Send test delivers one message and the password stays write-only", { tag: "@core" }, async ({ page }) => {
+test("e-mail: Send a test delivers one message and the password stays write-only", { tag: "@core" }, async ({ page }) => {
   await open(page);
   await page.locator("[data-key='NOTIFY_SMTP'] .uswitch").click();
   await page.locator("input[name='v.NOTIFY_SMTP_HOST']").fill("127.0.0.1");

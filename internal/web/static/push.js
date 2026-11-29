@@ -52,10 +52,11 @@
           "This browser has no Web Push support. Notifications while a TasmoFleet tab is open (the Browser card) may still work.",
         ];
       case "denied":
+        // the Browser card owns the notice about this permission (notify.js); this card only says where to look
         return [
-          "danger",
-          "Blocked by this browser",
-          "Allow notifications for this site in the browser's site settings, then reload this page. The page cannot ask again.",
+          "neutral",
+          "Subscribing waits for the permission",
+          "Notifications are blocked in this browser: see the Browser card, then reload this page.",
         ];
       case "gone":
         return [

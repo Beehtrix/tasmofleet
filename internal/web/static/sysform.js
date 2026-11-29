@@ -230,10 +230,11 @@
   }
 
   // ---- dependent settings ----
-  // data-depends="NAME" (a switch is on), "NAME=value" (a radio group has that value) or "NAME!=value" (it has
-  // another). The server draws a card whose control the page does not have (a setting the environment fixes) off
-  // from the start (sysRuleOn in syscards.go reads the same rules); this script keeps the state current while the
-  // control exists and leaves an element alone while it does not (null).
+  // data-depends="NAME" (a switch is on), "NAME=value" (the setting has that value) or "NAME!=value" (it has another;
+  // "NAME!=" is a field that is not empty). The value of a radio group is the checked one, the value of a select or a
+  // text field is what it holds. The server draws a card whose control the page does not have (a setting the
+  // environment fixes) off from the start (sysRuleOn in syscards.go reads the same rules: change both together);
+  // this script keeps the state current while the control exists and leaves an element alone while it does not (null).
   function isOn(rule) {
     var m = /^(.*?)(!?=)(.*)$/.exec(rule);
     var name = m ? m[1] : rule;
@@ -245,7 +246,10 @@
     }
     if (m) {
       var has = ctl.some(function (c) {
-        return c.checked && c.value === m[3];
+        if (c.type === "checkbox" || c.type === "radio") {
+          return c.checked && c.value === m[3];
+        }
+        return c.value === m[3];
       });
       return m[2] === "=" ? has : !has;
     }

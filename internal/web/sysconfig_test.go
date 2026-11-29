@@ -252,7 +252,7 @@ func TestSystemSettingsSecretNeverComesBack(t *testing.T) {
 	e, _, _, _ := sysEnv(t, true)
 	// MQTT_PASSWORD is set by the environment in sysEnv; the test uses the MQTT test button instead.
 	r, body := e.do(t, "POST", "/settings/system/mqtt-test", "admin", url.Values{"csrf": {"tok"}, "v.MQTT_URL": {""}})
-	if r.StatusCode != 200 || !strings.Contains(body, "connected") || strings.Contains(body, "fake-stored-pw") {
+	if r.StatusCode != 200 || !strings.Contains(body, "Connected to tcp://broker.lan:1883") || strings.Contains(body, "fake-stored-pw") {
 		t.Fatalf("status %d", r.StatusCode)
 	}
 }
@@ -271,13 +271,13 @@ func TestSystemSettingsEnvironmentLockedSignInSettingIsReadOnly(t *testing.T) {
 	}
 }
 
-// Why: "Test discovery" is a button of the settings form, so the whole form arrives with it;
+// Why: "Test sign-in provider" is a button of the settings form, so the whole form arrives with it;
 // only the issuer may count, and nothing else in the form is saved by a test.
 func TestSystemSettingsSSOTest(t *testing.T) {
 	e, svc, _, _ := sysEnv(t, true)
 	keep := svc.Snapshot().BackupKeep
 	r, body := e.do(t, "POST", "/settings/system/sso-test", "admin", url.Values{"csrf": {"tok"}, "v.OIDC_ISSUER": {"https://idp.example/"}, "v.BACKUP_KEEP": {"2"}})
-	if r.StatusCode != 200 || !strings.Contains(body, "discovery OK") {
+	if r.StatusCode != 200 || !strings.Contains(body, "Discovery OK") {
 		t.Fatalf("status %d", r.StatusCode)
 	}
 	if svc.Snapshot().BackupKeep != keep || svc.Snapshot().OIDCIssuer != "" {
@@ -291,7 +291,7 @@ func TestSystemSettingsSSOTest(t *testing.T) {
 	}
 }
 
-// Why (#705): "Test discovery" posts with htmx and swaps its own row (sysTestRow), but the
+// Why (#705): "Test sign-in provider" posts with htmx and swaps its own row (sysTestRow), but the
 // handler answered with the complete settings page, so the page was drawn a second time inside
 // the Identity provider card, on every click and whatever the issuer was. Like the MQTT and
 // notification tests it must answer with the row only: the person keeps the form as typed, the
@@ -308,10 +308,10 @@ func TestSystemSettingsSSOTestAnswersTheRowOnlyWithScripts(t *testing.T) {
 		want   string
 		failed bool
 	}{
-		{"discovery works", nil, issuer, false, "SSO check: discovery OK", false},
-		{"discovery fails", refused, issuer, false, "SSO check: failed: discovery refused", true},
-		{"no issuer entered", nil, url.Values{"csrf": {"tok"}, "v.OIDC_ISSUER": {""}}, false, "SSO check: failed: enter an issuer URL to test", true},
-		{"second test too soon", nil, issuer, true, "SSO check: failed: wait a few seconds between connection tests", true},
+		{"discovery works", nil, issuer, false, "Discovery OK", false},
+		{"discovery fails", refused, issuer, false, "Could not reach the sign-in provider: discovery refused.", true},
+		{"no issuer entered", nil, url.Values{"csrf": {"tok"}, "v.OIDC_ISSUER": {""}}, false, "Could not reach the sign-in provider: enter an issuer URL to test.", true},
+		{"second test too soon", nil, issuer, true, "Could not reach the sign-in provider: wait a few seconds between connection tests.", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e, _, _, _ := sysEnvTesters(t, true, nil, c.tester, nil)
@@ -348,7 +348,7 @@ func TestSystemSettingsMQTTTestIgnoresTheRestOfTheForm(t *testing.T) {
 	e, svc, _, _ := sysEnv(t, true)
 	keep := svc.Snapshot().BackupKeep
 	r, body := e.do(t, "POST", "/settings/system/mqtt-test", "admin", url.Values{"csrf": {"tok"}, "v.MQTT_URL": {""}, "v.BACKUP_KEEP": {"2"}, "clear.BACKUP_TIME": {"1"}})
-	if r.StatusCode != 200 || !strings.Contains(body, "connected") {
+	if r.StatusCode != 200 || !strings.Contains(body, "Connected to") {
 		t.Fatalf("status %d", r.StatusCode)
 	}
 	if svc.Snapshot().BackupKeep != keep {
@@ -365,8 +365,8 @@ func TestSystemSettingsMQTTTestIgnoresTheRestOfTheForm(t *testing.T) {
 func TestSystemSettingsFailedTestsUseTheErrorNotice(t *testing.T) {
 	errBroker := errors.New("this address is not allowed as a broker")
 	for _, c := range []struct{ path, field, want string }{
-		{"/settings/system/mqtt-test", "v.MQTT_URL", "MQTT connection test: failed: this address is not allowed as a broker"},
-		{"/settings/system/sso-test", "v.OIDC_ISSUER", "SSO check: failed: discovery refused"},
+		{"/settings/system/mqtt-test", "v.MQTT_URL", "Could not connect: this address is not allowed as a broker."},
+		{"/settings/system/sso-test", "v.OIDC_ISSUER", "Could not reach the sign-in provider: discovery refused."},
 	} {
 		// one environment per test: the service rate-limits tests to one per few seconds
 		e, _, _, _ := sysEnvTesters(t, true,
@@ -380,13 +380,13 @@ func TestSystemSettingsFailedTestsUseTheErrorNotice(t *testing.T) {
 		if !strings.Contains(body, `<span class="sys-test-res t-danger" role="alert">`+c.want) {
 			t.Errorf("%s: a failed test must render as an alert in the danger tone, body lacks %q", c.path, c.want)
 		}
-		if strings.Contains(body, `<span class="sys-test-res t-ok" role="status">`+strings.SplitN(c.want, ":", 2)[0]) {
+		if strings.Contains(body, `<span class="sys-test-res t-ok" role="status">`+c.want) {
 			t.Errorf("%s: a failed test rendered as a success", c.path)
 		}
 	}
 	ok, _, _, _ := sysEnv(t, true)
 	_, body := ok.do(t, "POST", "/settings/system/mqtt-test", "admin", url.Values{"csrf": {"tok"}, "v.MQTT_URL": {""}})
-	if !strings.Contains(body, `<span class="sys-test-res t-ok" role="status">MQTT connection test: connected`) {
+	if !strings.Contains(body, `<span class="sys-test-res t-ok" role="status">Connected to tcp://broker.lan:1883`) {
 		t.Error("a passing test keeps the success notice")
 	}
 }
@@ -481,7 +481,7 @@ func TestSystemSettingsMQTTTestKeepsTheTypedPasswordInThePage(t *testing.T) {
 		t.Fatal("the test button must post the form with htmx and swap only its row")
 	}
 	r, body := e.do(t, "POST", "/settings/system/mqtt-test", "admin", url.Values{"csrf": {"tok"}, "mqtt.host": {"broker.lan"}, "v.MQTT_PASSWORD": {"typed-pw"}}, "HX-Request", "true")
-	if r.StatusCode != 200 || !strings.Contains(body, "connected") {
+	if r.StatusCode != 200 || !strings.Contains(body, "Connected to tcp://broker.lan:1883") {
 		t.Fatalf("status %d %s", r.StatusCode, body)
 	}
 	if strings.Contains(body, "<form") || strings.Contains(body, "<html") || strings.Contains(body, "typed-pw") {
