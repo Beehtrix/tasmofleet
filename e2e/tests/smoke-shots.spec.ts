@@ -87,7 +87,7 @@ test("the five pages are shot at 1280 px, the device is the online one, and the 
 
   // sign-out: the audit log has the session's end (an unfinished run would leave the session until it expires)
   await page.goto(`${app.url}/audit?actor=smoke`);
-  await expect(page.getByText("Sign-out").first()).toBeVisible();
+  await expect(page.getByText("Signed out").first()).toBeVisible();
 });
 
 test("the password can come on stdin, and a named device is shot", async () => {
