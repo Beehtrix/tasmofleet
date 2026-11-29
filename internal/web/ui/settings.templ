@@ -62,6 +62,7 @@ templ SettingsCard(d SettingsCardData) {
 // children (the switch itself) left of the label; Group uses a span as label (radio groups).
 type SettingFieldData struct {
 	Key, Label, Width string
+	Term              string // the technical name of the setting, drawn small and in mono after the label (the name a provider's own page uses)
 	Help, Info, Err   string
 	Restart, Locked   bool
 	Pending           bool   // the stored value waits for a restart: the badge turns to the warning tone
@@ -98,6 +99,9 @@ templ SettingField(d SettingFieldData) {
 					<span class="lbl">{ d.Label }</span>
 				} else {
 					<label class="lbl" for={ SettingControlID(d.Key) }>{ d.Label }</label>
+				}
+				if d.Term != "" {
+					<span class="lbl-term mono">{ d.Term }</span>
 				}
 				if d.Info != "" {
 					@Info("info-"+d.Key, d.Label, d.Info)

@@ -277,7 +277,7 @@ func TestSystemSettingsInfoPopoversAreAccessible(t *testing.T) {
 }
 
 // Why: a setting fixed by the container configuration used to look like an editable input.
-// It now shows the Environment badge and the key, and has no input at all.
+// It now shows the Environment badge and "Set outside the app." (the variable is in the Advanced table), and has no input at all.
 func TestSystemSettingsLockedFieldIsReadOnlyWithABadge(t *testing.T) {
 	e, _, _, _ := sysEnvFull(t, true, nil, "TASMOFLEET_METRICS_TOKEN=fake-env-token-6")
 	_, page := e.do(t, "GET", "/settings/system", "admin", nil)
@@ -285,10 +285,13 @@ func TestSystemSettingsLockedFieldIsReadOnlyWithABadge(t *testing.T) {
 	if strings.Contains(in, "<input") || strings.Contains(in, "<textarea") {
 		t.Errorf("a locked field has a control: %.300s", in)
 	}
-	for _, want := range []string{"Environment", "TASMOFLEET_METRICS_TOKEN in the container configuration"} {
+	for _, want := range []string{"Environment", "Set outside the app."} {
 		if !strings.Contains(in, want) {
 			t.Errorf("locked field lacks %q: %.400s", want, in)
 		}
+	}
+	if strings.Contains(in, "TASMOFLEET_") {
+		t.Errorf("a locked field names the variable (that is the Advanced table's job): %.400s", in)
 	}
 	if strings.Contains(page, "fake-env-token-6") {
 		t.Error("the environment token leaked into the page")
@@ -536,14 +539,14 @@ func TestIssuerHelpDoesNotPrescribeATrailingSlash(t *testing.T) {
 
 	f, _ := sysconfig.Lookup("OIDC_ISSUER")
 	card := sysFieldCopy("OIDC_ISSUER")
-	for name, text := range map[string]string{"card help": card.Help, "card info": card.Info, "field help": f.Help} {
+	for name, text := range map[string]string{"card term and help": card.Term + " " + card.Help, "card info": card.Info, "field help": f.Help} {
 		if strings.Contains(strings.ToLower(text), "with the trailing slash") {
 			t.Errorf("%s still prescribes the slash: %q", name, text)
 		}
 		if strings.Contains(text, "slash") && !strings.Contains(text, "Authentik") {
 			t.Errorf("%s names the trailing slash without saying it is Authentik's form: %q", name, text)
 		}
-		if !strings.Contains(text, "issuer") {
+		if !strings.Contains(strings.ToLower(text), "issuer") {
 			t.Errorf("%s must say the value is the issuer the provider publishes: %q", name, text)
 		}
 	}
@@ -677,8 +680,8 @@ func TestSystemSettingsSignInTabFollowsTheMockup(t *testing.T) {
 	if strings.Contains(mode, `class="lbl"`) || strings.Contains(mode, `srst`) {
 		t.Error("the radio cards have no label and no reset (their label row only holds Needs restart)")
 	}
-	if !strings.Contains(mode, "Needs TASMOFLEET_PUBLIC_URL in the container configuration. The local admin always works as a fallback.") || strings.Index(mode, "Needs TASMOFLEET_PUBLIC_URL") < strings.Index(mode, "rcards") {
-		t.Error("the PUBLIC_URL note sits below the choices")
+	if !strings.Contains(mode, "The local admin always works as a fallback. Single sign-on needs the public address, which is set outside the app.") || strings.Index(mode, "The local admin always works") < strings.Index(mode, "rcards") {
+		t.Error("the fallback note sits below the choices")
 	}
 }
 
@@ -827,8 +830,8 @@ func TestSignInTabCardsFollowTheConfiguredMode(t *testing.T) {
 			if got := cardIsOff(roles); got != c.rolesOff {
 				t.Errorf("roles card inactive = %v, want %v: %s", got, c.rolesOff, roles)
 			}
-			if !strings.Contains(idpAll, "Only used when sign-in mode is Single sign-on.") || strings.Contains(page, "Disabled while Local accounts") {
-				t.Errorf("the identity provider note must say when the card is used, not claim a mode: %.120s", idpAll[strings.Index(idpAll, "<h2>"):])
+			if !strings.Contains(idpAll, "Only used with single sign-on.") || strings.Contains(page, "Disabled while Local accounts") {
+				t.Errorf("the sign-in provider note must say when the card is used, not claim a mode: %.120s", idpAll[strings.Index(idpAll, "<h2>"):])
 			}
 			_, mode := signInCardOf(t, page, "mode")
 			if c.modeWords != "" && !strings.Contains(pageText(mode), c.modeWords) {

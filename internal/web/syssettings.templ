@@ -249,11 +249,22 @@ templ sysCardView(p sysPage, c sysCard) {
 							<small class="ufield-help">Fixed by Tasmota.</small>
 						</div>
 					}
-					for _, row := range c.Rows {
+					{{ foldRows, plainRows := c.foldRows() }}
+					for _, row := range plainRows {
 						@sysRowView(p, row)
 						if c.ID == "idp" && row.Key == "OIDC_ISSUER" {
 							@sysTestRow("Test sign-in provider", p.Base+sysPath+"/sso-test"+sysTabQuery("signin"), testSignIn, p.SSOResult, ssoTestHelp, sysIssuerFilled)
 						}
+					}
+					if len(foldRows) > 0 {
+						<details class="fold" open?={ p.foldOpen(c) }>
+							<summary>{ c.FoldTitle }</summary>
+							<div class="sbody">
+								for _, row := range foldRows {
+									@sysRowView(p, row)
+								}
+							</div>
+						</details>
 					}
 					if c.ID == "snapshots" && p.DB != nil {
 						@sysSnapshotStatus(*p.DB)
@@ -262,7 +273,7 @@ templ sysCardView(p sysPage, c sysCard) {
 						@sysPasswordsCard(p)
 					}
 					if c.ID == "mode" {
-						<p class="ufield-help">Needs { sysEnvName("PUBLIC_URL") } in the container configuration. The local admin always works as a fallback.</p>
+						<p class="ufield-help">The local admin always works as a fallback. Single sign-on needs the public address, which is set outside the app.</p>
 					}
 					if c.ID == "mqttdiscovery" && p.Discovery.Link {
 						<div class="sys-card-foot">
@@ -471,7 +482,7 @@ templ sysWebhookExamples(p sysPage) {
 // applies after a restart, and nowhere else (#1114).
 func sysFieldData(row sysRow) ui.SettingFieldData {
 	c := sysFieldCopy(row.Key)
-	return ui.SettingFieldData{Key: row.Key, Label: sysLabel(row), Width: c.Width, Help: c.Help, Info: c.Info, Err: row.Err,
+	return ui.SettingFieldData{Key: row.Key, Label: sysLabel(row), Term: c.Term, Width: c.Width, Help: c.Help, Info: c.Info, Err: row.Err,
 		Notice: sysNotice(row), Pending: row.PendingRestart,
 		Restart: row.Apply != sysconfig.Live, CanReset: sysCanReset(row), Default: sysShown(row.Key, sysDefault(row)), Locked: row.Locked}
 }
@@ -550,17 +561,18 @@ templ sysDayChips(row sysRow, label string) {
 	</div>
 }
 
-// sysLocked is a setting the container configuration fixes: no control, the Environment badge and
-// the key to change it by. Secrets show only whether a value is set.
+// sysLocked is a setting the container configuration fixes: no control, the Environment badge, its value as plain text
+// and "Set outside the app." The variable to change it by is in the table on Advanced, not here. Secrets show only
+// whether a value is set.
 templ sysLocked(row sysRow) {
-	@ui.SettingField(ui.SettingFieldData{Key: row.Key, Label: sysLabel(row), Width: sysFieldCopy(row.Key).Width, Info: sysFieldCopy(row.Key).Info,
+	@ui.SettingField(ui.SettingFieldData{Key: row.Key, Label: sysLabel(row), Term: sysFieldCopy(row.Key).Term, Width: sysFieldCopy(row.Key).Width, Info: sysLockedInfo(row),
 		Help: sysLockedHelp(row), Locked: true, Switch: false}) {
 		if row.Secret {
-			<div class="in ro mono">{ sysSetWord(row.HasValue) }</div>
+			<div class="sf-ro mono">{ sysSetWord(row.HasValue) }</div>
 		} else if row.Key == "AUTH_MODE" {
-			<div class="in ro">{ sysAuthModeWords(row.Value) }</div>
+			<div class="sf-ro">{ sysAuthModeWords(row.Value) }</div>
 		} else {
-			<div class="in ro mono">{ sysValueText(row.Key, row.Value) }</div>
+			<div class="sf-ro mono">{ sysValueText(row.Key, row.Value) }</div>
 		}
 	}
 }
@@ -1008,7 +1020,7 @@ templ sysContainer(rows []sysconfig.Row) {
 	@ui.CardStacks(1) {
 	@ui.CardStack(ui.SpanAll) {
 	@ui.SettingsCard(ui.SettingsCardData{ID: "card-container", Title: "Set by the container", Note: "Read-only. Change them in the container configuration.", Plain: true}) {
-	<p class="ucard-sub">Bootstrap settings (listeners, TLS, keys) come from the container configuration only and are never editable here.</p>
+	<p class="ucard-sub">Bootstrap settings (listeners, TLS, keys) come from the container configuration only and are never editable here. So are the settings it has fixed; they are editable again once the variable is removed.</p>
 	<div class="table-scroll">
 		<table class="dense envtable">
 			<thead><tr><th>Key</th><th>Value</th><th>Source</th></tr></thead>

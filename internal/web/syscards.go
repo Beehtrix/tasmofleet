@@ -24,6 +24,11 @@ type sysCardDef struct {
 	Phone                    int  // 1-based place on a phone when it differs from the document order; 0 = document order
 	StepUp                   bool // saving asks the admin to confirm: a badge in the header
 	Keys                     []string
+	// FoldKeys are the keys of Keys that the card draws last, in a closed fold (FoldTitle) that opens only while a
+	// row in it needs to be seen (sysPage.foldOpen). The rows stay in the card's Rows, so every walk over the rows
+	// (refused, markFocus, hasProblem, sysEditable) reaches them; only the template splits them off.
+	FoldKeys  []string
+	FoldTitle string
 }
 
 // sysTabDef is a tab with its cards. Spans has one entry per stack: how many of the three
@@ -93,10 +98,13 @@ var sysLayout = []sysTabDef{
 	}},
 	{"signin", "Sign-in", []int{ui.SpanAll, 2, 1}, []sysCardDef{
 		{ID: "mode", Title: "Sign-in mode", Stack: 0, StepUp: true, Keys: []string{"AUTH_MODE"}},
-		{ID: "idp", Title: "Identity provider", Note: "Only used when sign-in mode is Single sign-on.", Stack: 1, Depends: "v.AUTH_MODE=oidc", StepUp: true,
-			Keys: []string{"OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_SCOPES", "OIDC_NAME_CLAIM", "OIDC_DISPLAY_NAME"}},
-		{ID: "roles", Title: "Roles and claims", Stack: 2, Depends: "v.AUTH_MODE!=local", StepUp: true,
-			Keys: []string{"ADMIN_GROUPS", "OPERATOR_GROUPS", "OIDC_GROUPS_CLAIM", "OIDC_USERNAME_CLAIM"}},
+		// The four settings that are set once and rarely changed (what to ask for, where to read the user's name and
+		// groups) sit in the closed fold of the card (#1116).
+		{ID: "idp", Title: "Sign-in provider", Note: "Your identity provider, such as Authentik or Keycloak. Only used with single sign-on.", Stack: 1, Depends: "v.AUTH_MODE=oidc", StepUp: true,
+			Keys:     []string{"OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_DISPLAY_NAME", "OIDC_SCOPES", "OIDC_NAME_CLAIM", "OIDC_GROUPS_CLAIM", "OIDC_USERNAME_CLAIM"},
+			FoldKeys: []string{"OIDC_SCOPES", "OIDC_NAME_CLAIM", "OIDC_GROUPS_CLAIM", "OIDC_USERNAME_CLAIM"}, FoldTitle: "Advanced mapping"},
+		{ID: "roles", Title: "Roles", Note: "Who becomes an admin or an operator, by group.", Stack: 2, Depends: "v.AUTH_MODE!=local", StepUp: true,
+			Keys: []string{"ADMIN_GROUPS", "OPERATOR_GROUPS"}},
 	}},
 	// The firmware settings are set once and rarely changed: they sit on Advanced (#1113). "Other settings" holds a
 	// setting no card names (sysOtherCard is its index in this list) and shows only when it has one.
@@ -352,6 +360,29 @@ func (r sysRow) hasProblem() bool {
 	return slices.ContainsFunc(r.Deps, sysRow.hasProblem)
 }
 
+// foldKey is whether the card draws the setting in its fold.
+func (c sysCard) foldKey(key string) bool { return slices.Contains(c.FoldKeys, key) }
+
+// foldRows are the rows of the card's fold and plainRows the others, both in card order.
+func (c sysCard) foldRows() (fold, plain []sysRow) {
+	for _, r := range c.Rows {
+		if c.foldKey(r.Key) {
+			fold = append(fold, r)
+		} else {
+			plain = append(plain, r)
+		}
+	}
+	return fold, plain
+}
+
+// foldOpen is whether the card's fold is drawn open: a row in it holds a problem (a refused value, a stored secret to
+// enter again), or its setting is one that a refused save asked to confirm (the dialog is about it, so the typed value
+// is not left behind a closed fold). Read from the rows on every render: nothing is stored, the next normal load is closed.
+func (p sysPage) foldOpen(c sysCard) bool {
+	fold, _ := c.foldRows()
+	return slices.ContainsFunc(fold, func(r sysRow) bool { return r.hasProblem() || slices.Contains(p.StepUpKeys, r.Key) })
+}
+
 // sysFirstProblemTab is the tab the Settings page opens on: the first in tab order that holds a refused input (its
 // field then takes the focus, markFocus), else the first that holds another problem (a stored secret to enter again, a
 // refused setting the environment fixes), else "". The Backups and Snapshots entries are pages of their own and never
@@ -371,23 +402,39 @@ func sysFirstProblemTab(tabs []sysTab) string {
 	return ""
 }
 
-// sysStepUpTab is the Settings tab of the first of keys in tab order (sysPlace), or "" when none of them sits on a tab
-// of the Settings page (a key of the Backups or Snapshots page).
-func sysStepUpTab(keys []string) string {
-	first := -1
+// sysStepUpPlace is where a refused save puts its confirmation: the first protected setting of the save in the order the
+// page shows them (tab, card, place in the card), as the person reads it in the dialog (Field, and Tab where the setting
+// sits on a tab of the Settings page), and the slug of that tab, "" when the setting is on the Backups or Snapshots page.
+type sysStepUpPlace struct{ Field, Tab, Slug string }
+
+// sysStepUpFirst is the place of the first of keys in page order, or false for none. A setting on a tab of the Settings
+// page comes before one on the Backups or Snapshots page: those are pages of their own, never a tab to open.
+func sysStepUpFirst(keys []string) (sysStepUpPlace, bool) {
+	type rank struct{ page, tab, card, pos int }
+	var best rank
+	var bestKey string
 	for _, k := range keys {
-		ti, _ := sysPlace(k)
-		if slug := sysLayout[ti].Slug; slug == sysSnapshotsSlug || slug == sysBackupsSlug {
-			continue
+		ti, ci := sysPlace(k)
+		slug := sysLayout[ti].Slug
+		r := rank{tab: ti, card: ci, pos: slices.Index(sysLayout[ti].Cards[ci].Keys, k)}
+		if slug == sysSnapshotsSlug || slug == sysBackupsSlug {
+			r.page = 1
 		}
-		if first < 0 || ti < first {
-			first = ti
+		if r.pos < 0 {
+			r.pos = len(sysLayout[ti].Cards[ci].Keys) // a setting that no card names comes last in its card
+		}
+		if bestKey == "" || r.page < best.page || (r.page == best.page && (r.tab < best.tab || (r.tab == best.tab && (r.card < best.card || (r.card == best.card && r.pos < best.pos))))) {
+			best, bestKey = r, k
 		}
 	}
-	if first < 0 {
-		return ""
+	if bestKey == "" {
+		return sysStepUpPlace{}, false
 	}
-	return sysLayout[first].Slug
+	place := sysStepUpPlace{Field: sysKeyLabel(bestKey)}
+	if best.page == 0 {
+		place.Tab, place.Slug = sysLayout[best.tab].Label, sysLayout[best.tab].Slug
+	}
+	return place, true
 }
 
 // refused is the keys of the refused settings that this tab shows at an input, in page order. A locked setting
@@ -465,6 +512,7 @@ func (p sysPage) refusedBanner() string {
 // characters), the longer text behind the info button, the width class and the switch it depends on.
 type sysCopy struct {
 	Label string // replaces the sysconfig label where the card already says what it is about
+	Term  string // the setting's technical name, drawn after the label in mono (the word the provider's own page uses)
 	Help  string
 	Info  string
 	Width string // full, half or xs
@@ -546,16 +594,16 @@ var sysCopies = map[string]sysCopy{
 	"OTA_RESTORE_OTAURL": {Help: "Off: devices keep this server's address.", Width: "full", Info: "For an update, the device's update address (OtaUrl) is set to this server. On: the address it had before is put back once the update is verified."},
 
 	"AUTH_MODE":           {Width: "full"},
-	"OIDC_ISSUER":         {Help: "Exactly the issuer your identity provider publishes.", Width: "full", Info: "Must equal the issuer in the provider's discovery document (/.well-known/openid-configuration), character for character. Authentik's ends with a slash, e.g. https://auth.example/application/o/tasmofleet/; with another provider the slash may be missing, and adding it makes discovery fail."},
-	"OIDC_CLIENT_ID":      {Help: "Registered for TasmoFleet at your IdP.", Width: "full"},
-	"OIDC_CLIENT_SECRET":  {Help: "Write-only.", Width: "half", Info: "Sent only to the issuer it was entered for. Change the issuer and the secret must be entered again."},
-	"OIDC_SCOPES":         {Help: "Comma separated.", Width: "half"},
+	"OIDC_ISSUER":         {Term: "Issuer URL", Help: "Exactly as your provider publishes it.", Width: "full", Info: "Must equal the issuer in the provider's discovery document (/.well-known/openid-configuration), character for character. Authentik's ends with a slash, e.g. https://auth.example/application/o/tasmofleet/; with another provider the slash may be missing, and adding it makes discovery fail."},
+	"OIDC_CLIENT_ID":      {Help: "Registered for TasmoFleet at your provider.", Width: "full"},
+	"OIDC_CLIENT_SECRET":  {Help: "Write-only.", Width: "half", Info: "Sent only to the address it was entered for. Change the sign-in provider address and the secret must be entered again."},
+	"OIDC_SCOPES":         {Help: "What to ask the provider for, comma separated.", Width: "half"},
 	"OIDC_NAME_CLAIM":     {Help: "Default: name.", Width: "half", Info: "Claim with the person's full name, shown instead of the user name. Users can override it on their Account page."},
-	"OIDC_DISPLAY_NAME":   {Help: "“Sign in with <name>”.", Width: "half", Info: "Name of your identity provider on the login page. Default: Single sign-on."},
-	"ADMIN_GROUPS":        {Help: "IdP groups, comma separated.", Width: "full"},
-	"OPERATOR_GROUPS":     {Help: "IdP groups, comma separated.", Width: "full"},
-	"OIDC_GROUPS_CLAIM":   {Help: "Default: groups.", Width: "full", Info: "Claim in the ID token that lists the user's groups."},
-	"OIDC_USERNAME_CLAIM": {Help: "Default: preferred_username.", Width: "full", Info: "Claim shown as the user name."},
+	"OIDC_DISPLAY_NAME":   {Help: "“Sign in with <name>”.", Width: "half", Info: "Name shown on the sign-in button. Default: Single sign-on."},
+	"ADMIN_GROUPS":        {Help: "Comma separated, as the provider names them.", Width: "full"},
+	"OPERATOR_GROUPS":     {Help: "Comma separated, as the provider names them.", Width: "full"},
+	"OIDC_GROUPS_CLAIM":   {Help: "Default: groups.", Width: "half", Info: "Claim in the ID token that lists the user's groups."},
+	"OIDC_USERNAME_CLAIM": {Help: "Default: preferred_username.", Width: "half", Info: "Claim shown as the user name."},
 }
 
 // sysFieldCopy is the copy of a setting; one without an entry (a new field) falls back to the
@@ -578,6 +626,16 @@ func sysLabel(r sysRow) string {
 		return l
 	}
 	return r.Label
+}
+
+// sysKeyLabel is the label of a setting as the page draws it (sysLabel for a key): the card's own wording, else the
+// sysconfig label. The dialog that asks to confirm a change names the setting by it.
+func sysKeyLabel(key string) string {
+	if l := sysFieldCopy(key).Label; l != "" {
+		return l
+	}
+	f, _ := sysconfig.Lookup(key)
+	return f.Label
 }
 
 // sysChecked lists the choices of a list setting that are on.

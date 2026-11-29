@@ -69,7 +69,7 @@ func TestSystemSettingsMetricsTokenFieldAndLock(t *testing.T) {
 
 	e, _, _, _ = sysEnvFull(t, true, nil, "TASMOFLEET_METRICS_TOKEN=fake-env-token-6")
 	_, body = e.do(t, "GET", "/settings/system", "admin", nil)
-	if strings.Contains(body, `name="v.METRICS_TOKEN"`) || !strings.Contains(body, "TASMOFLEET_METRICS_TOKEN in the container configuration") {
+	if strings.Contains(body, `name="v.METRICS_TOKEN"`) || !strings.Contains(body, "Set outside the app.") {
 		t.Errorf("env token must lock the field:\n%s", body)
 	}
 	if strings.Contains(body, "fake-env-token-6") {
@@ -109,7 +109,7 @@ func TestSystemSettingsStepUpDialogLocal(t *testing.T) {
 	if r.StatusCode != 403 || svc.Snapshot().AdminGroups != nil && strings.Join(svc.Snapshot().AdminGroups, ",") == "root" {
 		t.Fatalf("status %d; nothing may be saved", r.StatusCode)
 	}
-	for _, want := range []string{`<dialog id="stepup" class="udlg stepup"`, `data-autoopen`, `action="/tf/settings/system/stepup?tab=signin"`, `name="current"`, "Changing Admin groups"} {
+	for _, want := range []string{`<dialog id="stepup" class="udlg stepup"`, `data-autoopen`, `action="/tf/settings/system/stepup?tab=signin"`, `name="current"`, "To change"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("dialog lacks %q", want)
 		}
@@ -122,7 +122,7 @@ func TestSystemSettingsStepUpDialogLocal(t *testing.T) {
 		t.Fatalf("wrong password: %d; the dialog must say why and stay open", r.StatusCode)
 	}
 	// The retry no longer carries the refused keys; the dialog must still name what is confirmed.
-	if strings.Contains(body, "<b>Changing </b>") || !strings.Contains(body, "<b>Changing the sign-in settings</b>") {
+	if !strings.Contains(body, "To <b>change the sign-in settings</b>, TasmoFleet") {
 		t.Error("after a wrong password the dialog must still say what the confirmation is for")
 	}
 	r, _ = e.do(t, "POST", "/settings/system/stepup?tab=signin", "admin", url.Values{"csrf": {"tok"}, "current": {"right"}})
@@ -411,7 +411,7 @@ func TestSettingsResetNeedsStepUpAndKeepsInternalRows(t *testing.T) {
 	mem.rows["_setup_done"] = store.SystemSetting{Key: "_setup_done", Value: "1"}
 	mem.rows[sysconfig.LivePausedKey] = store.SystemSetting{Key: sysconfig.LivePausedKey, Value: "1"}
 	r, body := e.do(t, "POST", "/settings/system/reset", "admin", url.Values{"csrf": {"tok"}})
-	if r.StatusCode != 403 || !strings.Contains(body, "<b>Resetting all settings</b>") || !strings.Contains(body, `action="/tf/settings/system/stepup?tab=advanced"`) {
+	if r.StatusCode != 403 || !strings.Contains(body, "To <b>reset all settings</b>, TasmoFleet") || !strings.Contains(body, `action="/tf/settings/system/stepup?tab=advanced"`) {
 		t.Fatalf("without step-up: %d; the dialog must name the reset and come back to Advanced", r.StatusCode)
 	}
 	if _, ok := mem.rows["MQTT_URL"]; !ok {

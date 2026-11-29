@@ -112,7 +112,7 @@ func TestSnapshotDownloadNeedsStepUp(t *testing.T) {
 	if r.StatusCode != 403 || strings.Contains(body, "SQLite format") || r.Header.Get("Content-Disposition") != "" {
 		t.Fatalf("status %d: nothing may be sent before the confirmation", r.StatusCode)
 	}
-	for _, want := range []string{`<dialog id="stepup"`, `data-autoopen`, "Downloading a snapshot of the database", `name="current"`} {
+	for _, want := range []string{`<dialog id="stepup"`, `data-autoopen`, "To <b>download a snapshot of the database</b>, TasmoFleet", `name="current"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("dialog lacks %q", want)
 		}

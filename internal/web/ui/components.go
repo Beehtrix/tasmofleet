@@ -551,8 +551,12 @@ type DialogData struct {
 // StepUpData is the "Confirm it's you" dialog of local account and SSO changes.
 type StepUpData struct {
 	ID, Name, Sub string // who confirms, and how they signed in
-	What          string // the action that needs the confirmation
-	IdP, IdPHref  string // identity provider and its re-authentication route (POST); empty for local accounts
+	// What is the action that needs the confirmation, as a verb phrase: "To <What>, TasmoFleet asks ...". For a change
+	// of one setting give Field and Tab instead: "To change <Field> (<Tab> tab) TasmoFleet asks ...". The dialog is one
+	// sentence, so What is never a gerund ("Changing ...").
+	What         string
+	Field, Tab   string // the first protected setting of a refused save and the Settings tab it sits on; Tab empty: no tab named
+	IdP, IdPHref string // identity provider and its re-authentication route (POST); empty for local accounts
 	// IdPHref empty with an IdP: the re-authentication is the form's own submit (a POST to Action).
 	Local        bool   // a local password is accepted (posted as passwordName() to Action)
 	PasswordName string // the password input's name; empty: "current"
@@ -562,6 +566,15 @@ type StepUpData struct {
 	Error        string
 	Static       bool // drawn open in the flow (style guide), left alone by the scripts
 	Open         bool // the page answers a refused action: dialog.js opens it as a modal at once
+}
+
+// asks is how the dialog says it asks: for the password, or to sign in again at the identity provider (which is what
+// the button below does; a local password is offered next to it).
+func (s StepUpData) asks() string {
+	if s.IdP != "" {
+		return "asks you to sign in with " + s.IdP + " once."
+	}
+	return "asks for your password once."
 }
 
 func (s StepUpData) passwordName() string {

@@ -160,7 +160,7 @@ func usersViewOf(d auth.UsersPageData, now time.Time, nameOf func(subject string
 		}
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
-	v := usersView{D: d, StepUp: stepUpOf(d, now, "Changing users")}
+	v := usersView{D: d, StepUp: stepUpOf(d, now, "change users")}
 	if v.StepUp != nil {
 		for _, u := range users {
 			if u.Subject == d.Self {
@@ -309,7 +309,7 @@ func stepUpOf(d auth.UsersPageData, now time.Time, what string) *ui.StepUpData {
 // (never a password, so only these named fields), the IdP round trip keeps nothing and returns to an
 // empty form.
 func addUserStepUp(d auth.UsersPageData, now time.Time) *ui.StepUpData {
-	s := stepUpOf(d, now, "Adding a user")
+	s := stepUpOf(d, now, "add a user")
 	if s == nil || !d.StepUpOpen {
 		return nil
 	}
@@ -720,7 +720,7 @@ func userDetailViewOf(d auth.UserDetailData, now time.Time, nameOf func(subject 
 			v.ReasonIDs[l] = udReasonID(i)
 		}
 	}
-	if s := stepUpOf(list, now, "Changing "+possessive(v.Title)+" account"); s != nil {
+	if s := stepUpOf(list, now, "change "+possessive(v.Title)+" account"); s != nil {
 		if s.IdP != "" {
 			s.Fields = []ui.KVRow{{Key: "next", Value: detailPath(u)}}
 		}

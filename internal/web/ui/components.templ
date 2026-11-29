@@ -1024,7 +1024,16 @@ templ StepUp(s StepUpData) {
 				@Avatar(s.Name, s.Name)
 				<div><h2 id={ s.ID + "-h" }>Confirm it’s you</h2><div class="stepup-sub">{ s.Sub }</div></div>
 			</div>
-			<p class="udlg-body"><b>{ s.What }</b> is an admin action. Sign in again to continue; you won’t be asked again for 5 minutes.</p>
+			<p class="udlg-body">
+				if s.Field != "" && s.Tab != "" {
+					To change <b>{ s.Field }</b> ({ s.Tab } tab) TasmoFleet { s.asks() }
+				} else if s.Field != "" {
+					To change <b>{ s.Field }</b>, TasmoFleet { s.asks() }
+				} else {
+					To <b>{ s.What }</b>, TasmoFleet { s.asks() }
+				}
+				You will not be asked again for 5 minutes.
+			</p>
 			if s.IdP != "" && s.IdPHref != "" {
 				@Button(Btn{Label: "Re-authenticate with " + s.IdP, Kind: "primary", Tall: true, Type: "submit", FormAction: s.IdPHref, NoValidate: true})
 			} else if s.IdP != "" {

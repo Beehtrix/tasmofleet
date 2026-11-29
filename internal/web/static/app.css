@@ -12110,6 +12110,11 @@ a.bk-namelink:hover {
   font: 500 var(--fs-ui) var(--font-sans);
   color: var(--color-text-2);
 }
+/* the technical name of a setting after its label ("Issuer URL"): meta size, no new colour (#1116) */
+.lbl-term {
+  font-size: var(--fs-meta);
+  color: var(--color-text-3);
+}
 .meta {
   margin-left: auto;
   display: flex;
@@ -12205,6 +12210,15 @@ a.bk-namelink:hover {
 }
 .sf.w-xs .in.ro {
   max-width: 120px;
+}
+/* a setting the container configuration fixes: its value as plain text, "Set outside the app." under it (#1116) */
+.sf-ro {
+  display: flex;
+  align-items: center;
+  min-height: var(--ctl);
+  color: var(--color-text);
+  font-size: var(--fs-ui);
+  overflow-wrap: anywhere;
 }
 .sopt {
   min-height: 0;

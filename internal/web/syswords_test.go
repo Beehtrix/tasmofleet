@@ -277,7 +277,7 @@ func TestRestartBannerNamesTheContainerAndBothValues(t *testing.T) {
 	banner := page[i : i+strings.Index(page[i:], "</ul>")]
 	for _, want := range []string{
 		"Firmware base URL: running not set, stored http://192.168.1.10",
-		"Issuer URL: running not set, stored https://idp.example.test/o/tf/",
+		"Sign-in provider address: running not set, stored https://idp.example.test/o/tf/",
 		"Client secret: a new value is stored",
 		// the page shows this setting as a switch, so the banner says on and off, never Go's false and true
 		"Accept single-source files: running off, stored on",

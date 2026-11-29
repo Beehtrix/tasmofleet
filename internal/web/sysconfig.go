@@ -136,7 +136,6 @@ type sysPage struct {
 	Discovery    sysDiscovery
 	Storage      *sysStorage // Backups tab: storage summary and orphans (N9); nil without them
 	Resetting    bool        // the step-up dialog is for "Reset settings…"
-	StepUpWhat   string      // what the step-up dialog says it is for, when it is not a settings save
 	PW           *pwCard     // MQTT tab: the devices' passwords (counts, devices without one); nil without the fleet service
 	Topics       *topicsCard // MQTT tab: the Topic check card (#1047); nil without the source
 	Fleet        *fleetView  // the Devices, Backups page: the last run and the device table (filled by backupsRender)
@@ -157,7 +156,8 @@ func (h *handler) sysStepUp(r *http.Request) sysconfig.StepUp {
 
 func (h *handler) sysData(r *http.Request, posted map[string]string, errs map[string]string) sysPage {
 	svc := h.d.SysConfig
-	p := sysPage{Base: httpBase(r), CSRF: h.d.Guard.CSRFToken(r), ReadOnly: svc.ReadOnly(), Skipped: svc.Skipped(), Refused: errs}
+	p := sysPage{Base: httpBase(r), CSRF: h.d.Guard.CSRFToken(r), Skipped: svc.Skipped(), Refused: errs}
+	p.ReadOnly = append(svc.ReadOnly(), sysLockedRows(svc.State())...)
 	rows := map[string]sysRow{}
 	discoveryOn, hasMQTTPassword := false, false
 	for _, st := range svc.State() {
@@ -272,20 +272,20 @@ func (h *handler) sysStepUpData(r *http.Request, p sysPage) ui.StepUpData {
 	if pr.Method == "oidc" {
 		sub = "Signed in with " + h.idpName()
 	}
-	var labels []string
-	for _, k := range p.StepUpKeys {
-		if f, ok := sysconfig.Lookup(k); ok {
-			labels = append(labels, f.Label)
-		}
-	}
-	what := "Changing the sign-in settings" // a failed password confirmation no longer knows the keys
-	switch {
-	case p.StepUpWhat != "":
-		what = p.StepUpWhat
+	// The dialog reads "To change <field> (<Tab> tab) TasmoFleet asks ..." for a settings save, and "To <what>, TasmoFleet
+	// asks ..." for an action that changes no field. A failed password confirmation no longer knows the keys, so
+	// the page it comes back to says what it is for.
+	var field, tab string
+	what := "change the sign-in settings"
+	switch first, found := sysStepUpFirst(p.StepUpKeys); {
 	case p.Resetting:
-		what = "Resetting all settings"
-	case len(labels) > 0:
-		what = "Changing " + strings.Join(labels, ", ")
+		what = "reset all settings"
+	case found:
+		field, tab = first.Field, first.Tab
+	case p.Active == sysSnapshotsSlug:
+		what = snapStepUpWhat
+	case p.Active == sysBackupsSlug:
+		what = "continue"
 	}
 	back := sysTabPath(p.Active) + "&restore=1"
 	keyQuery := ""
@@ -299,7 +299,7 @@ func (h *handler) sysStepUpData(r *http.Request, p sysPage) ui.StepUpData {
 			back += keyQuery
 		}
 	}
-	d := ui.StepUpData{ID: "stepup", Name: name, Sub: sub, What: what,
+	d := ui.StepUpData{ID: "stepup", Name: name, Sub: sub, What: what, Field: field, Tab: tab,
 		CSRF: p.CSRF, Next: back, Open: true, Error: p.StepUpErr}
 	if h.stepUpKind(r) == stepUpOIDC {
 		d.IdP, d.IdPHref, d.Action = h.idpName(), p.Base+"/oidc/stepup", p.Base+"/oidc/stepup"
@@ -636,8 +636,8 @@ func (h *handler) sysOutcome(w http.ResponseWriter, r *http.Request, posted map[
 		// The dialog sits over the tab of the first protected setting and comes back to it (sysStepUpData reads
 		// Active), not over the tab the save was sent from: all tabs are one form (#1113). Snapshots and Backups
 		// stay their own pages.
-		if tab := sysStepUpTab(need.Keys); tab != "" && !onSnapshots(r) && !onBackups(r) {
-			p.Active = tab
+		if first, found := sysStepUpFirst(need.Keys); found && first.Slug != "" && !onSnapshots(r) && !onBackups(r) {
+			p.Active = first.Slug
 		}
 		if need.Possible {
 			p.NeedStepUp = true // the dialog says what happens; nothing was saved
@@ -664,7 +664,7 @@ const mqttTestHelp = "Tries one connection with the values above and saves nothi
 const sysIssuerFilled = "v.OIDC_ISSUER!="
 
 // ssoTestHelp names what the sign-in test needs, so a button that is off says why (#1115).
-const ssoTestHelp = "Needs the issuer URL above. Saves nothing."
+const ssoTestHelp = "Needs the sign-in provider address above. Saves nothing."
 
 // sysTestFragment answers the script-driven test button (HX-Request) with only the test row. The
 // page stays as it is, so a password typed into the form survives the test and reaches the save
@@ -1165,13 +1165,49 @@ func sysEnvNames(keys []string) []string {
 	return out
 }
 
-// sysLockedHelp is the help of a setting the container configuration fixes: which variable to change,
-// or, when the lock comes from the issuer or client secret partner, why it is locked and what to add.
+// sysLockedHelp is the help of a setting the container configuration fixes. It names no variable: that is in the table
+// of container settings on Advanced (sysLockedRows). A setting locked only by its partner (the issuer and the client
+// secret lock together) is set by nothing outside the app, so "Set outside the app." would be untrue: the line says what
+// to do instead, in the same words for either partner. The variables are in the info popover (LockNote).
 func sysLockedHelp(row sysRow) string {
-	if row.LockNote != "" {
-		return row.LockNote
+	switch {
+	case row.LockNote == "":
+		return "Set outside the app."
+	case row.Key == "OIDC_ISSUER":
+		return "The client secret is set outside the app, so the sign-in provider address must be set there too. Until then single sign-on is off."
+	default:
+		return "The sign-in provider address is set outside the app, so the client secret must be set there too. Until then single sign-on is off."
 	}
-	return sysEnvName(row.Key) + " in the container configuration."
+}
+
+// sysLockedInfo is the text behind the info button of a locked setting: its own, and the reason a lock the environment
+// did not set directly holds (the issuer and the client secret lock together), which names the variable to add.
+func sysLockedInfo(row sysRow) string {
+	info := sysFieldCopy(row.Key).Info
+	if row.LockNote != "" {
+		return strings.TrimSpace(info + " " + row.LockNote)
+	}
+	return info
+}
+
+// sysLockedRows are the settings the environment fixes, as rows of the table of container settings: a variable the
+// operator set is there, with its value as the Settings page shows it (a secret as stars, a URL without credentials,
+// both from State), so the field that says "Set outside the app." leaves no question about where to change it. The
+// rows follow State on every render: a variable removed from the environment is a row less at the next start. A lock only
+// the partner holds (LockNote) is no row: nothing in the container sets that variable.
+func sysLockedRows(states []sysconfig.FieldState) []sysconfig.Row {
+	var out []sysconfig.Row
+	for _, st := range states {
+		if !st.Locked || st.LockNote != "" { // a lock only the partner holds sets nothing in the container
+			continue
+		}
+		v := st.Value
+		if st.Secret && st.HasValue {
+			v = "***"
+		}
+		out = append(out, sysconfig.Row{Key: st.Key, Value: v, Secret: st.Secret})
+	}
+	return out
 }
 
 // sysSetWord says whether a secret from the environment has a value, never the value.

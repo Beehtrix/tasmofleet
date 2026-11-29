@@ -35,7 +35,7 @@ test("download: password first, then a SQLite file; the key only inside a .tar w
   await card.getByRole("button", { name: "Download snapshot" }).click();
   const stepup = page.locator("dialog#stepup");
   await expect(stepup).toBeVisible();
-  await expect(stepup).toContainText("Downloading a snapshot of the database");
+  await expect(stepup).toContainText("To download a snapshot of the database, TasmoFleet asks for your password once.");
   await stepup.getByLabel("Password").fill("e2e-fake-password-1");
   await stepup.getByRole("button", { name: "Confirm" }).click();
   await expect(page).toHaveURL(/\/settings\/system\/snapshots/);

@@ -50,7 +50,8 @@ func sysEnvStored(t *testing.T, rows map[string]store.SystemSetting, extraEnv ..
 // prefixed name, or they set a variable that does nothing. The page is rendered with every sign-in
 // setting fixed by the environment and nothing stored, and no key of the configuration may appear in
 // its text without the prefix: not in a locked field's help, not in "Needs ...", not in the
-// "Set by the container" card, not in a field's info text.
+// "Set by the container" card, not in a field's info text. The locked field itself names no variable (#1116: the table on
+// Advanced does, and it must use the prefixed name).
 func TestSettingsPageNamesVariablesOnlyWithThePrefix(t *testing.T) {
 	var env []string
 	for _, k := range config.Keys() {
@@ -63,8 +64,8 @@ func TestSettingsPageNamesVariablesOnlyWithThePrefix(t *testing.T) {
 	e := sysEnvStored(t, map[string]store.SystemSetting{}, env...)
 	_, page := e.do(t, "GET", "/settings/system", "admin", nil)
 	text := pageText(page)
-	if !strings.Contains(text, "TASMOFLEET_METRICS_TOKEN in the container configuration") {
-		t.Errorf("a locked field must name the prefixed variable:\n%s", fieldHTML(t, page, "METRICS_TOKEN"))
+	if !strings.Contains(text, "TASMOFLEET_METRICS_TOKEN") || strings.Contains(fieldHTML(t, page, "METRICS_TOKEN"), "TASMOFLEET_") {
+		t.Errorf("the table of container settings must name the prefixed variable and the locked field none:\n%s", fieldHTML(t, page, "METRICS_TOKEN"))
 	}
 	for _, k := range config.Keys() {
 		bare := regexp.MustCompile(`(^|[^A-Za-z0-9_])` + k.Key + `([^A-Za-z0-9_]|$)`)

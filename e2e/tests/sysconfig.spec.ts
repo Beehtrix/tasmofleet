@@ -238,7 +238,7 @@ test("reset settings: one confirmation, then the step-up, then the defaults", as
 
   const stepup = page.locator("dialog#stepup");
   await expect(stepup).toBeVisible();
-  await expect(stepup).toContainText("Resetting all settings");
+  await expect(stepup).toContainText("To reset all settings, TasmoFleet asks for your password once.");
   await stepup.getByLabel("Password").fill("e2e-fake-password-1");
   await stepup.getByRole("button", { name: "Confirm" }).click();
   await expect(page).toHaveURL(/tab=advanced/);

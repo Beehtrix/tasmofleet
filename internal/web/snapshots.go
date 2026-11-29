@@ -68,13 +68,17 @@ func snapIsHeader(r *http.Request) bool {
 	return p.Method == "header"
 }
 
+// snapStepUpWhat is what the confirmation on the Snapshots page is for: a download changes no field, so the dialog
+// says the whole action ("To download a snapshot of the database, TasmoFleet asks ..."), after a wrong password too.
+const snapStepUpWhat = "download a snapshot of the database"
+
 // snapStepUp asks for the password (local account) or a new sign-in at the identity provider
 // before a snapshot leaves the server; same confirmation as for the sign-in settings (five
 // minutes per session, package auth). A proxy-header principal cannot do that, so it confirms on
 // a page with a checkbox (ack=1 in a CSRF-protected POST). It answers the page and returns false
 // when the download must not go ahead yet. action is the POST path (without the base) the
 // confirmation posts to, fields its hidden values.
-func (h *handler) snapStepUp(w http.ResponseWriter, r *http.Request, what, action string, fields ...confirmField) bool {
+func (h *handler) snapStepUp(w http.ResponseWriter, r *http.Request, action string, fields ...confirmField) bool {
 	if snapIsHeader(r) {
 		if r.Method == http.MethodPost && r.PostForm.Get("ack") == "1" {
 			return true
@@ -91,7 +95,7 @@ func (h *handler) snapStepUp(w http.ResponseWriter, r *http.Request, what, actio
 		return true
 	}
 	p := h.sysData(r, nil, nil)
-	p.Active, p.NeedStepUp, p.StepUpWhat = sysSnapshotsSlug, true, what
+	p.Active, p.NeedStepUp = sysSnapshotsSlug, true // the dialog says what it is for from the page (snapStepUpWhat)
 	h.sysRender(w, r, http.StatusForbidden, p)
 	return false
 }
@@ -125,7 +129,7 @@ func (h *handler) snapDownload(w http.ResponseWriter, r *http.Request) {
 	if withKey {
 		fields = append(fields, confirmField{"include_key", "1"})
 	}
-	if !h.snapStepUp(w, r, "Downloading a snapshot of the database", sysPath+"/snapshot", fields...) {
+	if !h.snapStepUp(w, r, sysPath+"/snapshot", fields...) {
 		return
 	}
 	ex, err := h.d.Snapshots.Export(r.Context(), withKey)
@@ -205,7 +209,7 @@ func (h *handler) snapStoredDownload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !h.snapStepUp(w, r, "Downloading a snapshot of the database", snapPath+"/"+name+"/download") {
+	if !h.snapStepUp(w, r, snapPath+"/"+name+"/download") {
 		return
 	}
 	f, in, err := h.d.Snapshots.Open(name)
