@@ -48,7 +48,7 @@ test("a GroupTopic equal to another device's Topic shows on the Topic check card
   await page.getByRole("button", { name: "Send" }).click();
   // the device's answer (all four group topics) lands in the console's log
   const confirm = page.getByRole("button", { name: "Confirm and send" });
-  const sent = page.getByRole("log", { name: "Console output" }).getByText(`"GroupTopic2":"${lampTopic}"`);
+  const sent = page.getByRole("log", { name: "Console output" }).getByText(`"GroupTopic2": "${lampTopic}"`);
   await expect(confirm.or(sent).first()).toBeVisible({ timeout: 30_000 });
   if (await confirm.isVisible()) await confirm.click();
   await expect(sent.first()).toBeVisible({ timeout: 30_000 });

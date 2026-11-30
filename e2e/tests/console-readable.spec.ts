@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { lowContrast, ratio, textRuns } from "../support/contrast";
+import { smallTargets } from "../support/layout";
 import { test, expect } from "../support/fixtures";
 import { App, Devenv, startApp, startDevenv, writeTasmoAdminDir } from "../support/stack";
 
@@ -176,3 +177,17 @@ test("a JSON reply folds, a quick button says what it does and Power TOGGLE says
   await expect(body).toBeVisible();
   expect(await body.innerText()).toContain("\n  ");
 });
+
+// On a phone every button is a 44 px target (design-system.md: chips are 28 px with a pointer and --ctl-sm on phones).
+// The quick buttons were 44 px on the page and became 28 px when they moved into the panel; the mobile-density guard
+// does not visit the console tab, so this is where it is held. Clear history only shows after a command was sent.
+for (const scheme of ["light", "dark"] as const) {
+  test(`every button and link of the console is a 44 px target at 375px ${scheme}`, async ({ page }) => {
+    await openConsole(page, 375, scheme);
+    await page.locator(".console-quick button[value='Status 5']").click();
+    await expect(page.locator(".console-line.is-reply")).toBeVisible();
+    await expect(page.locator(".console-histlink")).toBeVisible();
+    const small = (await smallTargets(page)).filter((t) => /console/.test(t));
+    expect(small, "console targets under 44 px").toEqual([]);
+  });
+}

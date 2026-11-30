@@ -40,7 +40,7 @@ test("a change and a switch of a device on TasmoFleet's broker go over MQTT firs
   await expect(page.getByText(/Console · MQTT \+ HTTP/)).toBeVisible();
   await page.getByRole("textbox", { name: "Command" }).fill("TelePeriod 130");
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("log", { name: "Console output" }).getByText('"TelePeriod":130').first()).toBeVisible();
+  await expect(page.getByRole("log", { name: "Console output" }).getByText('"TelePeriod": 130').first()).toBeVisible();
 
   await page.goto(app.url + "/devices");
   const row = page.getByRole("row").filter({ hasText: "lamp-1m" });

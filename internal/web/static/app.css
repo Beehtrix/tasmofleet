@@ -8988,6 +8988,16 @@ tr.is-saved > td {
 .console .console-histlink[hidden] {
   display: none;
 }
+/* chips and the small buttons are 28 px with a pointer and a phone target (--ctl-sm) on phones, as everywhere else */
+@media (max-width: 44.99rem) {
+  .console .console-clear,
+  .console .console-histlink {
+    height: var(--ctl-sm);
+  }
+  .btn.console-chip {
+    min-height: var(--ctl-sm);
+  }
+}
 
 /* settings tab and edit form: one card, label-above fields in columns of at least 260 px */
 .devform {
