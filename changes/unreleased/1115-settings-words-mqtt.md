@@ -1,5 +1,0 @@
----
-section: Changed
-user: MQTT, notifications and discovery settings read in plain words, and the broker looks the same in the setup and in Settings
----
-Settings in plain words for MQTT, Notifications and discovery (#1115): the connection tests answer in sentences ("Connected to tcp://broker:1883 as tasmofleet", "Could not connect: ...", "Could not reach the sign-in provider: ...") instead of "MQTT connection test: failed: ...", a refused broker address says what is wrong with it (a loopback address is not used by the test), and the sign-in test is one button, "Test sign-in provider", that stays off while the issuer is empty. The setup and Settings draw the broker the same way (one label, "Broker host", TLS as a switch, and "Leave empty to poll devices over HTTP"). The topic field is "Topic pattern". Each webhook format shows a one-line example under the select instead of a long help text, "Blocked by this browser" is said once (by the Browser card), the channels say "Send a test", "Send by e-mail", "Sender" and "Send to", and the discovery card names Add devices, prints no topic wildcard and hides the scan fields while the scan is off.
