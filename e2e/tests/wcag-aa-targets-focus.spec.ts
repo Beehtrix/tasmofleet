@@ -287,11 +287,13 @@ test("the name of a device is shown in full under the text-spacing override (WCA
     sheet.replaceSync("* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; }");
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   });
-  await link.evaluate((a) => {
+  // one evaluate: the live table refresh can replace the row between two calls, and a detached link measures nothing
+  // (nightly 46327367114: lineHeight "" gave NaN lines). scrollHeight is the height of all the text, also of what a
+  // clamp or overflow hides.
+  const box = await link.evaluate((a) => {
     a.textContent = "Workshop ceiling lights north east corner relays, west wall spotlight controller and the long cable run to the garage";
+    return { text: a.textContent.length, scroll: a.scrollHeight, client: a.clientHeight, lines: Math.round(a.scrollHeight / parseFloat(getComputedStyle(a).lineHeight)) };
   });
-  // scrollHeight is the height of all the text, also of what a clamp or overflow hides
-  const box = await link.evaluate((a) => ({ text: a.textContent!.length, scroll: a.scrollHeight, client: a.clientHeight, lines: Math.round(a.scrollHeight / parseFloat(getComputedStyle(a).lineHeight)) }));
   expect(box.text, "a long name").toBeGreaterThan(48);
   expect(box.lines, "the spacing makes the name longer than the two lines the clamp showed").toBeGreaterThanOrEqual(3);
   expect(box.scroll, "no part of the name is cut off").toBeLessThanOrEqual(box.client);
