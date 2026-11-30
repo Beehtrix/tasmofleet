@@ -44,6 +44,7 @@ type consoleData struct {
 	ACLNotice bool
 	Token     string
 	Reply     string
+	Echo      []string // plain lines that follow the reply (relayEcho)
 	Error     string
 	// HistoryAdd is the command the browser may keep for Arrow Up, set after the policy let it
 	// through (see historyText).
@@ -85,17 +86,27 @@ func (h *handler) consoleHistory(r *http.Request, id model.DeviceID) []historyRo
 
 // quickCommands are the console's quick commands (prototype, D9: Status 5 instead of Status 0,
 // which automated code never sends). Each is checked by the command policy like a typed one.
-var quickCommands = []string{"Status 5", "Power TOGGLE", "Status 11", "TelePeriod 300", restartCommand}
+//
+// Hint says in a few words what the command does, so a click is never a guess (#1121). Restart 1 has none: its
+// confirmation says what it does.
+var quickCommands = []struct{ Cmd, Hint string }{
+	{"Status 5", "network"},
+	{"Power TOGGLE", "switch the relay"},
+	{"Status 11", "state"},
+	{"TelePeriod 300", "report every 5 min"},
+	{restartCommand, ""},
+}
 
 // quickOf turns the quick commands into the console's buttons. Restart 1 leads to the confirmation of the header's
 // Restart (its dialog, or its page without JavaScript) and is offered to whoever gets that button: the restart
 // routes are admin-only, so an operator has no chip (the typed line is the way for them, as before).
 func quickOf(t deviceTabs) []ui.QuickCmd {
 	var out []ui.QuickCmd
-	for _, c := range quickCommands {
+	for _, q := range quickCommands {
+		c := q.Cmd
 		switch {
 		case c != restartCommand:
-			out = append(out, ui.QuickCmd{Command: c})
+			out = append(out, ui.QuickCmd{Command: c, Hint: q.Hint})
 		case !t.CanRestart:
 		case t.restartWhy() != "":
 			out = append(out, ui.QuickCmd{Command: c, Why: t.restartWhy(), WhyID: t.describedBy()})
@@ -138,6 +149,9 @@ func consoleLines(data consoleData, since, now time.Time) []ui.ConsoleLine {
 	switch {
 	case data.Reply != "":
 		out = append(out, ui.ConsoleLine{Time: tm, Datetime: dt, Text: data.Reply, Kind: "reply"})
+		for _, e := range data.Echo {
+			out = append(out, ui.ConsoleLine{Time: tm, Datetime: dt, Text: e, Kind: "echo"})
+		}
 	case data.Error != "":
 		out = append(out, ui.ConsoleLine{Time: tm, Datetime: dt, Text: data.Error, Kind: "alert"})
 	}
@@ -414,7 +428,7 @@ func (h *handler) consoleSend(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		// Sent: the box is empty for the next command (it keeps the text only for a correction).
-		data.Reply, data.Input = compactJSON(raw), ""
+		data.Reply, data.Input, data.Echo = prettyJSON(raw), "", relayEcho(raw)
 	}
 	h.renderConsole(w, r, status, d, data)
 }
@@ -431,14 +445,27 @@ func historyText(cmd string) string {
 	return canon
 }
 
-// compactJSON is a device reply on one console line; anything unparsable is shown as is. The
-// page escapes it either way.
-func compactJSON(raw json.RawMessage) string {
-	var buf bytes.Buffer
-	if err := json.Compact(&buf, raw); err != nil {
-		return string(raw)
+// relayEcho says in words which relay a reply reports and its state (#1121): "Relay 1 is now on". It reads the
+// reply, not the command: only a reply whose top-level keys are all relay states (POWER is relay 1, POWERn relay n,
+// as relayStates reads them) gets a line, so typed Power2 ON is covered as well as the Power TOGGLE chip, and the
+// nested POWER of a Status 11 reply is not. A state other than ON or OFF (a custom state text) is not guessed at.
+func relayEcho(raw json.RawMessage) []string {
+	var m map[string]string
+	if json.Unmarshal(raw, &m) != nil || len(m) == 0 {
+		return nil
 	}
-	return buf.String()
+	for k, v := range m {
+		if len(relayStates(model.Health{Power: map[string]string{k: v}})) != 1 {
+			return nil
+		}
+	}
+	var out []string
+	for _, r := range relayStates(model.Health{Power: m}) {
+		if state := strings.ToLower(r.State); state == "on" || state == "off" {
+			out = append(out, "Relay "+strconv.Itoa(r.N)+" is now "+state)
+		}
+	}
+	return out
 }
 
 // prettyJSON indents a device reply; anything unparsable is shown as is.

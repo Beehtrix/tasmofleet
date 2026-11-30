@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -487,6 +488,61 @@ func TestBackupStatusFollowsTheBar(t *testing.T) {
 	}
 }
 
+// Why (#1121): a Status 11 reply was one 700 px wrapped line nobody could read. A JSON reply is indented, and the
+// panel keeps it collapsible with a native details element (no script: it works with JavaScript off): the first line
+// is the summary, the rest the body. It starts open so the answer is seen at once. A reply that is not JSON, or that
+// has one line, is shown as it is, and device output stays escaped text either way.
+func TestConsoleJSONReplyIsIndentedAndCollapsible(t *testing.T) {
+	e := cmdEnv(t, &fakeCmd{reply: `{"StatusSTS":{"Uptime":"1T00:00:00","Wifi":{"RSSI":62}}}`})
+	_, body := e.do(t, "POST", "/devices/1/console", "admin", url.Values{"csrf": {"tok"}, "command": {"Status 11"}})
+	want := `<details class="console-reply" open><summary>{</summary><span class="console-reply-body">` +
+		"  &#34;StatusSTS&#34;: {\n    &#34;Uptime&#34;: &#34;1T00:00:00&#34;,\n    &#34;Wifi&#34;: {\n      &#34;RSSI&#34;: 62\n    }\n  }\n}</span></details>"
+	if !strings.Contains(strings.NewReplacer("> <", "><", "> </", "></", "<wbr>", "").Replace(body), want) {
+		t.Errorf("the reply is not an open details with an indented body:\n%s", body)
+	}
+
+	e = cmdEnv(t, &fakeCmd{reply: `not json <b>bold</b>`})
+	_, body = e.do(t, "POST", "/devices/1/console", "admin", url.Values{"csrf": {"tok"}, "command": {"Status 11"}})
+	if strings.Contains(body, `class="console-reply"`) || strings.Contains(body, "<b>bold") || !strings.Contains(body, "not json &lt;b&gt;bold&lt;/b&gt;") {
+		t.Errorf("a reply that is not JSON is shown as it is, escaped, with no details:\n%s", body)
+	}
+	e = cmdEnv(t, &fakeCmd{reply: `{}`})
+	_, body = e.do(t, "POST", "/devices/1/console", "admin", url.Values{"csrf": {"tok"}, "command": {"Status 11"}})
+	if strings.Contains(body, `class="console-reply"`) {
+		t.Errorf("a one-line reply has nothing to collapse:\n%s", body)
+	}
+}
+
+// Why (#1121): "Power TOGGLE" flips a relay with one click and the reply, {"POWER":"ON"}, never said which relay or
+// what state the person now has. The console says it in a plain line under the reply. The rule is about the reply,
+// not the command: any reply that holds nothing but relay states (POWER is relay 1, POWERn relay n) gets the line, and
+// a reply that merely contains a POWER somewhere deeper (Status 11) gets none, as does an error. A state that is not ON
+// or OFF (a custom state text) is not guessed at.
+func TestConsolePowerReplyNamesTheRelayState(t *testing.T) {
+	for _, c := range []struct{ name, reply, want, not string }{
+		{"relay 1", `{"POWER":"ON"}`, "Relay 1 is now on", ""},
+		{"relay 2", `{"POWER2":"OFF"}`, "Relay 2 is now off", ""},
+		{"several relays", `{"POWER1":"ON","POWER2":"OFF"}`, "Relay 1 is now on", "Relay 2 is now on"},
+		{"nested in a status", `{"StatusSTS":{"POWER":"ON"}}`, "", "is now"},
+		{"a custom state text", `{"POWER":"Open"}`, "", "is now"},
+		{"mixed with other keys", `{"POWER":"ON","Heap":24}`, "", "is now"},
+	} {
+		e := cmdEnv(t, &fakeCmd{reply: c.reply})
+		_, body := e.do(t, "POST", "/devices/1/console", "admin", url.Values{"csrf": {"tok"}, "command": {"Power TOGGLE"}})
+		if c.want != "" && !strings.Contains(body, c.want) {
+			t.Errorf("%s: %q missing:\n%s", c.name, c.want, body)
+		}
+		if c.not != "" && strings.Contains(body, c.not) {
+			t.Errorf("%s: %q must not be there:\n%s", c.name, c.not, body)
+		}
+	}
+	e := cmdEnv(t, &fakeCmd{reply: `{"POWER":"ON"}`, runErr: errors.New("timeout")})
+	_, body := e.do(t, "POST", "/devices/1/console", "admin", url.Values{"csrf": {"tok"}, "command": {"Power TOGGLE"}})
+	if strings.Contains(body, "is now") {
+		t.Errorf("a failed command has no reply and no echo:\n%s", body)
+	}
+}
+
 // Why: the reply of a device is mostly one long JSON line without spaces. It must wrap inside the
 // console (QA: it ran past the pane edge and was cut off, on a phone worse), keeping its spacing;
 // it must not scroll the page or hide the end of the line. In the v2 console it is the reply line
@@ -494,7 +550,7 @@ func TestBackupStatusFollowsTheBar(t *testing.T) {
 func TestConsoleReplyWrapsInsidePanel(t *testing.T) {
 	e := cmdEnv(t, &fakeCmd{reply: `{"StatusFWR":{"Version":"16.1.0(release-tasmota)"}}`})
 	_, body := e.do(t, "POST", "/devices/1/console", "admin", url.Values{"csrf": {"tok"}, "command": {"Status 2"}})
-	if !strings.Contains(body, `class="console-line is-reply" data-visual-mask="console-reply"`) || !strings.Contains(body, `{&#34;StatusFWR&#34;:{&#34;Version&#34;:&#34;16.1.0(release-tasmota)&#34;}}`) {
+	if !strings.Contains(body, `class="console-line is-reply" data-visual-mask="console-reply"`) || !strings.Contains(body, `&#34;Version&#34;: &#34;16.1.0(release-tasmota)&#34;`) {
 		t.Errorf("console:\n%s", body)
 	}
 	css, err := os.ReadFile("static/app.css")

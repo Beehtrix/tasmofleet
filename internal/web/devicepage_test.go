@@ -251,7 +251,7 @@ func TestConsoleQuickCommandsAndClear(t *testing.T) {
 	e.aud.Record(t.Context(), model.AuditEvent{At: old, Actor: "oidc:olli", Action: "command.send", Target: "device:1", Detail: `{"command":"Status 2"}`, Result: "ok"})
 	_, body := e.do(t, "GET", "/devices/1/console", "operator", nil)
 	for _, q := range []string{"Status 5", "Power TOGGLE", "Status 11", "TelePeriod 300"} {
-		if !strings.Contains(body, `name="command" value="`+q+`">`+q+`</button>`) {
+		if !strings.Contains(body, `name="command" value="`+q+`">`+q) {
 			t.Errorf("quick command %q missing", q)
 		}
 	}
@@ -281,6 +281,37 @@ func TestConsoleQuickCommandsAndClear(t *testing.T) {
 	_, sent := e.do(t, "POST", "/devices/1/console", "operator", url.Values{"csrf": {"tok"}, "command": {"Status 11"}, "since": since["since"]})
 	if strings.Contains(sent, "› Status 2") || !strings.Contains(sent, `data-visual-mask="console-reply"`) {
 		t.Errorf("after a send the cleared lines stay hidden and the reply follows:\n%s", sent)
+	}
+}
+
+// Why (#1121): a row of bare commands ("Status 11", "TelePeriod 300") tells an ordinary user nothing about what a click
+// does, and "Power TOGGLE" flips a relay on one click. Each chip names what it does next to the command. What the chip
+// sends stays the command alone (value=), so the hint is only a label. The chips sit inside the panel, above the prompt:
+// below it they were cut off by the status bar at 1280x900. Restart 1 keeps its confirmation.
+func TestConsoleQuickButtonsSayWhatTheyDo(t *testing.T) {
+	e := cmdEnv(t, &fakeCmd{reply: `{}`})
+	hints := map[string]string{
+		"Status 5":       "network",
+		"Power TOGGLE":   "switch the relay",
+		"Status 11":      "state",
+		"TelePeriod 300": "report every 5 min",
+	}
+	for _, role := range []string{"operator", "admin"} {
+		_, body := e.do(t, "GET", "/devices/1/console", role, nil)
+		for cmd, hint := range hints {
+			re := regexp.MustCompile(`name="command" value="` + regexp.QuoteMeta(cmd) + `">` + regexp.QuoteMeta(cmd) + `\s*<span class="console-chip-hint">· ` + regexp.QuoteMeta(hint) + `</span></button>`)
+			if !re.MatchString(body) {
+				t.Errorf("%s: the %q chip does not say %q:\n%s", role, cmd, hint, body)
+			}
+		}
+		panel, quick, prompt := strings.Index(body, `class="console"`), strings.Index(body, `class="console-quick"`), strings.Index(body, `class="console-form"`)
+		if panel < 0 || panel >= quick || quick >= prompt {
+			t.Errorf("%s: the quick buttons must sit inside the panel above the prompt (panel %d, quick %d, prompt %d)", role, panel, quick, prompt)
+		}
+	}
+	_, adm := e.do(t, "GET", "/devices/1/console", "admin", nil)
+	if strings.Contains(adm, `value="Restart 1"`) || !strings.Contains(adm, `href="/tf/devices/1/restart"`) {
+		t.Errorf("Restart 1 must stay a link to the confirmation, not a one-click send:\n%s", adm)
 	}
 }
 

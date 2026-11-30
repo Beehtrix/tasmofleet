@@ -1205,8 +1205,9 @@ templ AuthCard(base, version, host string) {
 	</div>
 }
 
-// Console is the device console: a dark panel with timestamped lines and the prompt, the quick
-// commands below it. Quick commands are submit buttons that send their command (no JavaScript).
+// Console is the device console: a dark panel with timestamped lines, the quick commands and the prompt. Quick
+// commands are submit buttons that send their command (no JavaScript). A reply of several lines (a device's JSON,
+// indented) is a native details element, open, whose summary is its first line.
 templ Console(c ConsoleData) {
 	<div class="console" if c.HistoryAdd != "" { data-history-add={ c.HistoryAdd } }>
 		<div class="console-head">
@@ -1217,7 +1218,8 @@ templ Console(c ConsoleData) {
 				<button type="button" class="console-clear">Clear</button>
 			}
 		</div>
-		<div class="console-lines" role="log" aria-label="Console output" tabindex="0">
+		<p class="console-sub" id="console-sub">Send a command straight to the device.</p>
+		<div class="console-lines" role="log" aria-live="polite" aria-label="Console output" tabindex="0">
 			for _, l := range c.Lines {
 				<div class={ "console-line", templ.KV("is-cmd", l.Kind == "cmd"), templ.KV("is-err", l.Kind == "err" || l.Kind == "alert"), templ.KV("is-dim", l.Kind == "dim"), templ.KV("is-reply", l.Kind == "reply") } if l.Kind == "reply" { data-visual-mask="console-reply" } if l.Kind == "alert" { role="alert" }>
 					if l.Datetime != "" {
@@ -1225,7 +1227,9 @@ templ Console(c ConsoleData) {
 					} else {
 						<span class="console-time">{ l.Time }</span>
 					}
-					if l.Who != "" {
+					if first, rest, ok := replyParts(l.Text); l.Kind == "reply" && ok {
+						<span class="console-text"><details class="console-reply" open><summary>@SoftJSON(first)</summary><span class="console-reply-body">@SoftJSON(rest)</span></details></span>
+					} else if l.Who != "" {
 						<span class="console-text">@SoftJSON(l.Text) <span class="console-who">{ l.Who }</span></span>
 					} else {
 						<span class="console-text">@SoftJSON(l.Text)</span>
@@ -1233,36 +1237,38 @@ templ Console(c ConsoleData) {
 				</div>
 			}
 		</div>
+		if len(c.Quick) > 0 {
+			<form method="post" action={ templ.SafeURL(c.Action) } class="console-quick">
+				<input type="hidden" name="csrf" value={ c.CSRF }/>
+				for _, f := range c.Hidden {
+					<input type="hidden" name={ f.Key } value={ f.Value }/>
+				}
+				<span class="console-quick-l">Quick</span>
+				for _, q := range c.Quick {
+					switch {
+					case q.Why != "":
+						@Button(Btn{Label: q.Command, DisabledReason: q.Why, ReasonID: q.WhyID, ReasonShared: true, Class: "console-chip"})
+					case q.Href != "":
+						@Button(Btn{Label: q.Command, Href: q.Href, Dialog: q.Dialog, Class: "console-chip"})
+					case q.Hint != "":
+						<button type="submit" class="btn console-chip" name="command" value={ q.Command }>{ q.Command } <span class="console-chip-hint">· { q.Hint }</span></button>
+					default:
+						<button type="submit" class="btn console-chip" name="command" value={ q.Command }>{ q.Command }</button>
+					}
+				}
+			</form>
+		}
 		<form method="post" action={ templ.SafeURL(c.Action) } class="console-form">
 			<input type="hidden" name="csrf" value={ c.CSRF }/>
 			for _, f := range c.Hidden {
 				<input type="hidden" name={ f.Key } value={ f.Value }/>
 			}
 			<span class="console-prompt" aria-hidden="true">›</span>
-			<input name="command" data-history-input value={ c.Input } placeholder="Type a Tasmota command, e.g. Status 5" aria-label="Command" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="255" required/>
+			<input name="command" data-history-input value={ c.Input } placeholder="Type a Tasmota command, e.g. Status 5" aria-label="Command" aria-describedby="console-sub" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="255" required/>
 			<button type="submit" class="console-send">Send</button>
 		</form>
 		<div class="console-histbar"><button type="button" class="console-histlink" data-history-clear hidden>Clear history</button></div>
 	</div>
-	if len(c.Quick) > 0 {
-		<form method="post" action={ templ.SafeURL(c.Action) } class="console-quick">
-			<input type="hidden" name="csrf" value={ c.CSRF }/>
-			for _, f := range c.Hidden {
-				<input type="hidden" name={ f.Key } value={ f.Value }/>
-			}
-			<span class="console-quick-l">Quick</span>
-			for _, q := range c.Quick {
-				switch {
-				case q.Why != "":
-					@Button(Btn{Label: q.Command, DisabledReason: q.Why, ReasonID: q.WhyID, ReasonShared: true, Class: "console-chip"})
-				case q.Href != "":
-					@Button(Btn{Label: q.Command, Href: q.Href, Dialog: q.Dialog, Class: "console-chip"})
-				default:
-					<button type="submit" class="btn console-chip" name="command" value={ q.Command }>{ q.Command }</button>
-				}
-			}
-		</form>
-	}
 }
 
 // diffLabel is the label of one side of a Diff: the instant as a time element, or the plain label.

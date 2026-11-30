@@ -743,10 +743,18 @@ type ConsoleData struct {
 
 // QuickCmd is one quick command of the console: a submit button that sends Command, or, with Href, a link that opens
 // the confirmation named by Dialog instead (a command that interrupts the device is never sent in one click, #1093).
-// With Why the command cannot be sent now: the blocked button, named by the element WhyID.
+// With Why the command cannot be sent now: the blocked button, named by the element WhyID. Hint says in a few words what
+// the command does; it is shown next to the command and never sent.
 type QuickCmd struct {
 	Command, Href, Dialog string
 	Why, WhyID            string
+	Hint                  string
+}
+
+// replyParts splits a device's reply into its first line, the summary of the collapsible reply, and the rest. A reply of
+// one line has nothing to collapse (ok is false). It is the one place that decides what a collapsed reply shows.
+func replyParts(text string) (first, rest string, ok bool) {
+	return strings.Cut(text, "\n")
 }
 
 // DiffRow is one setting of a backup comparison; Changed marks a difference.

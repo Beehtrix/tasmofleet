@@ -6253,11 +6253,17 @@ dialog.stepup {
 
 /* console: dark panel, timestamped lines, prompt, quick commands */
 .console {
+  display: flex;
+  flex-direction: column;
+  min-height: 320px;
   background: var(--color-term-bg);
   border: var(--hair-w) solid var(--color-border);
   border-radius: var(--r-card);
   overflow: hidden;
   color: var(--color-term-fg);
+  /* the page's accent ring is 2.75:1 on this panel in the light theme (3:1 is the floor, WCAG 1.4.11): the ring
+     inside the terminal is the command colour, which the panel carries in both themes */
+  --focus-ring: 2px solid var(--color-term-cmd);
 }
 .console-head {
   display: flex;
@@ -6304,7 +6310,6 @@ dialog.stepup {
   color: var(--color-term-fg);
 }
 .console-lines {
-  max-height: min(440px, 52vh);
   overflow: auto;
   padding: var(--sp-12) var(--sp-14);
   font: 400 var(--fs-meta)/1.65 var(--font-mono);
@@ -8881,10 +8886,16 @@ tr.is-saved > td {
   font-size: 1em;
 }
 
-/* console tab: the panel's fixed height, the prompt's look and the quick commands below it */
+/* console tab: the panel's height follows its lines (the panel has a minimum, above), the prompt's look and the
+   quick commands above the prompt */
 .console-lines {
-  height: min(440px, 52vh);
-  max-height: none;
+  flex: 1 1 auto;
+}
+.console-sub {
+  margin: 0;
+  padding: var(--sp-8) var(--sp-14) 0;
+  font: 400 var(--fs-small) var(--font-sans);
+  color: var(--color-term-dim);
 }
 .console-line.is-dim .console-text {
   color: var(--color-term-dim);
@@ -8924,20 +8935,30 @@ tr.is-saved > td {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-6);
-  margin: var(--sp-10) 0 0;
-  padding: 0;
+  margin: 0;
+  padding: var(--sp-8) var(--sp-14);
+  border-top: var(--hair-w) solid var(--color-console-rule);
 }
 .console-quick-l {
   margin-right: var(--sp-4);
   font-size: var(--fs-small);
-  color: var(--color-text-3);
+  color: var(--color-term-dim);
 }
 .btn.console-chip {
-  padding: 0 var(--sp-10);
+  height: auto;
+  min-height: 28px;
+  padding: var(--sp-2) var(--sp-10);
   font: 400 var(--fs-meta) var(--font-mono);
+  white-space: normal;
+  text-align: left;
+}
+/* what the command does, in the panel's dim text colour and the UI font, not the command's mono */
+.console-chip-hint {
+  color: var(--color-term-dim);
+  font-family: var(--font-sans);
 }
 
-/* command history: the "Clear history" link under the console prompt (history.js shows it) */
+/* command history: the "Clear history" button under the console prompt (history.js shows it) */
 .console .console-histbar {
   display: block;
   padding: 0 var(--sp-14) var(--sp-8);
@@ -8951,16 +8972,18 @@ tr.is-saved > td {
   display: none;
 }
 .console .console-histlink {
-  padding: 0;
-  border: 0;
+  height: 28px;
+  padding: 0 var(--sp-10);
+  border: var(--hair-w) solid var(--color-console-line);
+  border-radius: var(--r-sm);
   background: none;
-  color: var(--color-term-dim);
+  color: var(--color-term-fg);
   font: 500 var(--fs-small) var(--font-sans);
+  text-box: normal;
   cursor: pointer;
 }
 .console .console-histlink:hover {
-  color: var(--color-term-fg);
-  text-decoration: underline;
+  background: var(--color-console-rule);
 }
 .console .console-histlink[hidden] {
   display: none;
@@ -9142,6 +9165,13 @@ tr.is-saved > td {
   white-space: pre-wrap;
   word-break: normal;
   overflow-wrap: anywhere;
+}
+/* an indented reply folds into its first line; the body is a block of its own so the summary keeps its marker */
+.console-reply > summary {
+  cursor: pointer;
+}
+.console-reply-body {
+  display: block;
 }
 /* a device's form is long: its Save bar stays in view at the bottom of the window while the
    form scrolls (where the form ends, it sits at its place) */

@@ -884,6 +884,18 @@ func TestConsoleQuickCommandThatNeedsAConfirmationIsALink(t *testing.T) {
 	}
 }
 
+// Why (#1121): a chip that carries only the command ("TelePeriod 300") says nothing about what a click does. The hint is
+// part of the button's name, next to the command, and is never part of what is sent (value= stays the command).
+func TestConsoleQuickCommandShowsItsHint(t *testing.T) {
+	out := comp(t, Console(ConsoleData{Title: "c", Action: "/x", CSRF: "c", Quick: []QuickCmd{{Command: "TelePeriod 300", Hint: "report every 5 min"}}}))
+	if !strings.Contains(out, `name="command" value="TelePeriod 300">TelePeriod 300 <span class="console-chip-hint">· report every 5 min</span></button>`) {
+		t.Errorf("the chip does not carry its hint: %s", out)
+	}
+	if !strings.Contains(out, `id="console-sub"`) || !strings.Contains(out, `aria-describedby="console-sub"`) || !strings.Contains(out, `aria-live="polite"`) {
+		t.Errorf("the line under the header, its link to the prompt or the announcement of the log is missing: %s", out)
+	}
+}
+
 // tight removes the whitespace templ puts between elements on separate lines (it draws nothing in a flex box).
 func tight(s string) string {
 	for _, p := range [][2]string{{"> <", "><"}, {"> </", "></"}} {
