@@ -133,36 +133,40 @@ func TestDeleteSelectedIsAdminConfirmedAndScoped(t *testing.T) {
 	}
 }
 
-// Why (N2): deleting a device asks what happens to its backups, and the
-// acknowledgement is checked on the server, not only by the checkbox. "Keep"
-// must not touch a backup; "Delete" removes them (kept ones too) before the
-// device goes. The audit entry says which.
-func TestDeviceDeleteKeepsOrDeletesBackups(t *testing.T) {
+// Why (#1123): deleting a device asks one question, "Also delete its backups", a checkbox that is off. An unticked
+// checkbox posts no field at all, so a post without the field has to mean "keep": backups are lost for good, and a
+// stale or field-less form (a page cached before the upgrade, a script) must never wipe them. Only the posted
+// backups=delete removes them (kept ones too, before the device goes), and there is no acknowledgement to post: the
+// dialog is the one confirmation. The audit entry says which.
+func TestDeviceDeleteKeepsBackupsUnlessTheBoxSaysDelete(t *testing.T) {
 	e, k := keepEnv(t)
-	if resp, _ := e.do(t, "POST", "/devices/1/delete", "admin", url.Values{"backups": {"keep"}}); resp.StatusCode != 422 {
-		t.Fatalf("without ack: %d", resp.StatusCode)
-	}
-	if resp, _ := e.do(t, "POST", "/devices/1/delete", "admin", url.Values{"backups": {"maybe"}, "ack": {"1"}}); resp.StatusCode != 422 {
-		t.Fatalf("bad choice: %d", resp.StatusCode)
-	}
-	if _, err := e.inv.Get(context.Background(), 1); err != nil {
-		t.Fatal("a refused delete removed the device")
-	}
-	resp, _ := e.do(t, "POST", "/devices/1/delete", "admin", url.Values{"backups": {"keep"}, "ack": {"1"}})
+	// a post without the field, as an unticked checkbox sends it: the device goes, the backups stay
+	resp, _ := e.do(t, "POST", "/devices/1/delete", "admin", url.Values{})
 	if resp.StatusCode != 303 || len(k.all) != 0 || e.inv.lastDelete.Backups != "keep" {
-		t.Fatalf("keep: %d all=%v opt=%+v", resp.StatusCode, k.all, e.inv.lastDelete)
+		t.Fatalf("no field: %d all=%v opt=%+v (the backups must stay)", resp.StatusCode, k.all, e.inv.lastDelete)
 	}
-	resp, _ = e.do(t, "POST", "/devices/2/delete", "admin", url.Values{"backups": {"delete"}, "ack": {"1"}})
+	// the radio page of 0.50 posted backups=keep with the acknowledgement; a copy of it cached in a tab still works and keeps
+	e.inv.devs[3] = model.Device{ID: 3, Name: "y", Address: "10.0.0.3"}
+	resp, _ = e.do(t, "POST", "/devices/3/delete", "admin", url.Values{"backups": {"keep"}})
+	if resp.StatusCode != 303 || len(k.all) != 0 || e.inv.lastDelete.Backups != "keep" {
+		t.Fatalf("keep without ack: %d all=%v opt=%+v", resp.StatusCode, k.all, e.inv.lastDelete)
+	}
+	// an unknown value is not a request to delete anything
+	e.inv.devs[4] = model.Device{ID: 4, Name: "z", Address: "10.0.0.4"}
+	resp, _ = e.do(t, "POST", "/devices/4/delete", "admin", url.Values{"backups": {"maybe"}})
+	if resp.StatusCode != 303 || len(k.all) != 0 || e.inv.lastDelete.Backups != "keep" {
+		t.Fatalf("unknown value: %d all=%v opt=%+v", resp.StatusCode, k.all, e.inv.lastDelete)
+	}
+	// the ticked box: the backups go first, without any acknowledgement
+	resp, _ = e.do(t, "POST", "/devices/2/delete", "admin", url.Values{"backups": {"delete"}})
 	if resp.StatusCode != 303 || len(k.all) != 1 || k.all[0] != 2 || e.inv.lastDelete.Backups != "delete" {
 		t.Fatalf("delete: %d all=%v opt=%+v", resp.StatusCode, k.all, e.inv.lastDelete)
 	}
-	// The v0.10 dialogs post no choice: the backups go, as they did.
-	e.inv.devs[7] = model.Device{ID: 7, Name: "x", Address: "10.0.0.7"}
-	if resp, _ := e.do(t, "POST", "/devices/7/delete", "admin", url.Values{}); resp.StatusCode != 303 || len(k.all) != 2 {
-		t.Errorf("legacy form: %d all=%v", resp.StatusCode, k.all)
-	}
-	if resp, _ := e.do(t, "POST", "/devices/42/delete", "admin", url.Values{"backups": {"delete"}, "ack": {"1"}}); resp.StatusCode != 404 || len(k.all) != 2 {
+	if resp, _ := e.do(t, "POST", "/devices/42/delete", "admin", url.Values{"backups": {"delete"}}); resp.StatusCode != 404 || len(k.all) != 1 {
 		t.Errorf("unknown device: %d all=%v", resp.StatusCode, k.all)
+	}
+	if resp, _ := e.do(t, "POST", "/devices/3/delete", "operator", url.Values{"backups": {"delete"}}); resp.StatusCode != 403 {
+		t.Errorf("operator: %d (dropping the acknowledgement must not open the route to operators)", resp.StatusCode)
 	}
 }
 

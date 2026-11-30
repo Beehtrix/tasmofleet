@@ -225,6 +225,10 @@ templ devicesContent(v view, p devicesPage) {
 				<input type="hidden" name="from" value="list"/>
 				<h2 id="dlg-row-h" data-fill="title"></h2>
 				<p class="udlg-body" data-fill="text"></p>
+				<label class="ucheck" data-fill-opt="backups" hidden>
+					<input type="checkbox" name="backups" value="delete" autocomplete="off" disabled data-dlg-reset/>
+					<span>Also delete its backups</span>
+				</label>
 				<div class="udlg-foot">
 					@ui.Button(ui.Btn{Label: "Cancel", Attrs: templ.Attributes{"data-close": true, "data-fill": "dismiss"}})
 					@ui.Button(ui.Btn{Kind: "danger-solid", Type: "submit", Attrs: templ.Attributes{"data-fill": "verb"}})

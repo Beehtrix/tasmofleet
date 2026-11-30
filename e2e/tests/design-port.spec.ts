@@ -85,9 +85,13 @@ for (const js of [true, false]) {
     await page.goto(app.url + "/devices");
     const del = page.locator('td.rowacts .rowmenu-body a.danger[href$="/delete"]').first();
     await page.locator("td.rowacts > details.rowmenu > summary").first().click();
-    await del.click(); // Delete… leads to its confirmation page with and without JavaScript (P2)
-    await expect(page).toHaveURL(/\/devices\/\d+\/delete$/);
-    await expect(page.getByRole("button", { name: "Delete device" })).toBeVisible();
+    await del.click(); // Delete opens the row dialog with JavaScript, and leads to its page without (#1123)
+    if (js) {
+      await expect(page.locator("dialog#dlg-row[open]").getByRole("button", { name: "Delete device" })).toBeVisible();
+    } else {
+      await expect(page).toHaveURL(/\/devices\/\d+\/delete$/);
+      await expect(page.getByRole("button", { name: "Delete device" })).toBeVisible();
+    }
     expect(urls.filter((u) => /csrf=/i.test(u)), "GET requests with csrf=").toEqual([]);
     expect(urls.length).toBeGreaterThan(paths.length);
     await ctx.close();
@@ -101,23 +105,20 @@ test("restart: one confirmation naming the consequence, then the device restarts
   await page.locator("td.rowacts > details.rowmenu > summary").first().click();
   await page.locator('.rowmenu-body a[data-dlg-kind="restart"]').first().click();
   const dlg = page.locator("dialog[open]");
-  await expect(dlg).toContainText("relays switch off for a few seconds");
+  await expect(dlg).toContainText("It is back in about 10 seconds; relays switch off meanwhile.");
   await dlg.getByRole("button", { name: "Restart device", exact: true }).click();
   await expect(page.getByText("Restart sent.")).toBeVisible();
 });
 
-// Why: deleting a device asks exactly once: Delete… in the row menu leads to the delete page
-// (design v2 "devdelete", N2: the backups, the choice, one acknowledgement), which deletes and
-// returns to the list.
-test("delete: the confirmation page deletes after one confirmation", async ({ page }) => {
+// Why: deleting a device asks exactly once: Delete in the row menu opens the shared dialog (#1123: the one box
+// "Also delete its backups", no acknowledgement), which deletes and returns to the list.
+test("delete: the row dialog deletes after one confirmation", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
   await page.goto(app.url + "/devices");
   const rows = await page.locator("tbody tr").count();
   await page.locator("td.rowacts > details.rowmenu > summary").last().click();
   await page.locator('td.rowacts .rowmenu-body a.danger[href$="/delete"]').last().click(); // the row's (the phone card's twin is hidden)
-  await expect(page).toHaveURL(/\/devices\/\d+\/delete$/);
-  await page.getByRole("checkbox", { name: /I understand/ }).check();
-  await page.getByRole("button", { name: "Delete device" }).click();
+  await page.locator("dialog#dlg-row[open]").getByRole("button", { name: "Delete device" }).click();
   await expect(page.getByText("Device deleted.")).toBeVisible();
   await expect(page.locator("tbody tr")).toHaveCount(rows - 1);
 });

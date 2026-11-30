@@ -23,10 +23,8 @@ type deviceConfirmData struct {
 type devDeleteView struct {
 	Name, Address, Meta string     // Meta: " · ESP32 · Tasmota 14.3.0" after the address
 	Runs                int        // backup runs, as the Backups tab counts them
-	Summary             ui.Stamped // " (2 kept, 16.1 KiB, newest 22 Oct 2026, 09:41). Choose what happens to them."
+	Summary             ui.Stamped // " (2 kept, 16.1 KiB, newest 22 Oct 2026, 09:41)."
 	Rows                []devDeleteRow
-	Choice              string // the posted choice on a refused post; "" = Keep (the reference's default)
-	ChoiceErr, AckErr   bool
 	Action, CSRF        string
 	CancelHref          string
 	Hold                *deviceHold // a job or restore holds the device: say so, no Delete (#466)
@@ -43,9 +41,12 @@ const (
 	holdRaceText        = "The device is busy: a job started while you were on this page. Wait until it ends, then delete the device."
 )
 
+// deleteHoldBannerID is the id of the hold banner; the blocked Delete button names it as its reason.
+const deleteHoldBannerID = "devdel-hold"
+
 // holdBanner is the refusal at the top of the delete page.
 func holdBanner(h *deviceHold) ui.BannerData {
-	b := ui.BannerData{Tone: ui.ToneWarn, Title: "This device can’t be deleted right now.", Text: " " + h.Text}
+	b := ui.BannerData{Tone: ui.ToneWarn, ID: deleteHoldBannerID, Title: "This device can’t be deleted right now.", Text: " " + h.Text}
 	if h.Href != "" {
 		b.Action = &ui.Btn{Label: h.LinkText, Href: h.Href}
 	}
@@ -55,7 +56,7 @@ func holdBanner(h *deviceHold) ui.BannerData {
 // deviceHeld says what holds the device, if anything: an unfinished job of the update engine
 // (updates, commands, backups, policy runs), an update planned for later or an unfinished restore. The store enforces the same
 // rule atomically (store.ErrDeviceBusy); this look comes first so the page can say why and, above
-// all, so "Delete the backups too" has not run when the delete is then refused.
+// all, so "Also delete its backups" has not run when the delete is then refused.
 func (h *handler) deviceHeld(ctx context.Context, id model.DeviceID) (*deviceHold, error) {
 	if h.d.Jobs != nil {
 		jobs, err := h.d.Jobs.ListJobs(ctx, store.JobFilter{DeviceID: id, States: activeJobStates, Limit: 1})
@@ -116,9 +117,9 @@ func (h *handler) deviceDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 	h.renderDeviceDelete(w, r, http.StatusOK, d, devDeleteView{})
 }
 
-// renderDeviceDelete shows the delete page of d. p carries a refused post's choice and field
-// errors; the rest is filled here: the backup runs newest first (what Keep leaves as orphans
-// and Delete removes), their count and total size.
+// renderDeviceDelete shows the delete page of d. p may carry the hold that refused a post; the rest is
+// filled here: the backup runs newest first (what a delete leaves as orphans and "Also delete its
+// backups" removes), their count and total size.
 func (h *handler) renderDeviceDelete(w http.ResponseWriter, r *http.Request, status int, d model.Device, p devDeleteView) {
 	list, err := h.d.Backups.List(r.Context(), d.ID)
 	if err != nil {
@@ -163,7 +164,7 @@ func (h *handler) renderDeviceDelete(w http.ResponseWriter, r *http.Request, sta
 			parts = append(parts, strconv.Itoa(kept)+" kept")
 		}
 		parts = append(parts, humanBytes(total))
-		p.Summary = ui.Stamped{Lead: " (" + strings.Join(parts, ", ") + ", newest ", At: runs[0].TakenAt, Tail: "). Choose what happens to them."}
+		p.Summary = ui.Stamped{Lead: " (" + strings.Join(parts, ", ") + ", newest ", At: runs[0].TakenAt, Tail: ")."}
 	}
 	p.Action, p.CSRF, p.CancelHref = v.Base+devPath+"/delete", v.CSRF, v.Base+devPath
 	if p.Hold != nil && p.Hold.Href != "" {
@@ -183,7 +184,7 @@ func (h *handler) deviceRestartConfirm(w http.ResponseWriter, r *http.Request) {
 }
 
 // renderDeviceConfirm shows the confirmation page of a restart (ui.ConfirmPage) with the
-// dialog's wording: Restart sends Restart 1.
+// dialog's words, from the same restartWords.
 func (h *handler) renderDeviceConfirm(w http.ResponseWriter, r *http.Request, c deviceConfirmData) {
 	dev := c.Device
 	words := restartWords(dev.Name)
@@ -197,7 +198,7 @@ func (h *handler) renderDeviceConfirm(w http.ResponseWriter, r *http.Request, c 
 	}
 	h.show(w, r, http.StatusOK, "device_confirm", v, ui.ConfirmPage(ui.ConfirmData{
 		Title:  title,
-		Text:   "Sends Restart 1 to " + dev.Name + ". The device is offline for a few seconds while it reboots, and its health shows offline until it reports again.",
+		Text:   words.Text,
 		Facts:  []ui.KVRow{{Key: "Address", Value: addr, Mono: true}},
 		Action: v.Base + devPath + "/restart", CSRF: v.CSRF, Verb: words.Verb, Danger: true,
 		CancelHref: v.Base + devPath, CancelLabel: "Cancel",

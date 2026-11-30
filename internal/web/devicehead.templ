@@ -17,8 +17,8 @@ templ nameOfferNotice(c identCard) {
 
 // deviceHeader is the header of every device tab (prototype screen "device"): the name with the
 // state, the address / chip / firmware line, the device buttons, the offline banner and the tabs.
-// Buttons are plain forms and links; dialog.js turns Restart into a dialog. Delete leads to the
-// delete page (N2): a dialog could not carry the backup list, the choice and the acknowledgement.
+// Buttons are plain forms and links; dialog.js turns Restart and Delete into dialogs (#1123). Without JavaScript
+// Delete leads to the delete page (N2), which lists the backups the dialog cannot.
 templ deviceHeader(t deviceTabs) {
 	@deviceHead(t, nil)
 	@deviceHeadRest(t)
@@ -32,6 +32,9 @@ templ deviceHeadSwap(t deviceTabs, crumbs []ui.Crumb) {
 	@deviceOffSlot(t, templ.Attributes{"hx-swap-oob": "true"})
 	if t.CanRestart {
 		@restartDialog(t, true)
+	}
+	if t.IsAdmin {
+		@deviceDeleteDialog(t.ID, t.Name, t.Base, t.CSRF, true)
 	}
 	@ui.CrumbsOOB(crumbs, t.Base)
 	@ui.PhoneTitleOOB("device")
@@ -96,7 +99,7 @@ templ deviceHead(t deviceTabs, attrs templ.Attributes) {
 				// wrapper lays out as if it were not there, and CSS shows one of the two sets, never both.
 				<div class="devhd-wide">
 					@ui.Button(ui.Btn{Label: "Edit", Href: t.Base + devPath(t.ID, "/edit")})
-					@ui.Button(ui.Btn{Label: "Delete", Kind: "danger", Href: t.Base + devPath(t.ID, "/delete")})
+					@ui.Button(ui.Btn{Label: "Delete", Kind: "danger", Href: t.Base + devPath(t.ID, "/delete"), Dialog: deviceDeleteDialogID})
 				</div>
 				// hx-preserve: the header comes back out of band on every live refresh, and a menu the person has
 				// just opened must stay open. Its entries depend on the role only, which a refresh does not change.
@@ -126,12 +129,16 @@ templ deviceHead(t deviceTabs, attrs templ.Attributes) {
 	</div>
 }
 
-// deviceHeadRest is what follows the header block: the tabs, the offline banner under them (as in the mockup) and the restart dialog.
+// deviceHeadRest is what follows the header block: the tabs, the offline banner under them (as in the mockup) and the
+// restart and delete dialogs (the delete one for admins, who alone have the Delete button).
 templ deviceHeadRest(t deviceTabs) {
 	@ui.Tabs("Device pages", t.headTabs())
 	@deviceOffSlot(t, nil)
 	if t.CanRestart {
 		@restartDialog(t, false)
+	}
+	if t.IsAdmin {
+		@deviceDeleteDialog(t.ID, t.Name, t.Base, t.CSRF, false)
 	}
 }
 

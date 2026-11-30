@@ -253,7 +253,13 @@ templ deviceMenu(m rowMenu) {
 			}
 			if m.Admin {
 				<hr/>
-				<a class="menu-item danger" href={ templ.SafeURL(m.Base + "/devices/" + devID(m.Device.ID) + "/delete") }>Delete…</a>
+				<a
+					class="menu-item danger"
+					href={ templ.SafeURL(m.Base + "/devices/" + devID(m.Device.ID) + "/delete") }
+					data-dialog="dlg-row"
+					data-dlg-opt-backups
+					{ deviceDeleteWords(m.Device.Name).attrs(m.Base + "/devices/" + devID(m.Device.ID) + "/delete")... }
+				>Delete</a>
 			}
 		</div>
 	</details>

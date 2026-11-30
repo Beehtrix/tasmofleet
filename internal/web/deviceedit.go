@@ -304,12 +304,12 @@ func (h *handler) saveEdit(ctx context.Context, r *http.Request, base, d model.D
 	}
 }
 
-// deviceDelete deletes a device. backups=keep keeps its backups (they stay
-// listed under Settings -> Backups with the device's name and MAC);
-// backups=delete deletes them first, kept ones included. Either choice needs
-// the acknowledgement ack=1, checked here, not only in the browser. A form
-// without the backups field (the dialogs of v0.10) deletes the backups as
-// before; the device delete page of N2 always sends the field.
+// deviceDelete deletes a device. Its backups stay (they are listed under Devices -> Device backups
+// with the device's name and MAC) unless the post says backups=delete, which deletes them first,
+// kept ones included. That is the one box of the delete dialog and page, "Also delete its
+// backups": an unticked box posts no field, so a missing or unknown value means keep. Backups are
+// gone for good, so only an explicit request removes them. There is no acknowledgement: the dialog
+// (or the page without JavaScript) is the confirmation, and the route stays admin-only.
 func (h *handler) deviceDelete(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.deviceID(w, r)
 	if !ok {
@@ -323,18 +323,9 @@ func (h *handler) deviceDelete(w http.ResponseWriter, r *http.Request) {
 		h.refuseDeleteBusy(w, r, id, hold)
 		return
 	}
-	choice := r.PostFormValue("backups")
-	switch choice {
-	case "keep", "delete":
-		if r.PostFormValue("ack") != "1" {
-			h.refuseDeviceDelete(w, r, id, devDeleteView{Choice: choice, AckErr: true})
-			return
-		}
-	case "":
+	choice := "keep"
+	if r.PostFormValue("backups") == "delete" {
 		choice = "delete"
-	default:
-		h.refuseDeviceDelete(w, r, id, devDeleteView{ChoiceErr: true, AckErr: r.PostFormValue("ack") != "1"})
-		return
 	}
 	backupsGone := false
 	if choice == "delete" {
@@ -360,7 +351,7 @@ func (h *handler) deviceDelete(w http.ResponseWriter, r *http.Request) {
 		if herr != nil || hold == nil {
 			hold = &deviceHold{Text: holdRaceText}
 		}
-		if backupsGone { // the person chose "Delete the backups too" and they went before the store refused
+		if backupsGone { // the person ticked "Also delete its backups" and they went before the store refused
 			held := *hold
 			held.Text += " " + holdBackupsGoneText
 			hold = &held
@@ -405,19 +396,4 @@ func (h *handler) renderRefusedBusy(w http.ResponseWriter, r *http.Request, id m
 		return
 	}
 	h.renderDeviceDelete(w, r, http.StatusConflict, d, devDeleteView{Hold: hold})
-}
-
-// refuseDeviceDelete answers a refused delete (422) with the delete page again, the field
-// errors marked and the posted choice kept; nothing was deleted.
-func (h *handler) refuseDeviceDelete(w http.ResponseWriter, r *http.Request, id model.DeviceID, p devDeleteView) {
-	d, err := h.d.Inventory.Get(r.Context(), id)
-	if errors.Is(err, store.ErrNotFound) {
-		h.notFoundDevice(w, r)
-		return
-	}
-	if err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	h.renderDeviceDelete(w, r, http.StatusUnprocessableEntity, d, p)
 }

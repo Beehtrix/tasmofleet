@@ -62,6 +62,22 @@ test("restart: the dialog is danger-solid and opens on Cancel", async ({ page })
   await expect(dlg.getByRole("button", { name: "Restart device", exact: true })).toBeVisible();
 });
 
+// Why (#1123): Delete is a dialog now, and it removes a device (and with the box its backups): Enter or Space on a
+// dialog that has just opened must not run it, in the device's own dialog and in the list's shared one.
+test("delete: the dialogs are danger-solid and open on Cancel", async ({ page }) => {
+  await page.goto(app.url + "/devices");
+  const row = page.locator("table[data-table=devices] tbody tr").filter({ has: page.getByRole("link", { name: "lamp-1m", exact: true }) });
+  await row.locator("td.rowacts > details.rowmenu > summary").click();
+  await row.locator('.rowmenu-body a.danger[href$="/delete"]').click();
+  const shared = await expectDangerDialog(page);
+  await expect(shared.getByRole("button", { name: "Delete device", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "lamp-1m", exact: true }).click();
+  await page.getByRole("link", { name: "Delete", exact: true }).click();
+  const own = await expectDangerDialog(page);
+  await expect(own.getByRole("heading", { name: "Delete lamp-1m?" })).toBeVisible();
+});
+
 test("restart from the console is the same confirmation, not a one-click send", async ({ page }) => {
   await page.goto(app.url + "/devices");
   await page.getByRole("link", { name: "lamp-1m", exact: true }).click();

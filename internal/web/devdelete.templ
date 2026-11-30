@@ -1,15 +1,19 @@
 package web
 
-import "github.com/hellwand/tasmofleet/internal/web/ui"
+import (
+	"github.com/hellwand/tasmofleet/internal/model"
+	"github.com/hellwand/tasmofleet/internal/web/ui"
+)
 
-// deviceDeletePage is the delete page of a device (design v2 screen "devdelete", N2): the device's
-// backups, the choice to keep or delete them, the one acknowledgement and the Delete button. It
-// posts to POST /devices/{id}/delete; without JavaScript it works the same. A refused post (no
-// acknowledgement, no valid choice) renders it again with the field error.
+// deviceDeletePage is the delete page of a device (design v2 screen "devdelete", N2): the no-JavaScript twin of the
+// delete dialog (deviceDeleteDialog), with the words of deviceDeleteWords. It lists the device's backups, offers the
+// one choice "Also delete its backups" (a box that is off) and the Delete button; it posts to POST /devices/{id}/delete
+// and works the same without JavaScript. There is no acknowledgement: the page is the confirmation (#1123).
 templ deviceDeletePage(p devDeleteView) {
+	{{ words := deviceDeleteWords(p.Name) }}
 	<div class="dd-page">
 		<div class="dd-head">
-			<h1>Delete { p.Name }?</h1>
+			<h1>{ words.Title }</h1>
 			<p class="dd-sub"><span data-visual-mask>{ p.Address }</span>{ p.Meta }</p>
 		</div>
 		if p.Hold != nil {
@@ -28,43 +32,65 @@ templ deviceDeletePage(p devDeleteView) {
 		}
 		<form method="post" action={ templ.SafeURL(p.Action) } class="dd-form">
 			<input type="hidden" name="csrf" value={ p.CSRF }/>
+			<p class="dd-note">{ words.Text }</p>
 			if p.Runs > 0 {
-				<fieldset class="dd-choice">
-					<legend class="sr-only">What happens to the backups</legend>
-					<label class="rcard">
-						<input type="radio" name="backups" value="keep" checked?={ p.Choice != "delete" }/>
-						<span class="rcard-body"><b>Keep the backups</b><span>They stay under Devices → Device backups with the device’s name, where you can download them.</span></span>
-					</label>
-					<label class="rcard">
-						<input type="radio" name="backups" value="delete" checked?={ p.Choice == "delete" }/>
-						<span class="rcard-body"><b>Delete the backups too</b><span>
+				<label class="ucheck dd-also">
+					<input type="checkbox" name="backups" value="delete" autocomplete="off"/>
+					<span>
+						<b>Also delete its backups</b>
+						<span class="ucheck-text">
 							if p.Runs == 1 {
 								The backup is removed. This can’t be undone.
 							} else {
 								All { plural(p.Runs, "backup") } are removed. This can’t be undone.
 							}
-						</span></span>
-					</label>
-				</fieldset>
-				if p.ChoiceErr {
-					<p class="ufield-err" role="alert">Choose whether to keep the backups.</p>
-				}
+						</span>
+					</span>
+				</label>
+				<p class="dd-note">Unless you tick it, they stay under Devices → Device backups with the device’s name, where you can download them.</p>
 			} else {
-				<input type="hidden" name="backups" value="delete"/>
 				<p class="dd-note">This device has no backups.</p>
-			}
-			<p class="dd-note">The device itself keeps running on your network and will show up as new in the next scan.</p>
-			<label class={ "ucheck", "dd-ack", templ.KV("is-invalid", p.AckErr) }>
-				<input type="checkbox" name="ack" value="1" if p.AckErr { aria-invalid="true" aria-describedby="dd-ack-err" }/>
-				<span>I understand the device’s history and policy results are removed.</span>
-			</label>
-			if p.AckErr {
-				<p class="ufield-err" id="dd-ack-err" role="alert">{ needConfirm }</p>
 			}
 			<div class="dd-acts">
 				@ui.Button(ui.Btn{Label: "Cancel", Href: p.CancelHref})
-				@ui.Button(ui.Btn{Label: "Delete device", Kind: "danger-solid", Type: "submit", Class: "dd-go", Disabled: p.Hold != nil})
+				if p.Hold != nil {
+					// a delete that cannot run now is the outlined blocked button; the banner above says why
+					@ui.Button(ui.Btn{Label: words.Verb, Kind: "danger", Class: "dd-go", DisabledReason: p.Hold.Text, ReasonID: deleteHoldBannerID, ReasonShared: true})
+				} else {
+					@ui.Button(ui.Btn{Label: words.Verb, Kind: "danger-solid", Type: "submit", Class: "dd-go"})
+				}
 			</div>
 		</form>
 	</div>
+}
+
+// deviceDeleteDialog is the delete confirmation of a device (the header's Delete, the phone menu's entry): the same
+// words as the page and the list's shared dialog, one box "Also delete its backups" that is off, and no
+// acknowledgement. It is written out because ui.Dialog has no field for a box. data-dlg-reset makes dialog.js clear
+// the box on every open, so a tick never survives a close. oob: sent by a refresh that may have renamed the device,
+// over the dialog already on the page (#110). The edit page draws it too (#1122).
+templ deviceDeleteDialog(id model.DeviceID, name, base, csrf string, oob bool) {
+	{{ words := deviceDeleteWords(name) }}
+	<dialog
+		id={ deviceDeleteDialogID }
+		class="udlg"
+		aria-labelledby={ deviceDeleteDialogID + "-h" }
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		<form method="post" action={ templ.SafeURL(base + devPath(id, "/delete")) } class="udlg-in">
+			<input type="hidden" name="csrf" value={ csrf }/>
+			<h2 id={ deviceDeleteDialogID + "-h" }>{ words.Title }</h2>
+			<p class="udlg-body">{ words.Text }</p>
+			<label class="ucheck">
+				<input type="checkbox" name="backups" value="delete" autocomplete="off" data-dlg-reset/>
+				<span>Also delete its backups</span>
+			</label>
+			<div class="udlg-foot">
+				@ui.Button(ui.Btn{Label: "Cancel", Attrs: templ.Attributes{"data-close": true}})
+				@ui.Button(ui.Btn{Label: words.Verb, Kind: "danger-solid", Type: "submit"})
+			</div>
+		</form>
+	</dialog>
 }

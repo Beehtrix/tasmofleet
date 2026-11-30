@@ -57,9 +57,24 @@ const jobRunningCancelText = "A running flash cannot be stopped; a device that h
 // restartDialogID is the id of the restart dialog of the device header; the console's quick Restart opens it too.
 const restartDialogID = "dlg-restart"
 
-// restartWords confirm a restart of one device: the device header's dialog, the list's row dialog and the page.
+// restartWords confirm a restart of one device: the device header's dialog, the list's row dialog and the page. The text
+// says what the person will see next (the device is away for about as long as a Tasmota boot takes) and what it does to
+// the relays; the page without JavaScript reads the same sentence (#1123).
 func restartWords(device string) confirmWords {
-	return confirmWords{Title: "Restart " + device + "?", Text: "Its relays switch off for a few seconds.", Verb: "Restart device"}
+	return confirmWords{Title: "Restart " + device + "?", Text: "Restarts " + device + ". It is back in about 10\u00a0seconds; relays switch off meanwhile.", Verb: "Restart device"}
+}
+
+// deviceDeleteDialogID is the id of the delete dialog of the device header; the edit page renders it too (#1122).
+const deviceDeleteDialogID = "dlg-device-delete"
+
+// deviceDeleteWords confirm deleting one device: the header's dialog, the list's row dialog and the page. The backups
+// are asked about next to the words (one box, off), so the text names no policy and does not repeat that question.
+func deviceDeleteWords(device string) confirmWords {
+	return confirmWords{
+		Title: "Delete " + device + "?",
+		Text:  "TasmoFleet forgets it and its history. The device keeps running and shows up as new in the next scan.",
+		Verb:  "Delete device",
+	}
 }
 
 // ruleDeleteWords confirm deleting a policy rule: the list's shared dialog, the rule page's dialog and the page without

@@ -38,8 +38,8 @@ func subPageEnv(t *testing.T) (*env, *adminBackups, *replRestore) {
 // buttons, the tabs with Replace device, the trail), otherwise the tabs read as
 // different pages and the state and the Replace tab vanish as soon as you leave
 // the Overview. The tab you are on is the current one (design v2: the trail
-// names the device on every tab, the tab row names the section). Delete leads to
-// the delete page (N2): a dialog could not carry the backups and the choice.
+// names the device on every tab, the tab row names the section). Delete opens its dialog (#1123); the link
+// is the delete page, the target without JavaScript.
 func TestDeviceHeaderIsTheSameOnEveryTab(t *testing.T) {
 	e, _, _ := subPageEnv(t)
 	for _, c := range []struct{ path, section string }{
@@ -51,7 +51,7 @@ func TestDeviceHeaderIsTheSameOnEveryTab(t *testing.T) {
 		}
 		for _, want := range []string{`<h1>kitchen</h1><span class="bdg dv-st t-ok" data-state="online">`, `href="/tf/devices/1/replace">Replace device</a>`, `<nav class="utabs" aria-label="Device pages">`,
 			`aria-current="page">` + c.section + `</a>`, `<span class="crumb-here" aria-current="page">kitchen</span>`, `data-dialog="dlg-restart"`, `>Back up</button>`, `href="/tf/devices/1/edit">Edit</a>`,
-			`<a class="btn btn-danger" href="/tf/devices/1/delete">Delete</a>`} { // N2: a plain link to the delete page, no dialog
+			`<a class="btn btn-danger" href="/tf/devices/1/delete" data-dialog="dlg-device-delete">Delete</a>`} { // #1123: opens the delete dialog; the link is the no-JS page
 			if !strings.Contains(body, want) {
 				t.Errorf("%s lacks %q", c.path, want)
 			}

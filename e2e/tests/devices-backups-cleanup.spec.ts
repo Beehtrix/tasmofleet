@@ -68,8 +68,7 @@ test("bulk cleanup: deleted devices' backups, unreferenced files, Prune now", as
 
   // delete the second device and keep its two backups: they become the deleted devices' backups
   await page.goto(`${app.url}/devices/${gone.id}/delete`);
-  await page.getByRole("checkbox", { name: /I understand/ }).check();
-  await page.getByRole("button", { name: "Delete device" }).click();
+  await page.getByRole("button", { name: "Delete device" }).click(); // the box "Also delete its backups" stays off
   await expect(page).toHaveURL(/\/devices\?ok=deleted$/);
 
   // two unreferenced files in an old numbered folder

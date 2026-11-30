@@ -160,7 +160,7 @@ test.describe("phone, long device name", () => {
 
   test("dialogs fit the screen", async ({ page }) => {
     await page.goto(app.url + "/devices");
-    // Restart… opens the row dialog; Delete… leads to its confirmation page (design v2)
+    // Restart and Delete both open the row dialog (#1123); the delete page is the no-JS target and fits too
     await deviceEntry(page, LONG).locator("details.rowmenu summary").click(); // the phone card
     await deviceEntry(page, LONG).locator("details.rowmenu[open] a[data-dialog]").first().click();
     await expect(page.locator("dialog#dlg-row[open]")).toHaveCount(1);
@@ -169,7 +169,11 @@ test.describe("phone, long device name", () => {
     await page.keyboard.press("Escape");
     await deviceEntry(page, LONG).locator("details.rowmenu summary").click();
     await deviceEntry(page, LONG).locator("details.rowmenu[open] a.danger").first().click();
-    await expect(page).toHaveURL(/\/devices\/\d+\/delete$/);
+    await expect(page.locator("dialog#dlg-row[open]")).toHaveCount(1);
+    expect(await overflowProblem(page, "row dialog (delete)")).toBeNull();
+    expect(await dialogOverflow(page)).toBeNull();
+    await page.keyboard.press("Escape");
+    await page.goto(app.url + (await deviceEntry(page, LONG).locator("details.rowmenu a.danger").first().getAttribute("href")));
     await expectNoOverflow(page, "delete page");
     await page.goto(app.url + "/devices");
     await page.goto(app.url + "/firmware");
@@ -193,13 +197,16 @@ test.describe("desktop, long device name", () => {
 
   test("dialogs keep their title and Close inside the frame", async ({ page }) => {
     await page.goto(app.url + "/devices");
-    await page.locator("tbody tr", { hasText: LONG }).locator("details.rowmenu summary").click();
-    await page.locator("tbody tr", { hasText: LONG }).locator("details.rowmenu[open] a[data-dialog]").click();
-    await expect(page.locator("dialog#dlg-row[open]")).toHaveCount(1);
-    expect(await dialogOverflow(page)).toBeNull();
-    await expect(page.locator("dialog#dlg-row h2")).toBeVisible();
-    await expect(page.locator("dialog#dlg-row [data-close]").first()).toBeVisible();
-    await page.keyboard.press("Escape");
+    // Restart and Delete (#1123) are the two openers of the row dialog
+    for (const opener of ["a[data-dlg-kind=restart]", "a.danger[data-dialog]"]) {
+      await page.locator("tbody tr", { hasText: LONG }).locator("details.rowmenu summary").click();
+      await page.locator("tbody tr", { hasText: LONG }).locator(`details.rowmenu[open] ${opener}`).click();
+      await expect(page.locator("dialog#dlg-row[open]")).toHaveCount(1);
+      expect(await dialogOverflow(page)).toBeNull();
+      await expect(page.locator("dialog#dlg-row h2")).toBeVisible();
+      await expect(page.locator("dialog#dlg-row [data-close]").first()).toBeVisible();
+      await page.keyboard.press("Escape");
+    }
     await page.goto(app.url + "/firmware");
     await page.getByRole("link", { name: "Release notes" }).click();
     await expect(page.locator("dialog[open]")).toBeVisible();

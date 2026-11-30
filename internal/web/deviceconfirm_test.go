@@ -21,7 +21,7 @@ func TestRestartIsAdminOnlyAndSendsRestart1(t *testing.T) {
 	if resp, _ := e.do(t, "POST", "/devices/1/restart", "operator", url.Values{}); resp.StatusCode != 403 {
 		t.Fatalf("operator: status %d", resp.StatusCode)
 	}
-	if resp, body := e.do(t, "GET", "/devices/1/restart", "admin", nil); resp.StatusCode != 200 || !strings.Contains(body, "Restart 1") || !strings.Contains(body, "offline for a few seconds") {
+	if resp, body := e.do(t, "GET", "/devices/1/restart", "admin", nil); resp.StatusCode != 200 || !strings.Contains(body, "Restarts kitchen. It is back in about 10\u00a0seconds; relays switch off meanwhile.") {
 		t.Fatalf("confirmation page must name the consequence: %d %.300s", resp.StatusCode, body)
 	}
 	if len(f.ran()) != 0 {
@@ -45,12 +45,12 @@ func TestRestartFailureIsExplained(t *testing.T) {
 	}
 }
 
-// Why (N2): deleting a device decides what happens to its backups, so the delete page shows
-// them (what Keep leaves as orphans and Delete removes), offers both choices with Keep, the
-// choice that loses nothing, preselected (the reference's default), and asks for the one
-// acknowledgement. It is a plain form posting to the delete route with the CSRF token in the
-// body, so it works without JavaScript; only admins may open it.
-func TestDeletePageListsBackupsAndOffersBothChoices(t *testing.T) {
+// Why (N2, #1123): deleting a device decides what happens to its backups, so the delete page shows
+// them (what a delete leaves as orphans and "Also delete its backups" removes) and offers that one
+// choice as a box that is off, the choice that loses nothing. There is no acknowledgement: the page
+// is already the second step. It is a plain form posting to the delete route with the CSRF token in
+// the body, so it works without JavaScript; only admins may open it.
+func TestDeletePageListsBackupsAndOffersTheOneChoice(t *testing.T) {
 	e := setup(t)
 	t1 := time.Date(2026, 10, 22, 9, 41, 0, 0, time.UTC)
 	t0 := time.Date(2026, 10, 15, 3, 0, 0, 0, time.UTC)
@@ -69,15 +69,20 @@ func TestDeletePageListsBackupsAndOffersBothChoices(t *testing.T) {
 	}
 	for _, want := range []string{
 		"<h1>Delete kitchen?</h1>", " · ESP8266 · Tasmota 16.0.0",
-		"This device still has 2 backups", "1 kept, 10.1 KiB, newest <time data-ts=\"date-time\" datetime=\"2026-10-22T09:41:00Z\">22 Oct 2026, 09:41</time>). Choose what happens", // every file counts: Delete removes them all
+		"This device still has 2 backups", "1 kept, 10.1 KiB, newest <time data-ts=\"date-time\" datetime=\"2026-10-22T09:41:00Z\">22 Oct 2026, 09:41</time>).", // every file counts: Delete removes them all
 		"22 Oct 2026, 09:41", "Manual · 14.2.0 · 4.1 KiB", "Kept · Scheduled · 14.2.0 · 4.0 KiB",
 		`method="post" action="/tf/devices/1/delete"`, `name="csrf"`,
-		`<input type="radio" name="backups" value="keep" checked>`, `<input type="radio" name="backups" value="delete">`,
-		"All 2 backups are removed.", `<input type="checkbox" name="ack" value="1">`, ">Delete device</button>",
+		`<input type="checkbox" name="backups" value="delete" autocomplete="off">`, "Also delete its backups",
+		"All 2 backups are removed.", ">Delete device</button>",
 		`href="/tf/devices/1">Cancel</a>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("delete page lacks %q", want)
+		}
+	}
+	for _, gone := range []string{`name="ack"`, "I understand", `type="radio"`, "Keep the backups", "Delete the backups too"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("the delete page still asks %q: one choice and no acknowledgement (#1123)", gone)
 		}
 	}
 	if strings.Contains(body, "style=") {
@@ -86,24 +91,24 @@ func TestDeletePageListsBackupsAndOffersBothChoices(t *testing.T) {
 	if resp, _ := e.do(t, "GET", "/devices/99/delete", "admin", nil); resp.StatusCode != 404 {
 		t.Fatalf("unknown device: status %d", resp.StatusCode)
 	}
-	// A device without backups has nothing to choose: the form still sends a valid choice.
+	// A device without backups has nothing to choose: no box, and so no field that could delete a backup taken meanwhile.
 	e.bk.list = nil
 	_, body = e.do(t, "GET", "/devices/1/delete", "admin", nil)
-	if !strings.Contains(body, "This device has no backups.") || !strings.Contains(body, `<input type="hidden" name="backups" value="delete">`) || strings.Contains(body, `type="radio"`) {
+	if !strings.Contains(body, "This device has no backups.") || strings.Contains(body, `name="backups"`) {
 		t.Errorf("no backups:\n%s", body)
 	}
 	if strings.Contains(body, "is removed. This can") || strings.Contains(body, "are removed. This can") {
 		t.Errorf("no backups: the page states a removal count:\n%s", body)
 	}
-	// The v0.10 dialogs posted no fields; that still deletes (the backups go, as they did).
+	// A post without fields deletes the device (the backups stay: see TestDeviceDeleteKeepsBackupsUnlessTheBoxSaysDelete).
 	if r, _ := e.do(t, "POST", "/devices/1/delete", "admin", url.Values{}); r.StatusCode != 303 {
 		t.Fatalf("delete: status %d", r.StatusCode)
 	}
 }
 
-// Why (#1106, A1-006): deleting a device can keep its backups, and the page says where to find them afterwards.
-// That pointer must name the menu path a person actually sees (group and entry), or they look for the backups
-// under a group that does not have them, the confusion the rename removes.
+// Why (#1106, A1-006, #1123): deleting a device keeps its backups unless the box is ticked, and the page says where to
+// find them afterwards. That pointer must name the menu path a person actually sees (group and entry), or they look for
+// the backups under a group that does not have them, the confusion the rename removes.
 func TestDeletePageNamesWhereKeptBackupsLive(t *testing.T) {
 	var where string
 	for _, g := range (ui.ShellData{Backups: true}).Groups() {
@@ -119,18 +124,16 @@ func TestDeletePageNamesWhereKeptBackupsLive(t *testing.T) {
 	e := setup(t)
 	e.bk.list = []model.Backup{{ID: 1, DeviceID: 1, Kind: model.BackupConfigDump, TakenAt: time.Date(2026, 10, 15, 3, 0, 0, 0, time.UTC), Size: 10}}
 	_, body := e.do(t, "GET", "/devices/1/delete", "admin", nil)
-	i := strings.Index(body, "<b>Keep the backups</b>")
+	i := strings.Index(body, "Also delete its backups")
 	if i < 0 {
-		t.Fatalf("the delete page offers no Keep choice:\n%.1500s", body)
+		t.Fatalf("the delete page offers no backups choice:\n%.1500s", body)
 	}
-	card := body[i:]
-	card = card[:strings.Index(card, "</label>")]
-	if !strings.Contains(card, "They stay under "+where+" with the device") {
-		t.Errorf("the Keep choice must point to %q, got %s", where, card)
+	if !strings.Contains(body[i:], "stay under "+where+" with the device") {
+		t.Errorf("the page must say that kept backups stay under %q:\n%s", where, body[i:])
 	}
 }
 
-// Why (#951): the admin reads the sentence under "Delete the backups too" just before an
+// Why (#951): the admin reads the sentence under "Also delete its backups" just before an
 // irreversible delete, so it has to state the count correctly. One backup run (a dump plus its
 // snapshot is ONE run, not two files) must read in the singular, several in the plural; the
 // verb agrees with the count, not only the noun.
@@ -160,36 +163,6 @@ func TestDeletePageNamesASingleBackupInTheSingular(t *testing.T) {
 	_, body = e.do(t, "GET", "/devices/1/delete", "admin", nil)
 	if !strings.Contains(body, "All 3 backups are removed. This can’t be undone.") || strings.Contains(body, "The backup is removed") {
 		t.Errorf("three backup runs:\n%s", body)
-	}
-}
-
-// Why (N2): a refused delete must not lose the admin's place or choice: the page comes back
-// with the field error (not a bare message page), the posted choice still selected, and
-// nothing is deleted.
-func TestRefusedDeleteShowsThePageWithTheFieldError(t *testing.T) {
-	e := setup(t)
-	e.bk.list = []model.Backup{{ID: 1, DeviceID: 1, Kind: model.BackupConfigDump, TakenAt: time.Now(), Size: 4}}
-	resp, body := e.do(t, "POST", "/devices/1/delete", "admin", url.Values{"backups": {"delete"}})
-	if resp.StatusCode != 422 {
-		t.Fatalf("without ack: status %d", resp.StatusCode)
-	}
-	for _, want := range []string{"<h1>Delete kitchen?</h1>", `name="ack" value="1" aria-invalid="true"`, needConfirm, `value="delete" checked`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("refused page lacks %q", want)
-		}
-	}
-	if strings.Contains(body, `value="keep" checked`) {
-		t.Error("the refused page forgot the posted choice")
-	}
-	resp, body = e.do(t, "POST", "/devices/1/delete", "admin", url.Values{"backups": {"maybe"}, "ack": {"1"}})
-	if resp.StatusCode != 422 || !strings.Contains(body, "Choose whether to keep the backups.") || strings.Contains(body, `aria-invalid="true"`) {
-		t.Errorf("bad choice: %d\n%s", resp.StatusCode, body)
-	}
-	if _, err := e.inv.Get(t.Context(), 1); err != nil {
-		t.Fatal("a refused delete removed the device")
-	}
-	if resp, _ := e.do(t, "POST", "/devices/99/delete", "admin", url.Values{"backups": {"keep"}}); resp.StatusCode != 404 {
-		t.Errorf("unknown device: status %d", resp.StatusCode)
 	}
 }
 

@@ -26,16 +26,16 @@ func TestCancelDialogsNameTheirDismissButton(t *testing.T) {
 }
 
 // Why: the design system ends a trigger with "…" only when it opens a step that asks for more input. Restart only asks
-// for the confirmation, so it has none (#1093); Delete leads to a page that asks what happens to the device's backups,
-// so its "…" stays.
+// for the confirmation, so it has none (#1093); since #1123 Delete is a dialog too, whose one box is part of the
+// confirmation, so it has none either (the page without JavaScript stays its link target).
 func TestRowMenuEllipsisFollowsWhetherTheStepAsksForInput(t *testing.T) {
 	e := cmdEnv(t, &fakeCmd{})
 	_, body := e.do(t, "GET", "/devices", "admin", nil)
 	if !strings.Contains(body, `data-dlg-verb="Restart device"`) || !strings.Contains(body, `>Restart</a>`) || strings.Contains(body, "Restart…") {
 		t.Errorf("row menu Restart only confirms: no ellipsis")
 	}
-	if !regexp.MustCompile(`href="/tf/devices/\d+/delete">Delete…</a>`).MatchString(body) {
-		t.Errorf("row menu Delete lost its ellipsis or its confirmation page")
+	if !regexp.MustCompile(`href="/tf/devices/\d+/delete" data-dialog="dlg-row"[^>]*>Delete</a>`).MatchString(body) || strings.Contains(body, "Delete…") {
+		t.Errorf("row menu Delete only confirms: a dialog, no ellipsis, the page as link target")
 	}
 }
 

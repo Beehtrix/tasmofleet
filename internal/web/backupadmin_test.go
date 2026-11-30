@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -206,7 +207,7 @@ func TestPruneNowDeletesTheMarkedRunsOnly(t *testing.T) {
 func TestReplaceWizardRefusalsAndOneConfirmation(t *testing.T) {
 	e, _, rr := newAdminEnv(t)
 	rr.cands = []restore.Endpoint{{Address: "10.0.0.9", Port: 80, MAC: "aa:bb:cc:00:00:09"}}
-	if _, body := e.do(t, "GET", "/devices/1/replace/preview?address=10.0.0.9", "admin", nil); !strings.Contains(strings.ReplaceAll(body, "<wbr>", ""), "kitchen-plug") || !strings.Contains(body, "home") || strings.Count(body, `type="checkbox" name="`) != 1 {
+	if _, body := e.do(t, "GET", "/devices/1/replace/preview?address=10.0.0.9", "admin", nil); !strings.Contains(strings.ReplaceAll(body, "<wbr>", ""), "kitchen-plug") || !strings.Contains(body, "home") || strings.Count(regexp.MustCompile(`(?s)<dialog id="dlg-device-delete".*?</dialog>`).ReplaceAllString(body, ""), `type="checkbox" name="`) != 1 { // the header's delete dialog has a box of its own
 		t.Errorf("preview:\n%s", body)
 	}
 	rr.preview.Major, rr.preview.Detail = true, "the backup is from firmware 14.0.0, the new device runs 15.6.0"

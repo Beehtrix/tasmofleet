@@ -10,7 +10,16 @@
   // data-dlg-dismiss names the dismissing button when "Cancel" would be ambiguous ("Keep
   // running"); data-dlg-field-<name> fills the hidden input[data-fill-field="<name>"] (the rule
   // a shared delete dialog removes), and an opener without it empties the field.
+  // data-fill-opt="<name>" marks an option of the dialog (a checkbox with its label); it is shown, and
+  // its input enabled, only when the opener has data-dlg-opt-<name>: a hidden option never posts, so the
+  // Restart of a row cannot carry the "Also delete its backups" of a Delete.
   function fill(dlg, opener) {
+    // A box marked data-dlg-reset starts unticked on every open, in a dialog drawn for one device
+    // as well as in the shared one: a tick made for one device never carries over to the next
+    // opening (the box deletes things that cannot be brought back).
+    dlg.querySelectorAll("input[data-dlg-reset]").forEach(function (el) {
+      el.checked = false;
+    });
     if (!opener.hasAttribute("data-dlg-title")) {
       return;
     }
@@ -43,6 +52,13 @@
       el.textContent = opener.getAttribute("data-dlg-verb") || "";
       el.classList.toggle("btn-danger-solid", danger);
       el.classList.toggle("btn-primary", !danger);
+    });
+    dlg.querySelectorAll("[data-fill-opt]").forEach(function (el) {
+      var on = opener.hasAttribute("data-dlg-opt-" + el.getAttribute("data-fill-opt"));
+      el.hidden = !on;
+      el.querySelectorAll("input").forEach(function (input) {
+        input.disabled = !on;
+      });
     });
     dlg.querySelectorAll("input[data-fill-field]").forEach(function (el) {
       el.value = opener.getAttribute("data-dlg-field-" + el.getAttribute("data-fill-field")) || "";

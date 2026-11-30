@@ -9,10 +9,10 @@ import {
   writeTasmoAdminDir,
 } from "../support/stack";
 
-// Delete a device (design v2 screen "devdelete", N2): the device header's Delete and the row
-// menu's Delete… lead to one page that lists the device's backups, asks what happens to them
-// (Keep preselected) and needs the one acknowledgement. The page is a plain form, so it works
-// without JavaScript too. Each test deletes its own device of this stack.
+// Delete a device (design v2 screen "devdelete", N2; a dialog since #1123): the device header's Delete, the phone
+// menu's Delete and the row menu's Delete open a dialog with one box, "Also delete its backups", that is off;
+// there is no acknowledgement. Without JavaScript the same words and box are the page /devices/{id}/delete, a plain
+// form. Each test deletes its own device of this stack.
 let app: App;
 let env: Devenv;
 test.beforeAll(async () => {
@@ -80,72 +80,135 @@ async function expectGone(page: Page, name: string) {
   ).toHaveCount(0);
 }
 
-// Why: the header's Delete must lead to the page that names the backups, not to a dialog that
-// cannot, and Keep (the choice that loses nothing) is what the admin gets without choosing.
-test("delete from the device header keeps the backups by default", async ({
-  page,
-}) => {
-  await page.setExtraHTTPHeaders(admin);
-  const name = deviceName(0);
-  const deviceURL = await openDevice(page, name);
-  await backUp(page);
-  await page.getByRole("link", { name: "Delete", exact: true }).click();
-  await expect(page).toHaveURL(deviceURL + "/delete");
-  await expect(page.locator("h1")).toHaveText(`Delete ${name}?`);
-  await expect(page.getByText("This device still has 1 backup")).toBeVisible();
-  await expect(page.locator(".dd-row")).toHaveCount(1);
-  await expect(page.getByText("The backup is removed.")).toBeVisible();
-  await expect(
-    page.getByRole("radio", { name: /Keep the backups/ }),
-  ).toBeChecked();
-  await page.getByRole("checkbox", { name: /I understand/ }).check();
-  await page.getByRole("button", { name: "Delete device" }).click();
-  await expectGone(page, name);
-});
-
-// Why: the acknowledgement is checked by the server; a post without it deletes nothing and
-// answers with the page and the field error, keeping the admin's choice. Delete… in the row
-// menu leads to the same page.
-test("delete from the row menu: refused without the acknowledgement, then deletes the backups too", async ({
-  page,
-}) => {
-  await page.setExtraHTTPHeaders(admin);
-  const name = deviceName(1);
-  await page.goto(app.url + "/devices");
+// openRowDelete opens the row menu of a device in the list and presses its Delete.
+async function openRowDelete(page: Page, name: string) {
   const row = page
     .locator("table[data-table=devices] tbody tr")
     .filter({ has: page.getByRole("link", { name, exact: true }) });
   await row.locator("td.rowacts > details.rowmenu > summary").click();
   await row.locator('.rowmenu-body a.danger[href$="/delete"]').click();
-  await expect(page).toHaveURL(/\/devices\/\d+\/delete$/);
-  await expect(page.locator("h1")).toHaveText(`Delete ${name}?`);
-  await expect(page.getByText("This device has no backups.")).toBeVisible();
-  await page.getByRole("button", { name: "Delete device" }).click();
-  await expect(page.getByText("Tick the box to confirm.")).toBeVisible();
-  await expect(page.locator("h1")).toHaveText(`Delete ${name}?`);
+}
+
+// Why: Delete in the row menu used to navigate to a page while Restart opened a dialog; two patterns for two
+// destructive actions (#1123, fails on main: the click navigates). Both open the shared dialog now, and a post
+// without the box deletes the device and keeps its backups, the choice that loses nothing.
+test("delete from the row menu opens a dialog, and keeps the backups unless the box is ticked", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders(admin);
+  const name = deviceName(0);
+  await openDevice(page, name);
+  await backUp(page);
   await page.goto(app.url + "/devices");
+  await openRowDelete(page, name);
+  await expect(page, "Delete navigated to a page instead of opening the dialog").toHaveURL(
+    app.url + "/devices",
+  );
+  const dlg = page.locator("dialog#dlg-row[open]");
+  await expect(dlg.getByRole("heading", { name: `Delete ${name}?` })).toBeVisible();
+  await expect(dlg).toContainText("TasmoFleet forgets it and its history.");
+  const box = dlg.getByRole("checkbox", { name: "Also delete its backups" });
+  await expect(box).toBeVisible();
+  await expect(box, "the box that deletes backups starts off").not.toBeChecked();
+  await expect(dlg.getByRole("checkbox", { name: /I understand/ })).toHaveCount(0);
+  await dlg.getByRole("button", { name: "Delete device" }).click();
+  await expectGone(page, name);
+  // the backup stayed: it is listed with the deleted device's name
+  await page.goto(app.url + "/devices/backups");
+  await expect(page.locator("body")).toContainText(name);
+});
+
+// Why: the box deletes backups for good, so a tick made for one device must never reach another, and a Restart
+// opened from the same shared dialog must not carry it (a hidden option is a disabled one that posts nothing).
+test("the shared dialog starts every opening unticked and offers the box to a delete only", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders(admin);
+  const first = deviceName(1);
+  const second = deviceName(2);
+  await page.goto(app.url + "/devices");
+  const dlg = page.locator("dialog#dlg-row");
+  await openRowDelete(page, first);
+  const box = dlg.getByRole("checkbox", { name: "Also delete its backups" });
+  await box.check();
+  await page.keyboard.press("Escape");
+  await openRowDelete(page, second);
+  await expect(dlg.getByRole("heading", { name: `Delete ${second}?` })).toBeVisible();
+  await expect(box, "a tick made for the first device reached the second").not.toBeChecked();
+  await box.check();
+  await page.keyboard.press("Escape");
+  const row = page
+    .locator("table[data-table=devices] tbody tr")
+    .filter({ has: page.getByRole("link", { name: second, exact: true }) });
+  await row.locator("td.rowacts > details.rowmenu > summary").click();
+  await row.locator('.rowmenu-body a[data-dlg-kind="restart"]').click();
+  await expect(dlg.getByRole("heading", { name: `Restart ${second}?` })).toBeVisible();
+  await expect(dlg).toContainText("It is back in about 10 seconds; relays switch off meanwhile.");
+  // by name, not by role: a hidden control has no role to look up
+  const hidden = dlg.locator("input[name=backups]");
+  await expect(hidden, "the Restart dialog offers the delete's box").toBeHidden();
+  await expect(hidden, "a hidden box must not post").toBeDisabled();
+  await expect(hidden).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  // nothing was deleted by all this
   await expect(
     page
       .locator("table[data-table=devices] tbody")
-      .getByRole("link", { name, exact: true }),
-    "a refused delete removed the device",
+      .getByRole("link", { name: second, exact: true }),
   ).toHaveCount(1);
-  const deviceURL = await openDevice(page, name);
-  await backUp(page);
-  await page.goto(deviceURL + "/delete");
-  await page.getByRole("radio", { name: /Delete the backups too/ }).check();
-  await page.getByRole("button", { name: "Delete device" }).click(); // without the box: refused
-  await expect(page.getByText("Tick the box to confirm.")).toBeVisible();
-  await expect(
-    page.getByRole("radio", { name: /Delete the backups too/ }),
-    "the refused page keeps the choice",
-  ).toBeChecked();
-  await page.getByRole("checkbox", { name: /I understand/ }).check();
-  await page.getByRole("button", { name: "Delete device" }).click();
-  await expectGone(page, name);
 });
 
-// Why: deleting must work without JavaScript: the row menu is a <details>, the page a plain form.
+// Why: the header's Delete (and the phone's "..." entry) is the same dialog as the list's, with the box off, and a
+// ticked box deletes the backups with the device: the one choice the dialog offers must do what it says.
+test("delete from the device header: the box deletes the backups too", async ({ page }) => {
+  await page.setExtraHTTPHeaders(admin);
+  const name = deviceName(3);
+  await openDevice(page, name);
+  await backUp(page);
+  await page.getByRole("link", { name: "Delete", exact: true }).click();
+  const dlg = page.locator("dialog#dlg-device-delete[open]");
+  await expect(dlg.getByRole("heading", { name: `Delete ${name}?` })).toBeVisible();
+  const box = dlg.getByRole("checkbox", { name: "Also delete its backups" });
+  await expect(box).not.toBeChecked();
+  await box.check();
+  await dlg.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("link", { name: "Delete", exact: true }).click();
+  await expect(box, "a tick survived closing the dialog").not.toBeChecked();
+  await box.check();
+  await dlg.getByRole("button", { name: "Delete device" }).click();
+  await expectGone(page, name);
+  await page.goto(app.url + "/devices/backups");
+  await expect(page.locator("body"), "the backups of the deleted device are still listed").not.toContainText(name);
+});
+
+// Why: at 375 px Cancel and the danger button stood at different heights (A2-039); they share one control height.
+test("at 375 px Cancel and Delete device are equally tall, in the dialog and on the page", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders(admin);
+  const name = deviceName(4);
+  const deviceURL = await openDevice(page, name); // the list is a table at 1280 px
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.locator(".devhd-more summary").click();
+  await page.locator('.devhd-more a[data-dialog="dlg-device-delete"]').click();
+  const dlg = page.locator("dialog#dlg-device-delete[open]");
+  const height = async (loc: ReturnType<Page["locator"]>) => (await loc.boundingBox())!.height;
+  const cancel = await height(dlg.getByRole("button", { name: "Cancel" }));
+  const verb = await height(dlg.getByRole("button", { name: "Delete device" }));
+  expect(verb, "the dialog's buttons differ in height").toBe(cancel);
+  // the one choice that deletes data for good is a full touch target on a phone: the phone rule for a label around a checkbox (min-height --ctl-sm = 44 px) beats the 36 px of a plain .ucheck
+  expect(await height(dlg.locator("label.ucheck")), "the box's row is under 44 px").toBeGreaterThanOrEqual(44);
+  await page.keyboard.press("Escape");
+  await page.goto(deviceURL + "/delete");
+  const pageCancel = await height(page.locator(".dd-acts").getByRole("link", { name: "Cancel" }));
+  const pageVerb = await height(page.locator(".dd-acts").getByRole("button", { name: "Delete device" }));
+  expect(pageVerb, "the page's buttons differ in height").toBe(pageCancel);
+  const pageBox = page.locator(".dd-form label.dd-also");
+  if ((await pageBox.count()) > 0) expect(await height(pageBox), "the page's box row is under 44 px").toBeGreaterThanOrEqual(44);
+});
+
+// Why: deleting must work without JavaScript: the row menu is a <details>, the page a plain form with the same
+// words and the one box, and no acknowledgement.
 test("delete works without JavaScript", async ({
   browser,
 }: {
@@ -156,7 +219,7 @@ test("delete works without JavaScript", async ({
     extraHTTPHeaders: admin,
   });
   const page = await ctx.newPage();
-  const name = deviceName(2);
+  const name = deviceName(5);
   await page.goto(app.url + "/devices");
   const row = page
     .locator("table[data-table=devices] tbody tr")
@@ -164,7 +227,8 @@ test("delete works without JavaScript", async ({
   await row.locator("td.rowacts > details.rowmenu > summary").click();
   await row.locator('.rowmenu-body a.danger[href$="/delete"]').click();
   await expect(page).toHaveURL(/\/devices\/\d+\/delete$/);
-  await page.getByRole("checkbox", { name: /I understand/ }).check();
+  await expect(page.locator("h1")).toHaveText(`Delete ${name}?`);
+  await expect(page.getByRole("checkbox", { name: /I understand/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Delete device" }).click();
   await expect(page).toHaveURL(/\/devices\?ok=deleted$/);
   await expect(

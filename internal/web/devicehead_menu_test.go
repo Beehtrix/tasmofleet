@@ -64,6 +64,22 @@ func TestHeaderSwapKeepsTheOpenMoreMenu(t *testing.T) {
 	}
 }
 
+// Why (#1123): the delete dialog names the device in its title, so a refresh that may have renamed the device (the
+// identity probe, #110) must send the dialog again over the one on the page, as the restart dialog is: a stale title
+// would ask "Delete old-name?" about a device that now has another name. Only admins get it, as only they have the button.
+func TestHeaderSwapSendsTheDeleteDialogForAdminsOnly(t *testing.T) {
+	e := setup(t)
+	_, body := e.do(t, "POST", "/devices/1/probe", "admin", url.Values{"csrf": {"tok"}}, "HX-Request", "true")
+	dlg := between(body, `<dialog id="dlg-device-delete"`, "</dialog>")
+	if dlg == "" || !strings.Contains(dlg, `hx-swap-oob="true"`) || !strings.Contains(dlg, "Delete kitchen?") {
+		t.Errorf("the swapped header lacks the delete dialog for the device's current name:\n%.1500s", body)
+	}
+	_, op := e.do(t, "POST", "/devices/1/probe", "operator", url.Values{"csrf": {"tok"}}, "HX-Request", "true")
+	if strings.Contains(op, "dlg-device-delete") {
+		t.Errorf("an operator's refresh carries the delete dialog:\n%.800s", op)
+	}
+}
+
 // Why (#1079): an operator has no Edit, Replace or Delete, so the header has no menu to open and no empty "⋯".
 func TestOperatorHeaderHasNoMoreMenu(t *testing.T) {
 	e, _, _ := newAdminEnv(t)

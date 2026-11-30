@@ -146,6 +146,71 @@ func TestDestructiveConfirmationsAreOneActionInDialogAndPage(t *testing.T) {
 		_, console := e.do(t, "GET", "/devices/1/console", "admin", nil)
 		sameWords(t, "restart from the console", dialogSurface(t, console, "dlg-restart"), page)
 	})
+	t.Run("restart says what happens next, once", func(t *testing.T) {
+		// #1123: the dialog said only "Its relays switch off for a few seconds" while the page had a sentence of
+		// its own; a person who reads one and then the other must not meet two different promises.
+		const text = "Restarts kitchen. It is back in about 10\u00a0seconds; relays switch off meanwhile."
+		e := cmdEnv(t, &fakeCmd{})
+		_, confirm := e.do(t, "GET", "/devices/1/restart", "admin", nil)
+		_, overview := e.do(t, "GET", "/devices/1", "admin", nil)
+		_, list := e.do(t, "GET", "/devices", "admin", nil)
+		// plain() folds white space, so the page is compared with the non-breaking space read as a space; the
+		// dialog and the opener below keep it, and the page takes the same string from restartWords
+		if flat := strings.ReplaceAll(text, "\u00a0", " "); !strings.Contains(plain(confirm), flat) {
+			t.Errorf("the no-JS page lacks %q:\n%s", flat, plain(confirm))
+		}
+		if dlg := between(overview, `<dialog id="dlg-restart"`, "</dialog>"); !strings.Contains(html.UnescapeString(dlg), text) {
+			t.Errorf("the header dialog lacks %q:\n%s", text, dlg)
+		}
+		if got := dlgAttr(tagOf(t, list, `data-dlg-action="/tf/devices/1/restart"`), "data-dlg-text"); got != text {
+			t.Errorf("the list opener says %q, want %q", got, text)
+		}
+	})
+	t.Run("delete device", func(t *testing.T) {
+		// #1123: Delete is a dialog like Restart, from the header, the phone's menu and the list's row menu, and the
+		// page without JavaScript says the same: title, text, verb, danger and the one box.
+		e := cmdEnv(t, &fakeCmd{})
+		e.bk.list = []model.Backup{{ID: 1, DeviceID: 1, Kind: model.BackupConfigDump, TakenAt: time.Now(), Size: 4}}
+		_, page := e.do(t, "GET", "/devices/1/delete", "admin", nil)
+		_, overview := e.do(t, "GET", "/devices/1", "admin", nil)
+		_, list := e.do(t, "GET", "/devices", "admin", nil)
+		want := confirmSurface{Title: "Delete kitchen?", Verb: "Delete device", Danger: true}
+		h1 := regexp.MustCompile(`<h1>([^<]*)</h1>`).FindStringSubmatch(page)
+		form := between(page, `<form method="post" action="/tf/devices/1/delete" class="dd-form"`, "</form>")
+		got := confirmSurface{Title: html.UnescapeString(h1[1]), Danger: strings.Contains(form, "btn-danger-solid")}
+		if strings.Contains(form, ">Delete device</button>") {
+			got.Verb = "Delete device"
+		}
+		if got != want {
+			t.Errorf("the page: %+v, want %+v", got, want)
+		}
+		sameWords(t, "delete from the device header", dialogSurface(t, overview, "dlg-device-delete"), got)
+		sameWords(t, "delete from the list", openerSurface(t, list, `data-dlg-action="/tf/devices/1/delete"`), got)
+		// the sentence is one text on all three
+		text := dlgAttr(tagOf(t, list, `data-dlg-action="/tf/devices/1/delete"`), "data-dlg-text")
+		if text == "" {
+			t.Fatal("the list opener carries no text")
+		}
+		if dlg := between(overview, `<dialog id="dlg-device-delete"`, "</dialog>"); !strings.Contains(html.UnescapeString(dlg), text) {
+			t.Errorf("the header dialog does not say %q:\n%s", text, dlg)
+		}
+		if !strings.Contains(plain(page), text) {
+			t.Errorf("the page does not say %q:\n%s", text, plain(page))
+		}
+		// the three triggers open the dialog and keep the page as their no-JS target; the phone's menu entry too
+		if !strings.Contains(overview, `data-dialog="dlg-device-delete"`) || !regexp.MustCompile(`<a class="menu-item danger"[^>]*data-dialog="dlg-device-delete"`).MatchString(overview) {
+			t.Errorf("the header's Delete and the phone menu's Delete must open the dialog:\n%s", deviceHeaderOf(overview))
+		}
+		if tag := tagOf(t, list, `data-dlg-action="/tf/devices/1/delete"`); !strings.Contains(tag, `data-dialog="dlg-row"`) || !strings.Contains(tag, `href="/tf/devices/1/delete"`) || !strings.Contains(tag, "data-dlg-opt-backups") {
+			t.Errorf("the row menu's Delete must open the shared dialog and offer the backups option: %s", tag)
+		}
+		// the one choice: a box that is off, and no acknowledgement anywhere
+		for name, surface := range map[string]string{"the header dialog": between(overview, `<dialog id="dlg-device-delete"`, "</dialog>"), "the page": form} {
+			if !regexp.MustCompile(`<input type="checkbox" name="backups" value="delete"[^>]*>`).MatchString(surface) || strings.Contains(surface, "checked") || strings.Contains(surface, `name="ack"`) {
+				t.Errorf("%s: want one unchecked box named backups and no acknowledgement:\n%s", name, surface)
+			}
+		}
+	})
 	t.Run("delete rule", func(t *testing.T) {
 		e, mem, _ := rulesEnv(t, "")
 		saveRule(t, e, url.Values{"change_note": {"first"}})

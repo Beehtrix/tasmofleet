@@ -114,13 +114,14 @@ func (t deviceTabs) headTabs() []ui.Tab {
 
 // moreItems are the entries of the header's "⋯" menu, which a phone shows in place of the Edit and Delete buttons: the
 // rare actions of an admin, Delete last and after a rule so it never sits beside the others (#1079). Each is a link to
-// the page that does the work and checks the role itself.
+// the page that does the work and checks the role itself; Delete opens its dialog (#1123), the page is the target
+// without JavaScript.
 func (t deviceTabs) moreItems() []ui.MenuItem {
 	items := []ui.MenuItem{{Label: "Edit", Href: t.Base + devPath(t.ID, "/edit")}}
 	if t.CanReplace {
 		items = append(items, ui.MenuItem{Label: "Replace device", Href: t.Base + devPath(t.ID, "/replace")})
 	}
-	return append(items, ui.MenuItem{Label: "Delete", Href: t.Base + devPath(t.ID, "/delete"), Danger: true, Sep: true})
+	return append(items, ui.MenuItem{Label: "Delete", Href: t.Base + devPath(t.ID, "/delete"), Dialog: deviceDeleteDialogID, Danger: true, Sep: true})
 }
 
 // stateBadge is the header's status badge, the one the device list shows: "Updating" while an operation holds the

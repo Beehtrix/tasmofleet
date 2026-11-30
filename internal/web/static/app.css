@@ -9434,48 +9434,22 @@ nav.crumbs a {
   flex-direction: column;
   gap: var(--sp-14);
 }
-.dd-choice {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  gap: var(--sp-10);
-}
-.dd-choice .rcard {
-  padding: var(--sp-12);
-  border-radius: var(--r-banner);
-}
-.dd-choice .rcard input {
-  flex: none;
-  margin: var(--sp-2) 0 0;
-}
-.dd-choice .rcard-body span {
-  margin-top: var(--sp-2);
-}
 .dd-note {
   margin: 0;
   font-size: var(--fs-ui);
   color: var(--color-text-2);
 }
-.dd-ack {
-  min-height: var(--ctl-lg);
-  cursor: pointer;
+.dd-also {
+  align-items: flex-start;
 }
-.dd-ack input {
-  margin: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4);
+.dd-also input {
+  margin: var(--sp-3) 0 0;
 }
 .dd-acts {
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: var(--sp-8);
-}
-/* like the prototype, the button looks unavailable until the box is ticked; it still posts, and
-   the server answers with the field error (works without JavaScript) */
-.dd-form:has(input[name="ack"]:not(:checked)) .dd-go {
-  opacity: 0.45;
 }
 
 /* ==== page: Updates (WP P4): /transactions, /transactions/{batch}, /updates/new and its preview ====

@@ -48,11 +48,17 @@ func TestDeletePageRefusesWhileAnUpdateRuns(t *testing.T) {
 	if !strings.Contains(body, updateRunningText) || !strings.Contains(body, `href="/tf/transactions/3"`) {
 		t.Fatalf("the page must say why and link to the transaction:\n%.1500s", body)
 	}
-	if b := deleteButton.FindString(body); b == "" || !strings.Contains(b, "disabled") {
-		t.Fatalf("the Delete button must be disabled, got %q", b)
+	// #1123: a button that cannot act is drawn as the outlined blocked variant (aria-disabled, Tab still reaches it)
+	// and points at the banner that says why; a faded solid red fill read as an unticked box, not as a reason.
+	b := deleteButton.FindString(body)
+	if b == "" || !strings.Contains(b, `aria-disabled="true"`) || !strings.Contains(b, `aria-describedby="devdel-hold"`) || !strings.Contains(b, `class="btn btn-danger dd-go"`) || strings.Contains(b, "btn-danger-solid") {
+		t.Fatalf("the Delete button must be the outlined blocked button described by the banner, got %q", b)
+	}
+	if !strings.Contains(body, `id="devdel-hold"`) {
+		t.Fatalf("the banner the button points at has no id:\n%.1500s", body)
 	}
 	// the other device has no job: its page is the normal one
-	if _, body := e.do(t, "GET", "/devices/2/delete", "admin", nil); strings.Contains(body, updateRunningText) || strings.Contains(deleteButton.FindString(body), "disabled") {
+	if _, body := e.do(t, "GET", "/devices/2/delete", "admin", nil); strings.Contains(body, updateRunningText) || strings.Contains(deleteButton.FindString(body), "aria-disabled") {
 		t.Fatalf("a device without a job must stay deletable:\n%.800s", body)
 	}
 }

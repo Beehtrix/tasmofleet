@@ -117,7 +117,7 @@ test("devices backups: totals, and a deleted device's kept backup is listed and 
   await expect(page.getByText("No backups of deleted devices.")).toBeVisible();
   await expect(page.locator("#card-orphans .bk-row")).toHaveCount(0);
 
-  const del = await page.request.post(`${app.url}/devices/${id}/delete`, { headers: admin, form: { csrf, backups: "keep", ack: "1" }, maxRedirects: 0 });
+  const del = await page.request.post(`${app.url}/devices/${id}/delete`, { headers: admin, form: { csrf, backups: "keep" }, maxRedirects: 0 });
   expect(del.status(), "device deleted, backups kept").toBe(303);
 
   await page.goto(app.url + "/devices/backups");
