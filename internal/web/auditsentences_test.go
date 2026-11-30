@@ -34,13 +34,31 @@ func TestAuditSummaryColumnHasNoKeyValue(t *testing.T) {
 		`{"changes":[{"key":"DEVICE_DEFAULT_PASSWORD","old":"***","new":"***"}]}`,
 		`{"unheard_of":"yes","count":3}`,
 	}
+	// Every key also gets the two shapes #1359 is about: a role and a list of changed field names, as the
+	// code records them. Without them the scan never feeds the role or the device words a realistic detail.
 	for i, k := range names {
-		evs = append(evs, model.AuditEvent{ID: int64(2*i + 1), At: at, Actor: "adam", Action: k, Target: "device:1", Result: "ok", Detail: details[i%len(details)]})
+		evs = append(evs,
+			model.AuditEvent{ID: int64(3*i + 1), At: at, Actor: "adam", Action: k, Target: "device:1", Result: "ok", Detail: details[i%len(details)]},
+			model.AuditEvent{ID: int64(3*i + 2), At: at, Actor: "adam", Action: k, Target: "device:1", Result: "ok", Detail: `{"role":"admin","user":"ann"}`},
+			model.AuditEvent{ID: int64(3*i + 3), At: at, Actor: "adam", Action: k, Target: "device:1", Result: "ok", Detail: `{"changed":["full_topic","name","ota_excluded"]}`})
 	}
 	evs = append(evs, model.AuditEvent{ID: 9000, At: at, Actor: "adam", Action: "thing.unheard_of", Result: "ok", Detail: details[3]})
 	e := auditEnvWith(t, evs...)
 	kv := regexp.MustCompile(`\b[A-Za-z_]+=[A-Za-z0-9_]`)
 	cell := regexp.MustCompile(`data-label="Summary"[^>]*>([^<]*)<`)
+	// #1359: "role admin" and "name, full topic" are internal words, not a sentence. A bare role is the
+	// word role and one more word; a bare field list has only stored field names as its parts.
+	bareRole := regexp.MustCompile(`^role [a-z]+$`)
+	fieldNames := map[string]bool{"name": true, "address": true, "port": true, "mac": true, "topic": true,
+		"full topic": true, "tags": true, "notes": true, "credentials": true, "ota excluded": true, "mqtt": true}
+	bareFieldList := func(s string) bool {
+		for _, part := range strings.Split(s, ", ") {
+			if !fieldNames[part] {
+				return false
+			}
+		}
+		return s != ""
+	}
 	seen := 0
 	for page := 1; page <= (len(evs)+99)/100; page++ {
 		_, body := e.do(t, "GET", "/audit?since=all&per=100&page="+strconv.Itoa(page), "admin", nil)
@@ -48,6 +66,12 @@ func TestAuditSummaryColumnHasNoKeyValue(t *testing.T) {
 			seen++
 			if kv.MatchString(m[1]) {
 				t.Errorf("a Summary cell shows a key=value dump: %q", m[1])
+			}
+			if bareRole.MatchString(m[1]) {
+				t.Errorf("a Summary cell is a bare role, not a sentence: %q", m[1])
+			}
+			if bareFieldList(m[1]) {
+				t.Errorf("a Summary cell is a bare list of field names, not a sentence: %q", m[1])
 			}
 		}
 	}
@@ -89,8 +113,9 @@ func TestAuditSentencesAreBuiltFromTheDetails(t *testing.T) {
 		{"address change shares the device wording", ev("device.address_changed", "ok", `{"address_from":"10.0.0.1","address_to":"10.0.0.2"}`), "10.0.0.1 → 10.0.0.2"},
 		{"keep backup", ev("backup.keep", "ok", `{"device":1,"files":3}`), "3 files"},
 		{"user of a one-time password", ev("account.otp", "ok", `{"user":"ann"}`), "ann"},
-		{"admin command: add user", ev("user.add", "ok", `{"role":"admin"}`), "role admin"},
-		{"admin command: role", ev("user.role", "ok", `{"role":"operator"}`), "role operator"},
+		{"admin command: add user", ev("user.add", "ok", `{"role":"admin"}`), "Added as admin"},
+		{"admin command: role", ev("user.role", "ok", `{"role":"operator"}`), "Role changed to operator"},
+		{"admin command: role without a recorded role", ev("user.role", "ok", `{}`), ""},
 		{"admin command: one session", ev("sessions.revoke_user", "ok", `{"sessions":1}`), "1 session"},
 		{"admin command: all sessions", ev("sessions.revoke_all", "ok", `{"sessions":3}`), "3 sessions"},
 		{"admin command: password has no detail", ev("user.passwd", "ok", ""), ""},

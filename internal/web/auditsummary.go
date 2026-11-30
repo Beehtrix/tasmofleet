@@ -265,16 +265,18 @@ func summaryOK(e model.AuditEvent, d map[string]any) (string, bool) {
 		"restore.stepup", "import.stepup", "sysconfig.stepup":
 		return "", true
 	case "auth.login.oidc":
-		return join(roleText(dStr(d, "role"))), true
+		return roleSentence("Signed in as", dStr(d, "role")), true
 	case "auth.session.recheck":
-		return roleText(dStr(d, "role")), true
+		return roleSentence("Role is now", dStr(d, "role")), true
 	case "account.stepup":
 		if dStr(d, "method") == "oidc" {
 			return "via SSO", true
 		}
 		return "via password", true
-	case "user.add", "user.role":
-		return roleText(dStr(d, "role")), true
+	case "user.add":
+		return roleSentence("Added as", dStr(d, "role")), true
+	case "user.role":
+		return roleSentence("Role changed to", dStr(d, "role")), true
 	case "sessions.revoke_user", "sessions.revoke_all":
 		n, _ := dInt(d, "sessions")
 		return count(n, "session", "sessions"), true
@@ -302,17 +304,7 @@ func summaryOK(e model.AuditEvent, d map[string]any) (string, bool) {
 		if from, to := dStr(d, "address_from"), dStr(d, "address_to"); from != "" {
 			return from + " → " + to, true
 		}
-		ch, _ := d["changed"].([]any)
-		var names []string
-		for _, c := range ch {
-			if s, ok := c.(string); ok {
-				names = append(names, strings.ReplaceAll(s, "_", " "))
-			}
-		}
-		if len(names) == 0 {
-			return "no change", true
-		}
-		return strings.Join(names, ", "), true
+		return changedSentence(d), true
 	case "device.delete":
 		return join(dStr(d, "address")), true
 	case "settings.set", "policy.copy":
@@ -560,11 +552,49 @@ func plannedSummary(d map[string]any) string {
 	return "planned " + plannedAt(t)
 }
 
-func roleText(role string) string {
+// roleSentence says what happened to a role ("Signed in as admin"); no role recorded gives "" (the page draws "-").
+func roleSentence(lead, role string) string {
 	if role == "" {
 		return ""
 	}
-	return "role " + role
+	return lead + " " + role
+}
+
+// deviceFieldWords names the device fields that updateDetail (internal/inventory) records, as the edit form
+// names them. A name that is not here (a field added later) stays as stored, with "_" as a space.
+var deviceFieldWords = map[string]string{
+	"name":         "name",
+	"address":      "address",
+	"port":         "port",
+	"mac":          "MAC address",
+	"topic":        "topic",
+	"full_topic":   "full topic",
+	"tags":         "tags",
+	"notes":        "notes",
+	"credentials":  "web login",
+	"ota_excluded": "update exclusion",
+	"mqtt":         "MQTT setting",
+}
+
+// changedSentence words the "changed" list of a device edit ("Changed the name and the tags"). Only the names
+// are read: the record holds no values, so notes and credentials never reach the page. A missing, null or empty
+// list is a save that changed nothing (the upsert path records it that way).
+func changedSentence(d map[string]any) string {
+	ch, _ := d["changed"].([]any)
+	var words []string
+	for _, c := range ch {
+		if name, ok := c.(string); ok {
+			w, known := deviceFieldWords[name]
+			if !known {
+				w = strings.ReplaceAll(name, "_", " ")
+			}
+			words = append(words, "the "+w)
+		}
+	}
+	if len(words) == 0 {
+		return "Nothing changed"
+	}
+	return "Changed " + joinAnd(words)
 }
 
 // settingLabels names the settings of a sysconfig audit record ({"changes":[{"key":..}]} or {"keys":[..]}) as
