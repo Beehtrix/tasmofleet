@@ -3,6 +3,7 @@ package cmdpolicy
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -765,7 +766,7 @@ func roleLabel(r model.Role) string {
 // credential patterns scrubbed); every other command, refused ones included,
 // shows as "Name ***", and a malformed line as RejectedText. A secret wrapped
 // in another command (Backlog, Json, Rule, Publish, ...) therefore never
-// reaches a log.
+// reaches a log. The console's confirmation shows ConfirmText instead, which is never logged.
 func Redacted(cmd string) string {
 	p, bad := parse(cmd)
 	if bad != "" {
@@ -800,6 +801,80 @@ func Redacted(cmd string) string {
 	}
 	p.args = scrubText(p.args)
 	return p.canonical()
+}
+
+// ConfirmText is the text of cmd that the console's confirmation shows before it is sent (#1329): the canonical
+// command, so the person sees the value that is about to go out, with a pasted login (user:pass@) scrubbed as in
+// Redacted. The argument shows as "Name ***" when it is or may be a secret: the verdict is Redact (SecretName of the
+// name, a file transfer), a Template runs commands (TemplateRunsCommands), or mayHoldSecret finds a secret word or
+// decoded text in it. That rule holds for every command, because Rule, Json, Publish, Br, Script, If and the like
+// carry commands or text. A Backlog is judged part by part as the device runs each part (stripBacklogPrefix); it
+// shows as sent when no part is masked, otherwise part by part with the secret parts masked. A malformed line gives
+// RejectedText. Text a script or rule builds at run time (string building in Berry or Script, %varN% or %memN% in a
+// rule) cannot be judged by its text: the person typed it in this same session and sees only that.
+//
+// It is for that confirmation only and never feeds a log, the audit or the console history: those take Redacted.
+func ConfirmText(cmd string) string {
+	p, bad := parse(cmd)
+	if bad != "" {
+		return RejectedText
+	}
+	if p.args == "" {
+		return p.name
+	}
+	v, bad := classify(p)
+	if bad != "" {
+		return RejectedText
+	}
+	if p.base == "backlog" {
+		var parts []string
+		masked := false
+		for _, part := range strings.Split(p.args, ";") {
+			if part = stripBacklogPrefix(part); part == "" {
+				continue
+			}
+			sub, _ := parse(part) // every part parses: classify judged it (classifyBacklog)
+			shown := ConfirmText(part)
+			masked = masked || shown != sub.canonical()
+			parts = append(parts, shown)
+		}
+		if !masked {
+			return p.canonical()
+		}
+		return p.name + " " + strings.Join(parts, "; ")
+	}
+	if v.Redact || TemplateRunsCommands(cmd) || mayHoldSecret(p.args) {
+		return p.name + " " + mask
+	}
+	p.args = scrubText(p.args)
+	return p.canonical()
+}
+
+// reEscape is a %XX escape, which a URL (WebSend, a Rule's WebQuery) decodes before the device runs the text.
+var reEscape = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
+
+// mayHoldSecret reports whether the argument of a command may carry a secret for ConfirmText: any word of it is a
+// SecretName, or it holds text that is decoded before it runs (a backslash escape or %XX), which no word check can
+// read. Words are taken twice, split at every character that is not an ASCII letter or digit, and split only where
+// letters, digits, '_' and '-' do not join (SecretName ignores '_' and '-', so Mqtt_User is MqttUser): the first
+// alone would read mqtt and user and lose the secret. Fail closed: a harmless word with a secret part (auth.lan)
+// masks too.
+func mayHoldSecret(args string) bool {
+	if strings.Contains(args, `\`) || reEscape.MatchString(args) {
+		return true
+	}
+	alnum := func(r rune) bool { return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' }
+	for _, split := range []func(rune) bool{
+		func(r rune) bool { return !alnum(r) },
+		func(r rune) bool { return !alnum(r) && r != '_' && r != '-' },
+	} {
+		for _, w := range strings.FieldsFunc(args, split) {
+			if SecretName(w) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // TemplateRunsCommands reports a Template (one command, not a Backlog) whose arguments hold "cmnd" in any letter

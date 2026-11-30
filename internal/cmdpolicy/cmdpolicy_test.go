@@ -1185,3 +1185,70 @@ func TestGroupTopicWithAValueStaysAnAdminWrite(t *testing.T) {
 		t.Errorf("CutOffName(GroupTopic) = %q, want none for the bare read", got)
 	}
 }
+
+// Why (#1329): a confirmation protects only when the person sees the value that is about to be sent: a typo in
+// MqttHost, NtpServer or Topic is the likely mistake, and Redacted's log allowlist hid it as "MqttHost ***".
+// ConfirmText shows the canonical command (what is sent), with a pasted user:pass@ scrubbed, but masks the argument
+// whenever it is or may be a secret (safety rule 4): a secret name, a secret word anywhere in the argument (one rule
+// for every command, since Rule, Json, Publish, Br, Script, If and the like carry commands or text), a Template that
+// runs commands, and text the device or an interpreter decodes (a backslash, %XX), which no word check can read. A
+// Backlog is judged part by part as the device runs each part. Redacted, the text of the log, the audit and the
+// history, stays exactly what it was: the right column pins it.
+func TestConfirmTextShowsWhatIsSentUnlessItMayHoldASecret(t *testing.T) {
+	for _, tc := range []struct{ cmd, confirm, redacted string }{
+		// Shown in full: what is sent, nothing hidden.
+		{"MqttHost mqtt.example.lan", "MqttHost mqtt.example.lan", "MqttHost ***"},
+		{"NtpServer1 pool.ntp.org", "NtpServer1 pool.ntp.org", "NtpServer1 ***"},
+		{"Topic x", "Topic x", "Topic x"},
+		{"PulseTime1 10", "PulseTime1 10", "PulseTime1 ***"},
+		{"  MqttHost   mqtt.example.lan  ", "MqttHost mqtt.example.lan", "MqttHost ***"}, // the canonical text
+		{"Backlog MqttHost a;Topic b", "Backlog MqttHost a;Topic b", "Backlog MqttHost ***; Topic b"},
+		{"Backlog Topic   a;Topic b", "Backlog Topic   a;Topic b", "Backlog Topic a; Topic b"},
+		{"Backlog Topic a;", "Backlog Topic a;", "Backlog Topic a"},
+		{"MqttPassword", "MqttPassword", "MqttPassword"}, // bare: no value to show or hide
+		// A rule variable is no escape: %value% is shown (the value is built at run time, a named gap).
+		{"Rule1 ON Power1#State DO Var1 %value% ENDON", "Rule1 ON Power1#State DO Var1 %value% ENDON", "Rule1 ***"},
+		// Scrubbed: a pasted login never shows, the rest of the address does.
+		{"MqttHost u:p@h", "MqttHost ***@h", "MqttHost ***"},
+		{"OtaUrl http://u:p@h/fw.bin", "OtaUrl http://***@h/fw.bin", "OtaUrl ***"},
+		// Masked: a secret command.
+		{"MqttPassword hunter2", "MqttPassword ***", "MqttPassword ***"},
+		{"WebPassword hunter2", "WebPassword ***", "WebPassword ***"},
+		{"SSId1 My Net", "SSId1 ***", "SSId1 ***"},
+		{"Upload x", "Upload ***", "Upload ***"},
+		// Masked: a Backlog part by part, each part as the device runs it.
+		{"Backlog MqttHost a;WebPassword x", "Backlog MqttHost a; WebPassword ***", "Backlog MqttHost ***; WebPassword ***"},
+		{"Backlog Topic a; BacklogWiFiTest x", "Backlog Topic a; WiFiTest ***", "Backlog Topic a; BacklogWiFiTest ***"},
+		{"Backlog Topic   a; MqttPassword x", "Backlog Topic a; MqttPassword ***", "Backlog Topic a; MqttPassword ***"},
+		{"Backlog Topic a;;MqttPassword x;", "Backlog Topic a; MqttPassword ***", "Backlog Topic a; MqttPassword ***"}, // empty parts run nothing
+		// Masked: a secret wrapped in a command that carries commands or text.
+		{"Rule1 ON System#Boot DO WebPassword hunter2 ENDON", "Rule1 ***", "Rule1 ***"},
+		{`Json {"WebPassword":"x"}`, "Json ***", "Json ***"},
+		{"Br tasmota.cmd('MqttPassword hunter2')", "Br ***", "Br ***"},
+		{"Script >MqttPassword hunter2", "Script ***", "Script ***"},
+		{"If (1==1) WebPassword hunter2", "If ***", "If ***"},
+		{"Publish cmnd/x/WebPassword y", "Publish ***", "Publish ***"},
+		{"Backlog Topic a; Rule1 ON x DO MqttPassword y ENDON", "Backlog Topic a; Rule1 ***", "Backlog Topic a; Rule1 ***"},
+		// Masked: a word joined by '_' or '-' is judged whole too (Mqtt_User is MqttUser).
+		{"Rule1 ON x DO Mqtt_User bob ENDON", "Rule1 ***", "Rule1 ***"},
+		{"Publish cmnd/x/pn532-pack y", "Publish ***", "Publish ***"},
+		// Masked: a Template that runs commands, whatever they are.
+		{`Template {"NAME":"x","GPIO":[0],"FLAG":0,"BASE":18,"CMND":"Power1 ON"}`, "Template ***", "Template ***"},
+		// Masked: text that is decoded before it runs.
+		{"WebSend [h] /cm?cmnd=Web%50assword%20x", "WebSend ***", "WebSend ***"},
+		{`Json {"WebPassword":"x"}`, "Json ***", "Json ***"},
+		// Masked, fail closed: a harmless value with a secret part (auth, key) in a word.
+		{"MqttHost auth.example.lan", "MqttHost ***", "MqttHost ***"},
+		// Malformed: nothing of it.
+		{"Power ON;Reset 1", RejectedText, RejectedText},
+		{"Backlog Topic a; Po-wer 1", RejectedText, RejectedText}, // a part that is not a command
+		{"", RejectedText, RejectedText},
+	} {
+		if got := ConfirmText(tc.cmd); got != tc.confirm {
+			t.Errorf("ConfirmText(%q) = %q, want %q", tc.cmd, got, tc.confirm)
+		}
+		if got := Redacted(tc.cmd); got != tc.redacted {
+			t.Errorf("Redacted(%q) = %q, want %q unchanged (the log rule is not the confirmation's)", tc.cmd, got, tc.redacted)
+		}
+	}
+}

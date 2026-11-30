@@ -32,7 +32,8 @@ type consoleData struct {
 	Device model.Device
 	// Input pre-fills the command box. Secret commands are never pre-filled.
 	Input string
-	// Shown is the redacted command text for messages.
+	// Shown is the command on the confirmation card (cmdpolicy.ConfirmText, #1329): what is sent, unless the
+	// argument is or may be a secret. Set only where the card is drawn (askConsole); it is never logged.
 	Shown string
 	// Confirm is set on the confirmation step of a destructive or lock-out
 	// command: Consequence names what it does, Token stands for the command,
@@ -300,6 +301,7 @@ func (h *handler) askConsole(w http.ResponseWriter, r *http.Request, d model.Dev
 		return false, routes
 	}
 	data.Confirm, data.Consequence = true, strings.TrimSpace(v.Confirm+" "+notice)
+	data.Shown = cmdpolicy.ConfirmText(canon)
 	data.ACLNotice = routes[d.ID] == transport.MQTT && h.brokerACLOpen()
 	data.Token = h.cmds.add(h.d.Clock.Now(), pendingCmd{binding: h.bindingOf(r), cmd: canon, ids: []model.DeviceID{d.ID}, cutOff: cut,
 		routes: routes, notice: notice})
@@ -316,10 +318,10 @@ func (h *handler) consoleSend(w http.ResponseWriter, r *http.Request) {
 	cmd := r.PostFormValue("command")
 	p, _ := auth.FromContext(r.Context())
 	ctx := r.Context()
-	data := consoleData{Shown: cmdpolicy.Redacted(cmd)}
+	var data consoleData
 	// Text goes back into the page (input value) only when the policy would
 	// also log it: arguments of most commands may be secrets.
-	if canon, err := cmdpolicy.Canonical(cmd); err == nil && canon == data.Shown {
+	if canon, err := cmdpolicy.Canonical(cmd); err == nil && canon == cmdpolicy.Redacted(cmd) {
 		if _, err := cmdpolicy.Classify(cmd); err == nil {
 			data.Input = cmd
 		}
@@ -349,7 +351,7 @@ func (h *handler) consoleSend(w http.ResponseWriter, r *http.Request) {
 			h.renderConsole(w, r, http.StatusConflict, d, data)
 			return
 		}
-		cmd, data.Shown, data.Input = pc.cmd, cmdpolicy.Redacted(pc.cmd), ""
+		cmd, data.Input = pc.cmd, ""
 		if why := h.apiOffBlockCommand(ctx, d.ID, cmd); why != "" {
 			data.Error = why
 			h.renderConsole(w, r, http.StatusConflict, d, data)

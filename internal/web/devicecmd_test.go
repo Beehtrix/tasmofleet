@@ -562,6 +562,40 @@ func TestConsoleCredentialCommandsAreConfirmedAndRedacted(t *testing.T) {
 	}
 }
 
+// Why (#1329): a confirmation protects only when it shows the value that is about to be sent. MqttHost is the
+// command where a typo cuts the device off, and the card showed "MqttHost ***". It now shows the canonical command
+// on its own line, also when it asks again because the route changed before the send, and the device receives
+// exactly that. A secret wrapped in another command stays masked on the card (safety rule 4), and the command box is
+// still filled only with what the log would show (L3), so neither command comes back into it.
+func TestConsoleConfirmationShowsTheArgumentItSends(t *testing.T) {
+	const cmd = "MqttHost mqtt.example.lan"
+	rs := &routeStub{}
+	rs.set(false)
+	e, f := noticeEnv(t, rs)
+	resp, body := e.do(t, "POST", "/devices/1/console", "admin", consoleForm(cmd))
+	if resp.StatusCode != 200 || !strings.Contains(body, `<code translate="no">`+cmd+"</code>") || len(f.ran()) != 0 {
+		t.Fatalf("status %d, ran %v: want the card to show %q before anything is sent: %s", resp.StatusCode, f.ran(), cmd, body)
+	}
+	if strings.Count(body, "mqtt.example.lan") != 1 {
+		t.Fatalf("the value must be on the card only, not back in the command box: %s", body)
+	}
+	rs.set(false, 1) // HTTP to MQTT before the send: nothing is sent, it asks again
+	resp, body = e.do(t, "POST", "/devices/1/console", "admin", url.Values{"token": {confirmToken(t, body)}})
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, `<code translate="no">`+cmd+"</code>") || len(f.ran()) != 0 {
+		t.Fatalf("asked again: status %d, ran %v: want the card to show %q again: %s", resp.StatusCode, f.ran(), cmd, body)
+	}
+	e.do(t, "POST", "/devices/1/console", "admin", url.Values{"token": {confirmToken(t, body)}})
+	if got := f.ran(); len(got) != 1 || got[0] != "test:admin|1|"+cmd {
+		t.Fatalf("ran %v, want exactly the command the card showed", got)
+	}
+
+	const wrapped = "Rule1 ON System#Boot DO WebPassword hunter2 ENDON"
+	_, body = e.do(t, "POST", "/devices/1/console", "admin", consoleForm(wrapped))
+	if !strings.Contains(body, `<code translate="no">Rule1 ***</code>`) || strings.Contains(body, "hunter2") {
+		t.Fatalf("a secret inside a Rule must stay masked on the card: %s", body)
+	}
+}
+
 func TestConsoleDeviceErrors(t *testing.T) {
 	for name, tc := range map[string]struct {
 		err  error

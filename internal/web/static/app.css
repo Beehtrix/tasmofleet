@@ -8871,6 +8871,15 @@ tr.is-saved > td {
   margin: 0;
   font-size: var(--fs-ui);
 }
+/* the command on its own line, as it is sent (#1329); code wraps anywhere, so a long one fits at 375 px */
+.devconfirm .devconfirm-cmd {
+  margin: var(--sp-8) 0;
+}
+
+/* the command is what the card confirms: body size, not the smaller global code size */
+.devconfirm .devconfirm-cmd code {
+  font-size: 1em;
+}
 
 /* console tab: the panel's fixed height, the prompt's look and the quick commands below it */
 .console-lines {

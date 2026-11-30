@@ -16,7 +16,11 @@ templ consolePage(data consoleData, c ui.ConsoleData, csrf string) {
 	@deviceHeader(data.Tabs)
 	if data.Confirm {
 		@ui.CardOf(ui.CardData{Title: "Confirm", Class: "devconfirm", LabelledBy: "confirm-h"}) {
-			<p role="status">Confirm sending <code>{ data.Shown }</code> to { data.Device.Name }. { data.Consequence }</p>
+			<div role="status">
+				<p>Confirm sending to { data.Device.Name }:</p>
+				<p class="devconfirm-cmd"><code translate="no">{ data.Shown }</code></p>
+				<p>{ data.Consequence }</p>
+			</div>
 			if data.ACLNotice {
 				@ui.BrokerACLNotice()
 			}
