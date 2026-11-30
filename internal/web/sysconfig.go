@@ -87,6 +87,7 @@ type sysMQTT struct {
 	KeepTicked             bool   // the keep option was ticked in the save that is shown again
 	HasPassword            bool   // a password is stored: the broker row offers to keep it for a changed broker
 	TLS                    bool
+	StoredTLS              bool   // TLS of the broker that is saved: the save bar compares the switch with it (#1358)
 	ACLHidden              bool   // an admin hid the broker ACL warning for this broker (#880, #962)
 	ACLOpen                bool   // the broker ACL notice stands at the top of the tab (brokerACLOpen, #1078)
 	Off                    bool   // no broker is configured: the tab says MQTT is off instead (#1078)
@@ -101,6 +102,12 @@ type brokerFieldsData struct {
 	Err        string           // why the broker was refused, shown under the host
 	CanReset   bool             // the stored broker can be reset to the default (Settings only)
 	Attrs      templ.Attributes // aria attributes of the host input (the error or the help it is described by)
+	// The broker that is saved, drawn on the group so the save bar compares host, port and TLS with it and a
+	// refused broker edit stays unsaved (#1358). The setup has no save bar: HasStored is false there.
+	HasStored  bool
+	StoredHost string
+	StoredPort string
+	StoredTLS  bool
 }
 
 // The words of the broker group, one place for the Settings tab and the setup.
@@ -175,7 +182,7 @@ func (h *handler) sysData(r *http.Request, posted map[string]string, errs map[st
 		case "MQTT_URL":
 			p.MQTT = sysMQTTOf(row.Posted)
 			stored := sysMQTTOf(st.Value)
-			p.MQTT.StoredHost, p.MQTT.StoredPort = stored.Host, stored.Port
+			p.MQTT.StoredHost, p.MQTT.StoredPort, p.MQTT.StoredTLS = stored.Host, stored.Port, stored.TLS
 		case "MQTT_PASSWORD":
 			hasMQTTPassword = st.HasValue && !st.Locked // an environment password cannot follow a changed broker
 		case "DISCOVERY_MQTT":
@@ -652,7 +659,7 @@ func (h *handler) sysOutcome(w http.ResponseWriter, r *http.Request, posted map[
 	case errors.As(err, &ve):
 		// The messages sit at their inputs (the page counts them for the summary); one for a setting this page
 		// shows no input for is the page's own banner (sysErrors).
-		p := h.sysData(r, posted, ve.Fields)
+		p := h.sysData(r, posted, sysDaysSentences(ve.Fields, posted))
 		h.sysRender(w, r, http.StatusUnprocessableEntity, p)
 	case errors.Is(err, sysconfig.ErrLocked):
 		p := h.sysData(r, nil, nil)
@@ -1051,6 +1058,83 @@ func sysDaysPosted(v string) string {
 		return v
 	}
 	return strconv.FormatUint(n*24, 10) + "h"
+}
+
+// sysStored is the stored value of a setting in the form its control posts it, the baseline the save bar compares
+// the control with (data-sys-stored, #1358); false when there is nothing to compare: a secret (never rendered back,
+// a blank field is unchanged) and a setting the environment fixes (no control). The page draws the typed value after a
+// refused save, so the script cannot take its baseline from the controls. One case per control kind, in the order
+// sysInput picks it, and each reads the stored value through the option builders and checks the control itself draws
+// from (the row with the stored value as its posted one), so the two cannot disagree: a field that read as changed on a
+// fresh page would be a drift between this and sysInput, and the fresh-page test in settings-page.spec.ts walks every
+// page for it. sysform.js reads the same forms back (fieldValue).
+func sysStored(row sysRow) (string, bool) {
+	if row.Locked || row.Secret {
+		return "", false
+	}
+	st := row
+	st.Posted = row.Value
+	switch {
+	case row.Bool:
+		return strconv.FormatBool(st.Posted == "true"), true
+	case row.Key == "LOG_LEVEL":
+		return sysCheckedOption(sysLevelOptions(st.Posted)), true
+	case row.Key == "AUTH_MODE":
+		return sysCheckedOption(sysAuthOptions(st.Posted)), true
+	case sysSegmentedEnum(row.Key):
+		return sysCheckedOption(sysEnumOptions(st)), true
+	case row.Key == "BACKUP_DAYS", row.Key == "SNAPSHOT_DAYS", len(row.Choices) > 0:
+		// the ticked choices, in the order the boxes are drawn; a stored value that is no choice ticks nothing
+		var ticked []string
+		for _, c := range row.Choices {
+			if slices.Contains(sysChecked(st), c) {
+				ticked = append(ticked, c)
+			}
+		}
+		return strings.Join(ticked, ","), true
+	case len(row.Enum) > 0:
+		// a select shows its first option while none is selected
+		if slices.Contains(row.Enum, st.Posted) {
+			return st.Posted, true
+		}
+		return row.Enum[0], true
+	}
+	return sysShown(row.Key, st.Posted), true
+}
+
+// sysCheckedOption is the value of the option that is checked, "" when none is (a group with nothing chosen posts nothing).
+func sysCheckedOption(opts []ui.Option) string {
+	for _, o := range opts {
+		if o.Checked {
+			return o.Value
+		}
+	}
+	return ""
+}
+
+// sysStoredTLS is the stored broker's TLS switch as sysform.js reads the control: "1" when on, else "0".
+func sysStoredTLS(on bool) string {
+	if on {
+		return "1"
+	}
+	return "0"
+}
+
+// sysDaysSentences words a days field that holds no duration at all in days: config says what a duration looks like
+// ("Enter a duration such as 720h"), which is not what a person typed into a field that takes whole days (#1357).
+// It works on a copy, before the page builds the field messages, the summary and the tab badge from it, so the three
+// say the same. A value that is a duration keeps config's range text ("must be at least 24h (1 day)").
+func sysDaysSentences(fields, posted map[string]string) map[string]string {
+	out := make(map[string]string, len(fields))
+	for k, msg := range fields {
+		if v, ok := posted[k]; ok && sysFieldCopy(k).Days {
+			if _, err := time.ParseDuration(v); err != nil {
+				msg = "Enter a whole number of days, such as 30."
+			}
+		}
+		out[k] = msg
+	}
+	return out
 }
 
 // sysDaysOf is the number of days of a stored duration when it is a whole number of them ("8760h" is "365"). A

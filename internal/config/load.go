@@ -235,6 +235,14 @@ func readFile(path string) (map[string]string, error) {
 	return out, sc.Err()
 }
 
+// plain is an error whose text is a sentence for a person: capitalised, with a full stop.
+func plain(sentence string) error {
+	return errors.New(sentence) //nolint:staticcheck // ST1005: shown as written next to the field and in the startup log
+}
+
+// setField parses s into v. A value that does not parse returns a plain sentence that says what to
+// enter, never the text of the Go parser (#1357): the error reaches the settings page next to the
+// field and the startup log, and neither should read `strconv.Atoi: parsing "abc"`.
 func setField(v reflect.Value, s string) error {
 	switch v.Interface().(type) {
 	case string:
@@ -245,7 +253,7 @@ func setField(v reflect.Value, s string) error {
 		}
 		b, err := strconv.ParseBool(s)
 		if err != nil {
-			return err
+			return plain("Enter true or false.")
 		}
 		v.SetBool(b)
 	case int:
@@ -254,7 +262,7 @@ func setField(v reflect.Value, s string) error {
 		}
 		n, err := strconv.Atoi(s)
 		if err != nil {
-			return err
+			return plain("Enter a whole number, such as 5.")
 		}
 		v.SetInt(int64(n))
 	case time.Duration:
@@ -263,7 +271,7 @@ func setField(v reflect.Value, s string) error {
 		}
 		d, err := time.ParseDuration(s)
 		if err != nil {
-			return err
+			return plain("Enter a duration such as 720h (30 days).")
 		}
 		v.SetInt(int64(d))
 	case []string:
@@ -273,7 +281,7 @@ func setField(v reflect.Value, s string) error {
 		for _, item := range splitList(s) {
 			p, err := netip.ParsePrefix(item)
 			if err != nil {
-				return err
+				return plain(item + " is not a network. Enter networks such as 192.168.1.0/24, separated by commas.")
 			}
 			ps = append(ps, p.Masked())
 		}

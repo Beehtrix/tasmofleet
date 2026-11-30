@@ -219,6 +219,66 @@ test("a refused save opens the tab of the first problem and focuses its field", 
   await expect(page.locator("input[name='mqtt.host']")).toBeFocused();
 });
 
+// Why (#1358, #1357): a refused save draws the typed value so it can be fixed, and the save bar used to take that
+// value as its baseline: "No unsaved changes", no dot, no leave warning, next to a rejected value that was then lost
+// silently. The baseline is the STORED value (data-sys-stored), so the bar, the tab dot and the leave warning say
+// "unsaved" for as long as the field differs from it, and Discard brings the stored value back. The message at the
+// field is a sentence for a person, not the Go parser's text (#1357).
+test("a refused save still reads as unsaved, warns on leaving, and Discard brings the stored value back", async ({ page }) => {
+  await page.setExtraHTTPHeaders(admin);
+  await page.goto(app.url + "/settings/system?tab=general");
+  const bar = page.locator("[data-sys-bar]");
+  const retention = page.locator("input[name='v.AUDIT_RETENTION']");
+  const stored = await retention.inputValue();
+  await retention.fill("abc");
+  await page.getByRole("button", { name: "Save settings" }).click();
+
+  const message = page.locator("[id='err-v.AUDIT_RETENTION']");
+  await expect(message).toHaveText("Enter a whole number of days, such as 30.");
+  await expect(retention).toHaveValue("abc");
+  await expect(bar).toBeVisible();
+  await expect(bar).toContainText("Unsaved changes:");
+  await expect(bar.locator(".sbar-chip")).toHaveText([/^General/]); // the chip carries the refusal count too
+  await expect(tabs(page).getByRole("link", { name: /^General/ })).toHaveClass(/is-dirty/);
+
+  // typing the stored value back is no change any more
+  await retention.fill(stored);
+  await expect(bar).toContainText("No unsaved changes");
+  await retention.fill("abc");
+  await expect(bar).toContainText("Unsaved changes:");
+
+  // leaving asks: the rejected edit is not lost silently
+  let asked = "";
+  page.once("dialog", (d) => {
+    asked = d.type();
+    void d.dismiss();
+  });
+  await page.locator("nav.tb-groups a", { hasText: "Devices" }).click();
+  await expect.poll(() => asked).toBe("beforeunload");
+  await expect(retention).toHaveValue("abc");
+
+  // Discard throws the edit away on purpose and shows what is stored
+  page.on("dialog", (d) => d.accept());
+  await bar.getByRole("link", { name: "Discard" }).click();
+  await expect(page.locator("input[name='v.AUDIT_RETENTION']")).toHaveValue(stored);
+  await expect(bar).toBeHidden();
+});
+
+// Why (#1358): the broker is three controls that post as mqtt.*, so the save bar compares them with the stored
+// broker too: a refused broker edit stays unsaved on the MQTT tab like any other field.
+test("a refused broker edit still reads as unsaved on the MQTT tab", async ({ page }) => {
+  await page.setExtraHTTPHeaders(admin);
+  await page.goto(app.url + "/settings/system?tab=general");
+  await page.locator("input[name='v.AUDIT_RETENTION']").fill("abc"); // refuses the save; the broker is a valid edit
+  await tabs(page).getByRole("link", { name: "MQTT" }).click();
+  await page.locator("input[name='mqtt.host']").fill("broker.example");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.locator("[id='err-v.AUDIT_RETENTION']")).toBeVisible();
+  await expect(page.locator("input[name='mqtt.host']")).toHaveValue("broker.example");
+  await expect(page.locator("[data-sys-bar] .sbar-chip")).toHaveText([/^General/, /^MQTT/]);
+  await expect(tabs(page).getByRole("link", { name: /^MQTT/ })).toHaveClass(/is-dirty/);
+});
+
 // Why (#1113): the save bar is the one place outside the tab row that says which tabs hold edits, so it names them on
 // a phone too (there the tab row is a picker); the tab's dot is colour only, so a screen reader hears "Unsaved changes"
 // until the edit is undone; and the bar's dot sits inside the content edge (it hung in the gutter, 3 px from a phone's
@@ -337,6 +397,12 @@ test("a freshly loaded page reports no unsaved changes on any tab", async ({ pag
   for (const tab of ["general", "network", "mqtt", "notifications", "signin", "advanced"]) {
     await page.goto(app.url + "/settings/system?tab=" + tab);
     await expect(page.locator("[data-sys-bar]"), tab).toBeHidden(); // the bar shows only for an edit (#990)
+  }
+  // The stored value the server draws (data-sys-stored, #1358) must equal what every control posts, or a fresh page
+  // reads as edited: the pages with the schedules too.
+  for (const path of ["/devices/backups", "/settings/system/snapshots"]) {
+    await page.goto(app.url + path);
+    await expect(page.locator("[data-sys-bar]"), path).toBeHidden();
   }
 });
 

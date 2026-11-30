@@ -592,3 +592,118 @@ func TestBackupsTileOpensTheListOfDevicesWithoutABackup(t *testing.T) {
 		t.Errorf("the active chip must say No backup with the tile's count %s, got %v", m[2], chip)
 	}
 }
+
+// Why (#1357): a person who types "abc" into Audit retention must read what to enter, not the Go parser's
+// `time: invalid duration "abc"`. A days field takes whole days, so its sentence names days; a duration field
+// that is not a days field keeps the duration sentence from config. The message is the same at the input,
+// in the summary and on the tab badge (one text, three places), and nothing Go-like reaches the browser.
+func TestRefusedParseErrorsReadAsPlainSentences(t *testing.T) {
+	e, _, _, _ := sysEnv(t, true)
+	post := func(key, val string) string {
+		t.Helper()
+		r, body := e.do(t, "POST", "/settings/system", "admin", url.Values{"csrf": {"tok"}, key: {val}})
+		if r.StatusCode != 422 {
+			t.Fatalf("%s=%q: status %d, want a refusal", key, val, r.StatusCode)
+		}
+		for _, bad := range []string{"strconv", "time:", "invalid duration", "invalid syntax", "ParseAddr", "ParsePrefix", "netip"} {
+			if strings.Contains(body, bad) {
+				t.Errorf("%s=%q: the page carries Go text %q", key, val, bad)
+			}
+		}
+		return body
+	}
+
+	const days = "Enter a whole number of days, such as 30."
+	body := post("v.AUDIT_RETENTION", "abc")
+	wantFieldError(t, body, "v.AUDIT_RETENTION", days)
+	if got := fieldHTML(t, body, "AUDIT_RETENTION"); !strings.Contains(got, days) {
+		t.Errorf("the message is not at the field: %.400s", got)
+	}
+
+	// A value that is a duration keeps config's own range text: only a value that is no duration at all gets the days sentence.
+	if body := post("v.AUDIT_RETENTION", "1h"); strings.Contains(body, days) {
+		t.Error("a duration below the minimum must keep the range message, not be told to enter days")
+	}
+
+	// A duration that is not a days field says what a duration looks like.
+	if body := post("v.TELEPERIOD", "abc"); !strings.Contains(body, "Enter a duration such as 720h (30 days).") {
+		t.Error("a duration field must say what a duration looks like")
+	}
+	if body := post("v.DEVICE_NETWORKS", "10.0.0.300/24"); !strings.Contains(body, "10.0.0.300/24 is not a network. Enter networks such as 192.168.1.0/24, separated by commas.") {
+		t.Error("a network list must name the item and what to enter")
+	}
+}
+
+// Why (#1358): the save bar compares a field with what is STORED. After a refused save the page draws the typed
+// value (so the person can fix it), and the script used to take that as the baseline: the bar read "No unsaved
+// changes" next to a rejected value. The server therefore draws the stored value next to the typed one, on every
+// render, in the form the control posts it. A secret has nothing to compare (it is never rendered back), and a
+// setting the environment fixes has no control.
+func TestEveryRenderCarriesTheStoredValueNextToThePostedOne(t *testing.T) {
+	e, _, _, _ := sysEnv(t, true)
+	stored := func(body, key string) (string, bool) {
+		m := regexp.MustCompile(`data-key="` + key + `"( data-sys-stored="([^"]*)")?`).FindStringSubmatch(body)
+		if m == nil {
+			t.Fatalf("no wrapper for %s", key)
+		}
+		return m[2], m[1] != ""
+	}
+	_, page := e.do(t, "GET", "/settings/system", "admin", nil)
+	for key, want := range map[string]string{
+		"AUDIT_RETENTION":       "365",   // a days field: days, as the input shows them
+		"METRICS_DEVICE_LABELS": "false", // a switch: what the toggle posts
+		"LOG_LEVEL":             "info",  // a segmented choice: the checked option
+	} {
+		if got, has := stored(page, key); !has || got != want {
+			t.Errorf("fresh page: %s stored = %q (present %v), want %q", key, got, has, want)
+		}
+	}
+	if got, has := stored(page, "METRICS_TOKEN"); has {
+		t.Errorf("a secret carries a stored value %q: it is never rendered back", got)
+	}
+	e2, _, _, _ := sysEnvFull(t, true, nil, "TASMOFLEET_METRICS_TOKEN=fake-env-token-6")
+	_, locked := e2.do(t, "GET", "/settings/system", "admin", nil)
+	if got, has := stored(locked, "METRICS_TOKEN"); has {
+		t.Errorf("a setting the environment fixes carries a stored value %q: it has no control", got)
+	}
+
+	r, body := e.do(t, "POST", "/settings/system", "admin", url.Values{"csrf": {"tok"}, "v.AUDIT_RETENTION": {"abc"},
+		"b.METRICS_DEVICE_LABELS": {"1"}, "v.METRICS_DEVICE_LABELS": {"true"}})
+	if r.StatusCode != 422 {
+		t.Fatalf("status %d, want a refusal", r.StatusCode)
+	}
+	if got, _ := stored(body, "AUDIT_RETENTION"); got != "365" {
+		t.Errorf("a refused save: stored = %q, want the stored 365 (not the typed value)", got)
+	}
+	if in := inputTag(t, body, "v.AUDIT_RETENTION"); !strings.Contains(in, `value="abc"`) {
+		t.Errorf("the input must still show what was typed: %s", in)
+	}
+	if got, _ := stored(body, "METRICS_DEVICE_LABELS"); got != "false" {
+		t.Errorf("a switch turned on in a refused save: stored = %q, want false", got)
+	}
+	if !strings.Contains(inputTag(t, body, "v.METRICS_DEVICE_LABELS"), "checked") {
+		t.Error("the switch must still show what was posted")
+	}
+}
+
+// Why (#1358): the broker is three controls (host, port, TLS) that post as mqtt.*, not as v.MQTT_URL, so they carry
+// the stored broker on their own group. A refused save that changed the broker draws the typed host; the stored one
+// must still be on the page for the save bar to compare with.
+func TestBrokerGroupCarriesTheStoredBrokerAfterARefusedSave(t *testing.T) {
+	e, _, _, _ := sysEnv(t, true)
+	const stored = `data-sys-stored-host="broker.lan" data-sys-stored-port="1883" data-sys-stored-tls="0"`
+	if _, page := e.do(t, "GET", "/settings/system?tab=mqtt", "admin", nil); !strings.Contains(page, stored) {
+		t.Errorf("a fresh page lacks the stored broker %s", stored)
+	}
+	r, body := e.do(t, "POST", "/settings/system?tab=mqtt", "admin", url.Values{"csrf": {"tok"}, "mqtt.host": {"other.lan"}, "mqtt.port": {"1884"},
+		"v.AUDIT_RETENTION": {"abc"}})
+	if r.StatusCode != 422 {
+		t.Fatalf("status %d, want a refusal", r.StatusCode)
+	}
+	if !strings.Contains(body, stored) {
+		t.Errorf("a refused save lacks the stored broker %s", stored)
+	}
+	if in := inputTag(t, body, "mqtt.host"); !strings.Contains(in, `value="other.lan"`) {
+		t.Errorf("the host input must show what was typed: %s", in)
+	}
+}

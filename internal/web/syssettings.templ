@@ -502,9 +502,11 @@ templ sysWebhookExamples(p sysPage) {
 // applies after a restart, and nowhere else (#1114).
 func sysFieldData(row sysRow) ui.SettingFieldData {
 	c := sysFieldCopy(row.Key)
+	stored, hasStored := sysStored(row)
 	return ui.SettingFieldData{Key: row.Key, Label: sysLabel(row), Term: c.Term, Width: c.Width, Help: c.Help, Info: c.Info, Err: row.Err,
 		Notice: sysNotice(row), Pending: row.PendingRestart,
-		Restart: row.Apply != sysconfig.Live, CanReset: sysCanReset(row), Default: sysShown(row.Key, sysDefault(row)), Locked: row.Locked}
+		Restart: row.Apply != sysconfig.Live, CanReset: sysCanReset(row), Default: sysShown(row.Key, sysDefault(row)), Locked: row.Locked,
+		Stored: stored, HasStored: hasStored}
 }
 
 // sysInput is a text, number, password, list or choice setting.
@@ -599,7 +601,8 @@ templ sysLocked(row sysRow) {
 
 // sysBroker is MQTT_URL as the broker's host, port and TLS in one row (N18), and the option to keep the stored password.
 templ sysBroker(p sysPage, row sysRow) {
-	@brokerFields(brokerFieldsData{Host: p.MQTT.Host, Port: p.MQTT.Port, TLS: p.MQTT.TLS, Err: row.Err, CanReset: row.Source == "stored", Attrs: sysDescribe(row)})
+	@brokerFields(brokerFieldsData{Host: p.MQTT.Host, Port: p.MQTT.Port, TLS: p.MQTT.TLS, Err: row.Err, CanReset: row.Source == "stored", Attrs: sysDescribe(row),
+		HasStored: true, StoredHost: p.MQTT.StoredHost, StoredPort: p.MQTT.StoredPort, StoredTLS: p.MQTT.StoredTLS})
 	if p.MQTT.HasPassword {
 		<label class="ucheck sopt bkeep" data-broker-keep data-stored-host={ p.MQTT.StoredHost } data-stored-port={ p.MQTT.StoredPort }><input type="checkbox" name="reuse.MQTT_PASSWORD" value="1" checked?={ p.MQTT.KeepTicked }/><span>Broker changed: keep the stored password for the new broker</span></label>
 	}
@@ -609,7 +612,7 @@ templ sysBroker(p sysPage, row sysRow) {
 // Settings tab and the setup wizard both draw it, so a setting has one label, one placeholder and one control in both
 // (#1115): the same posted names (mqtt.host, mqtt.port, mqtt.tls) are read by the same server code.
 templ brokerFields(d brokerFieldsData) {
-	<div class="brow">
+	<div class="brow" if d.HasStored { data-sys-stored-host={ d.StoredHost } data-sys-stored-port={ d.StoredPort } data-sys-stored-tls={ sysStoredTLS(d.StoredTLS) } }>
 		@ui.SettingField(ui.SettingFieldData{Key: "MQTT_URL", Label: brokerHostLabel, Width: "grow", Err: d.Err, CanReset: d.CanReset}) {
 			<input name="mqtt.host" id={ ui.SettingControlID("MQTT_URL") } class="mono" value={ d.Host } maxlength="255" placeholder={ brokerHostPlaceholder } { d.Attrs... }/>
 		}

@@ -150,11 +150,67 @@
   controls().forEach(function (c) {
     initial.set(c, valueOf(c));
   });
+  // What a field posts, as the server draws the stored value (data-sys-stored on the field's wrapper, sysStored in
+  // sysconfig.go): a switch is "true" or "false", a group of boxes the ticked values joined with commas, a group of
+  // radios the chosen one, anything else its value.
+  function fieldValue(wrap, name) {
+    var cs = controls().filter(function (c) {
+      return c.name === name && wrap.contains(c);
+    });
+    if (cs.length === 0) {
+      return null;
+    }
+    if (cs[0].type === "checkbox" && cs[0].getAttribute("role") === "switch") {
+      return cs[0].checked ? "true" : "false";
+    }
+    if (cs[0].type === "checkbox") {
+      return cs
+        .filter(function (c) {
+          return c.checked;
+        })
+        .map(function (c) {
+          return c.value;
+        })
+        .join(",");
+    }
+    if (cs[0].type === "radio") {
+      var on = cs.filter(function (c) {
+        return c.checked;
+      })[0];
+      return on ? on.value : "";
+    }
+    return cs[0].value;
+  }
+  // A control is unsaved when it differs from what is STORED, not from what the page loaded with: after a refused
+  // save the page draws the typed values, and taking them as the baseline made the bar read "No unsaved changes"
+  // beside a rejected value (#1358). The server draws the stored value on the field (data-sys-stored) and on the
+  // broker group; every other control (the reset boxes, the keep option, a secret, which is never drawn) keeps the
+  // value it had when the page loaded.
+  function changedControl(c) {
+    var wrap = c.closest("[data-sys-stored]");
+    if (wrap && c.name === "v." + wrap.getAttribute("data-key")) {
+      var now = fieldValue(wrap, c.name);
+      return now !== null && now !== wrap.getAttribute("data-sys-stored");
+    }
+    var broker = c.closest("[data-sys-stored-tls]");
+    if (broker && c.name === "mqtt.host") {
+      return c.value !== broker.getAttribute("data-sys-stored-host");
+    }
+    if (broker && c.name === "mqtt.port") {
+      return c.value !== broker.getAttribute("data-sys-stored-port");
+    }
+    if (broker && c.name === "mqtt.tls") {
+      return (
+        (c.checked ? "1" : "0") !== broker.getAttribute("data-sys-stored-tls")
+      );
+    }
+    return valueOf(c) !== initial.get(c);
+  }
   function dirtyTabs() {
     var out = [];
     panels().forEach(function (p) {
       var changed = controls().some(function (c) {
-        return p.contains(c) && valueOf(c) !== initial.get(c);
+        return p.contains(c) && changedControl(c);
       });
       if (changed) {
         out.push(p.getAttribute("data-sys-tab"));

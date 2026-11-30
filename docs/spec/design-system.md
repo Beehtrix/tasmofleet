@@ -681,7 +681,11 @@ which names the control (the caret alone is `aria-hidden`); the browser exposes 
 of the server's, because a refresh of the bar swaps the summary's inside while the sheet is open. A fleet with no device
 says "No devices yet" where it would say "All good"; a failure, a down broker or a running job still comes first. The bulk bar (device list) and the save bar (settings, device
 settings) sit one gap above it, the backups selection bar sits in the flow above the list it acts on; all three are surface bars (never inverted, a hairline border), use `--shadow-bar`, carry ordinary buttons and never clip their
-last button at 375 px. The save bar shows the unsaved dot inside the content edge to its left.
+last button at 375 px. The save bar shows the unsaved dot inside the content edge to its left. "Unsaved" means a field
+differs from the STORED value, never from what the page loaded with: the server draws the stored value on every field
+(`data-sys-stored`, in the form the control posts it; the broker group has `data-sys-stored-host`, `-port` and `-tls`),
+so a refused save, which draws the typed values, still reads as unsaved and still warns on leaving (#1358). A secret
+carries none, because it is never rendered back.
 
 ### Info button, copy button, file drop
 
@@ -794,7 +798,9 @@ same ring until the page arrives.
   call, a setting the page has no input for) stay in the banner with no `ErrField`. Go error chains
   (`auth: ...`, `tasmota: ... HTTP 404`) never reach the browser: a small mapping per area turns
   them into copy (`auth.inputProblem`, `formProblem`, `ruleProblem`, `deviceProblem`), the details
-  go to the log. Row forms that repeat per row keep their errors in the banner. `fielderror_test.go`
+  go to the log. The same holds for a setting that does not parse: `config` words it as a sentence that says what to
+  enter ("Enter a whole number, such as 5."), never as the parser's text, so the field and the startup log read alike
+  (#1357). Row forms that repeat per row keep their errors in the banner. `fielderror_test.go`
   guards the pattern on the pages.
 - **One action, one component.** Actions are buttons; links only navigate. Destructive actions
   confirm exactly once, in the dialog (or its page without JavaScript), and the confirming
