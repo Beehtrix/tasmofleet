@@ -61,6 +61,7 @@ const (
 	GroupLogging   Group = "Logging"
 	GroupNotify    Group = "Notifications"
 	GroupSignIn    Group = "Single sign-on (OIDC)"
+	GroupView      Group = "View"
 )
 
 // Field is one operational setting that the page may edit.
@@ -83,6 +84,8 @@ type Field struct {
 }
 
 var fields = []Field{
+	{Key: "UI_MODE", Group: GroupView, Label: "Simple or Full mode", Apply: Live, Enum: config.UIModes(),
+		Help: "simple hides Policy, TasmoFleet backup, the Audit log and the Sign-in and Advanced settings tabs; full shows everything. It only hides: every page and check works the same."},
 	{Key: "DEVICE_NETWORKS", Group: GroupNetwork, Label: "Device networks", Apply: Live, Multiline: true,
 		Help: "Address ranges the devices live in, such as 192.168.1.0/24, one per line or comma separated. Nothing outside is ever contacted. "},
 	{Key: "DEVICE_DEFAULT_PASSWORD", Group: GroupNetwork, Label: "Default web password", Apply: Live, Secret: true,

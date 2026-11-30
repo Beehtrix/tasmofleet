@@ -787,6 +787,8 @@ func (a *runtime) webDeps(guard web.Guard, rows []web.KV) web.Deps {
 	}
 	deps.DefaultDevicePassword = func() string { return a.svc.Sys.Snapshot().DeviceDefaultPassword }
 	deps.CRWarnPercent = func() int { return a.svc.Sys.Snapshot().CRWarnPercent }
+	// Simple mode (#1051) follows the stored UI_MODE live; any other value is Full, so nothing is hidden.
+	deps.SimpleMode = func() bool { return a.svc.Sys.Snapshot().UIMode == config.UIModeSimple }
 	if a.tracker != nil {
 		deps.StaleAfter = a.tracker.StaleAfter
 	}

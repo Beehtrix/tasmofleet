@@ -30,11 +30,12 @@ func shellData(v view) ui.ShellData {
 }
 
 // simpleMode is the one place that says whether this request's views are in Simple mode (#1051). The mode only hides:
-// h.view copies the answer into view.Simple and shellData into ui.ShellData, and the view builders read it from there.
+// h.view copies the answer into view.Simple and shellData into ui.ShellData, and the view builders read it from there
+// (the transaction page's data, which its live body builds without a view, asks here directly).
 // No permission, CSRF, lock, guard, check or masking may read it, and the routes and handlers do not change, so a
 // hidden page opened by its address works exactly as in Full (simplemode_source_test.go enforces who may refer to it).
-// It is false until the setting exists: part 2 of #1051 sets Deps.SimpleMode in internal/app, once, from the stored
-// choice; what happens when that choice cannot be read must then be Full, so nothing is hidden.
+// internal/app sets Deps.SimpleMode from the stored UI_MODE (webDeps); a nil func or any value other than simple is
+// Full, so nothing is hidden.
 func (h *handler) simpleMode(*http.Request) bool {
 	return h.d.SimpleMode != nil && h.d.SimpleMode()
 }

@@ -41,6 +41,7 @@ func (h *handler) registerSysConfig(route func(string, func(http.Handler) http.H
 	}
 	route("GET "+sysPath, adm, h.sysPage)
 	route("POST "+sysPath, adm, h.sysSave)
+	route("POST "+sysPath+"/mode", adm, h.sysMode)
 	route("POST "+sysPath+"/stepup", adm, h.sysStepUpPost)
 	route("POST "+sysPath+"/mqtt-test", adm, h.sysMQTTTest)
 	route("POST "+sysPath+"/sso-test", adm, h.sysSSOTest)
@@ -142,6 +143,7 @@ type sysPage struct {
 	DB           *sysDB      // the Snapshots page: stored snapshots and the schedule's status; nil without snapshots (filled by snapshotsRender)
 	Notify       sysNotify   // Notifications tab: status lines, test results, the message preview
 	Posted       bool        // the page shows what was posted, not what is saved: a refused save (the save bar then stays on screen)
+	Simple       bool        // Simple mode (#1051): the tab bar leaves out Sign-in and Advanced (listed), General links no hidden page
 }
 
 // sysStepUp is what the principal can do about a confirmation. Header
@@ -343,9 +345,14 @@ func (h *handler) sysRender(w http.ResponseWriter, r *http.Request, status int, 
 	// Snapshots and Backups have their own places in the menus: the Settings page shows its other tabs.
 	p.Tabs = slices.DeleteFunc(p.Tabs, func(t sysTab) bool { return t.Slug == sysSnapshotsSlug || t.Slug == sysBackupsSlug })
 	v := h.view(r, "Settings", "system", nil)
+	p.Simple = v.Simple
 	switch r.URL.Query().Get("ok") {
 	case "reset":
 		v.Flash = "All settings are back at their defaults."
+	case config.UIModeSimple:
+		v.Flash = "Simple mode is on. Hidden pages still open by their address."
+	case config.UIModeFull:
+		v.Flash = "Full mode is on. Everything is shown."
 	case "push-removed":
 		v.Flash = "Browser removed. It gets no more pushes."
 	}
@@ -379,7 +386,7 @@ func (h *handler) sysPage(w http.ResponseWriter, r *http.Request) {
 
 // sysResetText is what "Reset settings…" does, in the dialog and on its page.
 const sysResetText = "Every setting on this page goes back to its default: the device networks, the MQTT broker, " +
-	"the sign-in method and everything else that was saved here. Settings set by the container configuration stay. " +
+	"the sign-in method, the mode (back to Full) and everything else that was saved here. Settings set by the container configuration stay. " +
 	"Devices, backups and users are kept."
 
 // sysResetConfirm is the confirmation of "Reset settings…" as a page (no JavaScript).
@@ -535,6 +542,27 @@ func (h *handler) sysForm(w http.ResponseWriter, r *http.Request, allowClear boo
 		delete(values, k)
 	}
 	return values, clear, extra, true
+}
+
+// sysMode is the Mode card's switch (#1051): it saves UI_MODE alone and at once, through Apply like every settings
+// change (validated, refused while the environment fixes it, audited; the field asks for no step-up). Any other key in
+// the form is refused, so the switch never carries or drops another setting.
+func (h *handler) sysMode(w http.ResponseWriter, r *http.Request) {
+	values, _, _, ok := h.sysForm(w, r, false)
+	if !ok {
+		return
+	}
+	mode, set := values["UI_MODE"]
+	if !set || len(values) != 1 {
+		http.Error(w, "unknown form field", http.StatusBadRequest)
+		return
+	}
+	_, err := h.d.SysConfig.Apply(r.Context(), sysconfig.Request{Actor: actor(r), Values: values, StepUp: h.sysStepUp(r), Audit: h.d.Recorder})
+	done := config.UIModeFull
+	if mode == config.UIModeSimple {
+		done = config.UIModeSimple
+	}
+	h.sysOutcome(w, r, nil, err, func() { redirect(w, r, sysTabPath("general")+"&ok="+done) })
 }
 
 func (h *handler) sysSave(w http.ResponseWriter, r *http.Request) {
@@ -971,6 +999,9 @@ func (h *handler) storedMQTTURL() string {
 func sysTabLinks(p sysPage) []ui.Tab {
 	out := make([]ui.Tab, 0, len(p.Tabs))
 	for _, t := range p.Tabs {
+		if !p.listed(t) {
+			continue
+		}
 		out = append(out, ui.Tab{Label: t.Label, Href: p.Base + sysTabPath(t.Slug), Current: t.Slug == p.Active, Badge: len(t.refused())})
 	}
 	return out

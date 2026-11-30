@@ -32,7 +32,9 @@ templ sysSettingsPage(p sysPage) {
 		<span>Section</span>
 		<select aria-label="Settings section">
 			for _, tab := range p.Tabs {
-				<option value={ tab.Slug } selected?={ tab.Slug == p.Active }>{ sysTabOptionLabel(tab) }</option>
+				if p.listed(tab) {
+					<option value={ tab.Slug } selected?={ tab.Slug == p.Active }>{ sysTabOptionLabel(tab) }</option>
+				}
 			}
 		</select>
 	</label>
@@ -73,7 +75,12 @@ templ sysSettingsPage(p sysPage) {
 				}
 				if tab.Slug == "general" {
 					// the two schedules that live on pages of their own (#1113): Settings is where a person looks first
-					<p class="ufield-help sys-also">Also here: <a href={ templ.SafeURL(p.Base + fleetPath + "#card-schedule") }>Device backups schedule</a>, <a href={ templ.SafeURL(p.Base + snapPath + "#card-snapshots") }>TasmoFleet backup schedule</a></p>
+					// (Simple mode hides the TasmoFleet backup page, #1051: the line does not lead there)
+					if p.Simple {
+						<p class="ufield-help sys-also">Also here: <a href={ templ.SafeURL(p.Base + fleetPath + "#card-schedule") }>Device backups schedule</a></p>
+					} else {
+						<p class="ufield-help sys-also">Also here: <a href={ templ.SafeURL(p.Base + fleetPath + "#card-schedule") }>Device backups schedule</a>, <a href={ templ.SafeURL(p.Base + snapPath + "#card-snapshots") }>TasmoFleet backup schedule</a></p>
+					}
 				}
 				@ui.CardStacks(3) {
 					for si, span := range tab.Spans {
@@ -90,6 +97,13 @@ templ sysSettingsPage(p sysPage) {
 		}
 		@ui.SaveBar(ui.SaveBarData{Discard: p.Base + sysTabPath(p.Active), WhileDirty: !p.Posted})
 	</form>
+	if next, ok := p.modeNext(); ok {
+		// the Mode card's switch (#1051): its own form, so it saves at once and never with the settings above
+		<form id="ui-mode" method="post" action={ templ.SafeURL(p.Base + sysPath + "/mode" + sysTabQuery("general")) }>
+			<input type="hidden" name="csrf" value={ p.CSRF }/>
+			<input type="hidden" name="v.UI_MODE" value={ next }/>
+		</form>
+	}
 	<div class="sys-after" id="after-advanced" data-sys-tab="advanced" hidden?={ p.Active != "advanced" }>
 		@sysContainer(p.ReadOnly)
 		@sysResetBox(p)
@@ -210,6 +224,12 @@ templ sysCardView(p sysPage, c sysCard) {
 						<summary>Files <span class="meta">{ strconv.Itoa(len(p.Storage.Unreferenced)) }</span></summary>
 						@sysUnreferencedFiles(*p.Storage)
 					</details>
+				}
+			}
+		case "uimode":
+			if row, ok := p.modeRow(); ok {
+				@ui.SettingsCard(ui.SettingsCardData{ID: "card-" + c.ID, Title: c.Title, Class: ui.StackRank(c.Phone), Plain: true}) {
+					@sysModeBlock(p, row)
 				}
 			}
 		case "topiccheck":
@@ -1235,5 +1255,27 @@ templ pwBrokerPage(d pwBrokerData) {
 				<button type="submit" class="btn btn-primary">Use the broker password<span data-select-suffix></span></button>
 			</div>
 		</form>
+	}
+}
+
+// sysModeBlock is the Mode card (#1051): the mode in use in words and one button that switches to the other mode at
+// once (the button belongs to the form ui-mode after the settings form, so it never saves the settings above). A mode
+// the container configuration fixes has no button; the card names the variable.
+templ sysModeBlock(p sysPage, row sysRow) {
+	{{ title, text := sysModeWords(row.Value) }}
+	<div class="sys-status">
+		<span class="sys-status-dot t-neutral" aria-hidden="true"></span>
+		<div class="sys-status-text">
+			<b>{ title }</b>
+			<span>{ text }</span>
+		</div>
+	</div>
+	if next, ok := p.modeNext(); ok {
+		<div class="sys-test">
+			@ui.Button(ui.Btn{Label: sysModeButton(next), Type: "submit", Form: "ui-mode"})
+			<span class="sys-test-help">Applies at once. Nothing is lost by switching.</span>
+		</div>
+	} else {
+		<small class="ufield-help">{ "Set outside the app: " + sysEnvName(row.Key) + " in the container configuration." }</small>
 	}
 }

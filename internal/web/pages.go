@@ -143,7 +143,9 @@ func (p *Pages) Users(w http.ResponseWriter, r *http.Request, status int, d auth
 		return
 	}
 	v := p.h.view(r, "Users", "users", nil)
-	p.h.show(w, r, status, "users", v, usersPage(usersViewOf(d, p.h.d.Clock.Now(), p.h.pr.Text)))
+	uv := usersViewOf(d, p.h.d.Clock.Now(), p.h.pr.Text)
+	uv.HideRoles = v.Simple // Simple mode (#1051) leaves out the Roles card
+	p.h.show(w, r, status, "users", v, usersPage(uv))
 }
 
 // usersViewOf builds the user list: the viewer first, then by name; each row with its menu.
@@ -525,6 +527,7 @@ func (p *Pages) UserDetail(w http.ResponseWriter, r *http.Request, status int, d
 	u := userDetailViewOf(d, p.h.d.Clock.Now(), nameOf)
 	v := p.h.view(r, u.Title, "users", nil)
 	v.Crumbs = []ui.Crumb{{Label: u.Title}}
+	u.HideAudit = v.Simple // Simple mode (#1051) leaves out the Audit log link
 	if u.StepUp != nil {
 		u.StepUp.Name = v.User.Name
 		u.StepUp.Sub = v.User.Name + " · " + signInMethod(v.User.Method, d.IdP)
@@ -589,6 +592,7 @@ type userDetailView struct {
 	Sessions     []sessionView
 	Activity     []activityView
 	AuditHref    string
+	HideAudit    bool   // Simple mode (#1051) leaves out the Audit log link
 	LocalAction  string // POST /users/local/{name}
 	ProfileOpen  bool
 	PasswordOpen bool

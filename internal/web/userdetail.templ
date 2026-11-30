@@ -125,7 +125,9 @@ templ userDetailPage(v userDetailView) {
 		<section class="ulist ud-activity" aria-labelledby="ud-activity-h">
 			<div class="ulist-head">
 				<h2 id="ud-activity-h">Recent activity</h2>
-				@ui.Button(ui.Btn{Label: "Audit log", Kind: "link", Href: v.AuditHref})
+				if !v.HideAudit {
+					@ui.Button(ui.Btn{Label: "Audit log", Kind: "link", Href: v.AuditHref})
+				}
 			</div>
 			if len(v.Activity) == 0 {
 				<p class="ud-none">Nothing recorded yet.</p>

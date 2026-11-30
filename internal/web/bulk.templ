@@ -195,7 +195,9 @@ templ bulkResultPage(v bulkResultView) {
 				if v.CanRetry {
 					@ui.Button(ui.Btn{Label: "Retry failed (" + strconv.Itoa(v.Failed) + ")", Href: v.Base + "/transactions/" + strconv.FormatInt(int64(v.Batch), 10) + "/retry"})
 				}
-				@ui.Button(ui.Btn{Label: "Audit log", Href: v.Base + "/audit"})
+				if !v.HideAudit {
+					@ui.Button(ui.Btn{Label: "Audit log", Href: v.Base + "/audit"})
+				}
 				@ui.Button(ui.Btn{Label: "Back to devices", Kind: "primary", Href: v.Base + "/devices"})
 			</div>
 		</div>

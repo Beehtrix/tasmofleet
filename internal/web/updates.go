@@ -1178,7 +1178,7 @@ func (h *handler) txnPageData(w http.ResponseWriter, r *http.Request) (txnPage, 
 	first := b.Jobs[0].Job
 	p := txnPage{CSRF: h.d.Guard.CSRFToken(r), Base: b.Base, Batch: b.Batch, ID: b.Batch.TxID(), Title: txTitle(first, b.Total), Policy: first.IsPolicy(), Active: b.Active,
 		Total: b.Total, Done: b.Done, Running: b.Running, Queued: b.Queued, Failed: b.Failed, Canceled: b.Canceled, CancelPending: b.CancelPending,
-		RetryOf: b.RetryOf, RetriedBy: b.RetriedBy}
+		RetryOf: b.RetryOf, RetriedBy: b.RetriedBy, HideFullLinks: h.simpleMode(r)}
 	p.State, p.StateTone = txResult(b.Done, b.Running, b.Queued, b.Failed, b.Canceled)
 	p.State, p.StateTone = schedResult(p.State, p.StateTone, schedCounts{Total: b.Total, Planned: b.Planned, Running: b.Running, Queued: b.Queued, NotStarted: b.NotStarted, Early: b.Early})
 	p.Planned = b.Planned

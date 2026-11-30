@@ -6,9 +6,11 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hellwand/tasmofleet/internal/changelog"
 	"github.com/hellwand/tasmofleet/internal/config"
+	"github.com/hellwand/tasmofleet/internal/sysconfig"
 )
 
 // Why (#124): the UI and the startup log show Version through DisplayVersion; reverting that
@@ -57,5 +59,34 @@ func TestTLSStartLogsCertificateFingerprintAndExpiry(t *testing.T) {
 	out := buf.String()
 	if !strings.Contains(out, "fingerprint=") || !strings.Contains(out, "expires=") {
 		t.Errorf("the start log lacks the certificate fingerprint or expiry: %s", out)
+	}
+}
+
+// Why (#1051): the views read Simple mode through web.Deps.SimpleMode, which only internal/app sets. It must follow
+// the stored setting live (a switch on Settings, General applies to the next page without a restart) and be Full for
+// every other value, so an installation whose setting is missing or reset shows everything.
+func TestWebDepsSimpleModeFollowsTheSetting(t *testing.T) {
+	sys := auditKeepSys(t, 24*time.Hour)
+	a := &runtime{svc: &Services{Sys: sys}}
+	deps := a.webDeps(nil, nil)
+	if deps.SimpleMode == nil || deps.SimpleMode() {
+		t.Fatal("unset UI_MODE must be Full")
+	}
+	for _, step := range []struct {
+		mode   string
+		simple bool
+	}{{"simple", true}, {"full", false}, {"simple", true}} {
+		if _, err := sys.Apply(context.Background(), sysconfig.Request{Actor: "admin", Values: map[string]string{"UI_MODE": step.mode}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := deps.SimpleMode(); got != step.simple {
+			t.Fatalf("after UI_MODE=%s: SimpleMode() = %v", step.mode, got)
+		}
+	}
+	if _, err := sys.Reset(context.Background(), sysconfig.ResetRequest{Actor: "admin", StepUp: sysconfig.StepUp{Possible: true, Done: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if deps.SimpleMode() {
+		t.Fatal("after Reset settings the mode must be Full again")
 	}
 }

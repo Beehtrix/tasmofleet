@@ -284,6 +284,32 @@ func TestLogLevelLocksAndValidates(t *testing.T) {
 	}
 }
 
+// Why (#1051): UI_MODE is the Simple/Full switch of the whole installation. Unset it is Full, so an upgraded
+// installation shows everything it showed before; set in the container it locks the field like LOG_LEVEL (the page
+// cannot switch a mode the operator fixed), and is never imported into the database; a typo or another letter case
+// stops the start, because the views compare the value exactly and "Simple" would otherwise run Full in silence.
+func TestUIModeLocksAndValidates(t *testing.T) {
+	c, err := Load(base(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := Format(c, "UI_MODE"); v != "full" || c.IsLocked("UI_MODE") || DefaultValue("UI_MODE") != "full" {
+		t.Fatalf("unset: mode %q locked %v default %q, want full, editable, default full", v, c.IsLocked("UI_MODE"), DefaultValue("UI_MODE"))
+	}
+	c, err = Load(base(t.TempDir(), "TASMOFLEET_UI_MODE=simple"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := Format(c, "UI_MODE"); v != "simple" || !c.IsLocked("UI_MODE") || c.Legacy["UI_MODE"] != "" {
+		t.Fatalf("env UI_MODE=simple must apply and lock the field, not be imported: %q %+v %v", v, c.Locked, c.Legacy)
+	}
+	for _, bad := range []string{"lite", "Simple", "FULL"} {
+		if _, err := Load(base(t.TempDir(), "TASMOFLEET_UI_MODE="+bad)); err == nil || !strings.Contains(err.Error(), "UI_MODE") {
+			t.Errorf("UI_MODE=%s must fail the start naming UI_MODE: %v", bad, err)
+		}
+	}
+}
+
 // Why (N19, N20): the /metrics switch defaults to on so an upgrade keeps
 // scrapes working; the default device password defaults to none.
 func TestMetricsEnabledAndDefaultPasswordDefaults(t *testing.T) {

@@ -56,6 +56,8 @@ type sysTab struct {
 // sysLayout is the approved tab order (maintainer, issues #275 and #1113) with the cards of each tab.
 var sysLayout = []sysTabDef{
 	{"general", "General", []int{1, 2}, []sysCardDef{
+		// Simple or Full (#1051): one button that saves at once through its own form (sysModeBlock), not the save bar.
+		{ID: "uimode", Title: "Mode", Stack: 0, Keys: []string{"UI_MODE"}},
 		{ID: "logging", Title: "Logging & audit", Stack: 0, Keys: []string{"LOG_LEVEL", "AUDIT_RETENTION"}},
 		{ID: "metrics", Title: "Prometheus metrics", Stack: 1, Keys: []string{"METRICS_ENABLED", "METRICS_TOKEN", "METRICS_DEVICE_LABELS"}},
 	}},
@@ -167,7 +169,7 @@ var sysGroupCard = map[sysconfig.Group]string{
 	sysconfig.GroupLogging: "logging", sysconfig.GroupAudit: "logging", sysconfig.GroupMetrics: "metrics",
 	sysconfig.GroupNetwork: "networks", sysconfig.GroupHealth: "health", sysconfig.GroupMQTT: "broker",
 	sysconfig.GroupDiscovery: "scan", sysconfig.GroupBackup: "schedule", sysconfig.GroupSnapshot: "snapshots", sysconfig.GroupFirmware: "source",
-	sysconfig.GroupOTA: "ota", sysconfig.GroupSignIn: "idp", sysconfig.GroupNotify: "notify-events",
+	sysconfig.GroupOTA: "ota", sysconfig.GroupSignIn: "idp", sysconfig.GroupNotify: "notify-events", sysconfig.GroupView: "uimode",
 }
 
 // sysPlace is the tab and card of a setting: the card that names it, else the card of its group,
@@ -549,6 +551,7 @@ var sysCopies = map[string]sysCopy{
 	"NOTIFY_SMTP_FROM": {Width: "half", Dep: "NOTIFY_SMTP"},
 	"NOTIFY_SMTP_TO":   {Help: "Several addresses separated by commas.", Width: "half", Dep: "NOTIFY_SMTP"},
 
+	"UI_MODE":         {Width: "full"}, // drawn by sysModeBlock, which carries its own words (sysModeWords)
 	"LOG_LEVEL":       {Help: "Applies at once. Debug is verbose.", Width: "full"},
 	"AUDIT_RETENTION": {Help: "At least 1 day.", Width: "xs", Days: true, Unit: "days", Info: "Audit events and finished jobs (with their logs) older than this are deleted. A running job is never removed."},
 
@@ -687,3 +690,62 @@ var sysWebhookExample = map[string]string{
 
 // sysFormatRule is the data-depends rule of the example line of one webhook format: the select has that value.
 func sysFormatRule(format string) string { return "v.NOTIFY_WEBHOOK_FORMAT=" + format }
+
+// sysFullTabs are the Settings tabs that Simple mode does not offer (#1051).
+var sysFullTabs = []string{"signin", "advanced"}
+
+// listed is whether the tab bar and the phone picker offer the tab. Simple mode (#1051) leaves out Sign-in and
+// Advanced, except the tab that is open (?tab=signin opens it, and the bar must show which tab is current) and a tab
+// that holds a refused setting (its badge says where the message is). The panels stay in the form in both modes, so a
+// save posts and validates every setting as in Full.
+func (p sysPage) listed(t sysTab) bool {
+	return !p.Simple || !slices.Contains(sysFullTabs, t.Slug) || t.Slug == p.Active || len(t.refused()) > 0
+}
+
+// modeRow is the UI_MODE setting as the page shows it (the Mode card on General), false when the page has none.
+func (p sysPage) modeRow() (sysRow, bool) {
+	for _, t := range p.Tabs {
+		for _, c := range t.Cards {
+			for _, r := range c.Rows {
+				if r.Key == "UI_MODE" {
+					return r, true
+				}
+			}
+		}
+	}
+	return sysRow{}, false
+}
+
+// modeNext is the mode the Mode card's button switches to, false when there is no button: the page has no Mode card,
+// or the container configuration fixes the mode.
+func (p sysPage) modeNext() (string, bool) {
+	row, ok := p.modeRow()
+	if !ok || row.Locked {
+		return "", false
+	}
+	return sysOtherMode(row.Value), true
+}
+
+// sysOtherMode is the mode a switch from cur leads to: Full from Simple, Simple from anything else.
+func sysOtherMode(cur string) string {
+	if cur == config.UIModeSimple {
+		return config.UIModeFull
+	}
+	return config.UIModeSimple
+}
+
+// sysModeWords is what the Mode card says about a mode: its name and what it shows.
+func sysModeWords(mode string) (title, text string) {
+	if mode == config.UIModeSimple {
+		return "Simple mode", "Policy, TasmoFleet backup, the Audit log and the Sign-in and Advanced tabs are hidden. Their pages still open by their address."
+	}
+	return "Full mode", "Everything is shown: Policy, TasmoFleet backup, the Audit log and every settings tab."
+}
+
+// sysModeButton is the label of the Mode card's button.
+func sysModeButton(next string) string {
+	if next == config.UIModeSimple {
+		return "Switch to Simple mode"
+	}
+	return "Switch to Full mode"
+}

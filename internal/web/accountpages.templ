@@ -354,6 +354,8 @@ type usersView struct {
 	StepUp *ui.StepUpData
 	// Admins and Operators count the active people holding each role (the Roles card).
 	Admins, Operators int
+	// HideRoles leaves out the Roles card (Simple mode, #1051).
+	HideRoles bool
 }
 
 // userRowView is one row: who, role and state, how they sign in, when last, and the menu.
@@ -434,11 +436,13 @@ templ usersPage(v usersView) {
 	</section>
 	}
 	@ui.CardStack(1) {
-		@ui.CardOf(ui.CardData{Title: "Roles", Class: "users-roles", LabelledBy: "users-roles-h"}) {
-			<ul class="roles-list">
-				<li>@ui.Badge(ui.ToneAccent, "Admin")<span>Change everything, including users.</span><span class="roles-n">{ plural(v.Admins, "user") }</span></li>
-				<li>@ui.Badge(ui.ToneNeutral, "Operator")<span>Switch, restart and back up devices.</span><span class="roles-n">{ plural(v.Operators, "user") }</span></li>
-			</ul>
+		if !v.HideRoles {
+			@ui.CardOf(ui.CardData{Title: "Roles", Class: "users-roles", LabelledBy: "users-roles-h"}) {
+				<ul class="roles-list">
+					<li>@ui.Badge(ui.ToneAccent, "Admin")<span>Change everything, including users.</span><span class="roles-n">{ plural(v.Admins, "user") }</span></li>
+					<li>@ui.Badge(ui.ToneNeutral, "Operator")<span>Switch, restart and back up devices.</span><span class="roles-n">{ plural(v.Operators, "user") }</span></li>
+				</ul>
+			}
 		}
 		@ui.CardOf(ui.CardData{Title: "Safeguards", Class: "users-safe", LabelledBy: "users-safe-h"}) {
 			<ul class="safe-list">

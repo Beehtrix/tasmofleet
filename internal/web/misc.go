@@ -419,7 +419,8 @@ func (h *handler) about(w http.ResponseWriter, r *http.Request) {
 	if devs, err := h.d.Inventory.List(r.Context()); err == nil {
 		p.Devices = len(devs)
 	}
-	p.Advanced = v.IsAdmin && h.d.SysConfig != nil // Settings is admin only; the Advanced tab exists with the settings page
+	// Settings is admin only; the Advanced tab exists with the settings page, and Simple mode does not offer it (#1051)
+	p.Advanced = v.IsAdmin && h.d.SysConfig != nil && !v.Simple
 	h.show(w, r, http.StatusOK, "about", v, aboutPage(p))
 }
 

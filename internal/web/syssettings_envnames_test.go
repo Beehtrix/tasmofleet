@@ -60,7 +60,7 @@ func TestSettingsPageNamesVariablesOnlyWithThePrefix(t *testing.T) {
 		}
 	}
 	env = append(env, "TASMOFLEET_OIDC_CLIENT_SECRET=fake-env-secret-719", "TASMOFLEET_METRICS_TOKEN=fake-env-token-719",
-		"TASMOFLEET_OIDC_ISSUER=https://idp.example/", "TASMOFLEET_LOG_LEVEL=info")
+		"TASMOFLEET_OIDC_ISSUER=https://idp.example/", "TASMOFLEET_LOG_LEVEL=info", "TASMOFLEET_UI_MODE=full")
 	e := sysEnvStored(t, map[string]store.SystemSetting{}, env...)
 	_, page := e.do(t, "GET", "/settings/system", "admin", nil)
 	text := pageText(page)

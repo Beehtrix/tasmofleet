@@ -304,3 +304,48 @@ func TestSetupStepOneKeepsTheTokenHiddenAndFocusesTheError(t *testing.T) {
 		t.Error("step 2 must follow a done step 1")
 	}
 }
+
+// setupLockedEnv is setupHandlerEnv with extra environment (a setting the container configuration fixes) and the
+// mode read from the stored setting as internal/app wires it.
+func setupLockedEnv(t *testing.T, extraEnv ...string) (*env, *sysconfig.Service, *fakeSetup) {
+	t.Helper()
+	fs := &fakeSetup{}
+	e, svc, _, _ := sysEnvFull(t, true, func(d *Deps) { d.Setup = fs; modeFromSettings(d) }, extraEnv...)
+	fs.svc = svc
+	if _, err := svc.Apply(context.Background(), sysconfig.Request{Actor: "t", Clear: []string{"DEVICE_NETWORKS"}}); err != nil {
+		t.Fatal(err)
+	}
+	return e, svc, fs
+}
+
+// Why (#1051): a new installation starts in Simple; the setup is where an installation becomes new, so finishing it
+// stores the mode. A mode the container configuration fixes wins: the setup still finishes (Apply refuses a whole
+// request that names a locked setting, so storing the mode there would block the setup) and the installation stays
+// as configured. An installation that had its setup before (an upgrade, or the setup opened again by its address)
+// keeps the mode it has: only the first setup decides.
+func TestSetupStartsSimpleUnlessFixedOrDoneBefore(t *testing.T) {
+	finish := url.Values{"csrf": {"tok"}, "v.DEVICE_NETWORKS": {"192.168.7.0/24"}}
+
+	e, svc, fs := setupLockedEnv(t)
+	if svc.Snapshot().UIMode != "full" {
+		t.Fatalf("before the setup: mode %q, want full", svc.Snapshot().UIMode)
+	}
+	if r, body := e.do(t, "POST", "/setup/finish", "admin", finish); r.StatusCode != 303 || !fs.done || svc.Snapshot().UIMode != "simple" {
+		t.Fatalf("setup: %d, done %v, mode %q, want simple: %s", r.StatusCode, fs.done, svc.Snapshot().UIMode, body)
+	}
+
+	e, svc, fs = setupLockedEnv(t, "TASMOFLEET_UI_MODE=full")
+	if r, body := e.do(t, "POST", "/setup/finish", "admin", finish); r.StatusCode != 303 || !fs.done || len(svc.Snapshot().DeviceNetworks) != 1 || svc.Snapshot().UIMode != "full" {
+		t.Fatalf("locked full: %d, done %v, networks %v, mode %q: the setup must finish, store the networks and stay full: %s",
+			r.StatusCode, fs.done, svc.Snapshot().DeviceNetworks, svc.Snapshot().UIMode, body)
+	}
+
+	e, svc, fs = setupLockedEnv(t)
+	fs.done = true // an upgraded installation: the setup ran in an earlier version, or was skipped
+	if _, body := e.do(t, "GET", "/", "admin", nil); svc.Snapshot().UIMode != "full" || !strings.Contains(body, `href="/tf/audit"`) {
+		t.Fatalf("upgrade: mode %q; it must stay full and show everything", svc.Snapshot().UIMode)
+	}
+	if r, _ := e.do(t, "POST", "/setup/finish", "admin", finish); r.StatusCode != 303 || svc.Snapshot().UIMode != "full" || len(svc.Snapshot().DeviceNetworks) != 1 {
+		t.Fatalf("setup opened again: %d, mode %q; it saves the networks and leaves the mode alone", r.StatusCode, svc.Snapshot().UIMode)
+	}
+}

@@ -21,8 +21,9 @@ import (
 // a planted `if h.simpleMode(r) { 403 }` in one of them must fail this test. A new declaration that needs the flag is
 // added here on purpose, with the review that asks "is this a view?".
 //
-// Part 2 of #1051 sets Deps.SimpleMode from the stored choice in internal/app: that single assignment is then added
-// to simpleModeWiring, and nothing else outside internal/web.
+// Part 2 of #1051 stores the choice as the setting UI_MODE (config.Config.UIMode) and sets Deps.SimpleMode from it in
+// internal/app: the field, its validation and that single assignment are simpleModeWiring, nothing else outside
+// internal/web. UIMode is one of the names below, so a guard that read the stored setting directly would fail too.
 var simpleModeViews = []string{
 	"internal/web/dashboard.go: (*handler).dashboard",       // the policy tile and the policy group
 	"internal/web/dashboard.go: type dashView",              // carries the flag to the template
@@ -32,6 +33,16 @@ var simpleModeViews = []string{
 	"internal/web/devices.go: rowsData.devs",                // the policy badge
 	"internal/web/devices.go: (*handler).devicesPageData",   // the Differs from policy chip
 	"internal/web/settings.go: (*handler).policyWants",      // the "Policy expects" hint
+	"internal/web/misc.go: (*handler).about",                // About's link to Advanced's container table
+	"internal/web/pages.go: (*Pages).Users",                 // the Users page's Roles card (usersView.HideRoles)
+	"internal/web/pages.go: (*Pages).UserDetail",            // user detail's Audit log link (userDetailView.HideAudit)
+	"internal/web/bulkscope.go: (*handler).bulkResult",      // the bulk result's Audit log button (bulkResultView.HideAudit)
+	"internal/web/power.go: (*handler).devicesBulkPower",    // the bulk power result's Audit log button (HideAudit)
+	"internal/web/updates.go: (*handler).txnPageData",       // a policy transaction's ways into Policy (txnPage.HideFullLinks)
+	"internal/web/sysconfig.go: type sysPage",               // sysPage.Simple
+	"internal/web/sysconfig.go: (*handler).sysRender",       // the copy into sysPage.Simple
+	"internal/web/syscards.go: sysPage.listed",              // the Sign-in and Advanced tabs in the bar and the picker
+	"internal/web/syssettings_templ.go: sysSettingsPage",    // General's link to the TasmoFleet backup page
 	"internal/web/shell.go: shellData",                      // the copy into ui.ShellData
 	"internal/web/shell.go: (*handler).simpleMode",          // the one reader
 	"internal/web/ui/data.go: type ShellData",               // ShellData.Simple
@@ -41,11 +52,16 @@ var simpleModeViews = []string{
 	"internal/web/web.go: (*handler).view",                  // view.Simple = h.simpleMode(r)
 }
 
-// simpleModeWiring is the code outside internal/web that may refer to the mode: none until part 2.
-var simpleModeWiring []string
+// simpleModeWiring is the code outside internal/web that may refer to the mode: the setting, its validation and the
+// one assignment of Deps.SimpleMode.
+var simpleModeWiring = []string{
+	"internal/config/config.go: type Config",              // Config.UIMode, the setting UI_MODE
+	"internal/config/load.go: Config.validateOperational", // UI_MODE is simple or full
+	"internal/app/app.go: (*runtime).webDeps",             // Deps.SimpleMode = the stored UI_MODE
+}
 
 // simpleModeNames are the identifiers that carry the mode.
-var simpleModeNames = map[string]bool{"Simple": true, "simpleMode": true, "SimpleMode": true}
+var simpleModeNames = map[string]bool{"Simple": true, "simpleMode": true, "SimpleMode": true, "UIMode": true}
 
 // simpleModeDecl names the top-level declaration that holds a reference: a function by receiver and name, a type, var
 // or const by its name.

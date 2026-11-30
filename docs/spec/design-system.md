@@ -711,6 +711,14 @@ same ring until the page arrives.
 
 ## Usage rules (must not regress)
 
+- **Simple mode only hides** (#1051). The installation-wide setting `UI_MODE` (Settings, General, card Mode) is
+  Simple or Full. Simple leaves out menu entries (Policy, TasmoFleet backup, Audit log), the Sign-in and Advanced
+  settings tabs, the Roles card of Users, policy words on the dashboard, the device list and the device page, and the
+  links that lead to those places (a Make compliant or GPIO template run's page offers Back to activity in place of
+  Back to policy and Check again). Nothing else changes: every route answers as in Full (a hidden page opened by its
+  address works, with the same rights), and no permission, CSRF check, lock, guard or masking reads the mode. Only view
+  builders read it (`simplemode_source_test.go` lists them); `TestSimpleModeKeepsEveryGuard` compares the safety gates
+  in both modes. A hidden settings tab is still offered while it is open or holds a refused setting.
 - **Theme.** `ui.Shell` renders `<html data-theme-auto>` unless the user chose Light or Dark (stored
   per user, D11). Dark tokens apply only under `:root[data-theme="dark"]` or, without JavaScript,
   under `prefers-color-scheme: dark` while `data-theme-auto` is present, so "Auto" follows the system

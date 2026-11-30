@@ -298,6 +298,10 @@ type txnPage struct {
 	SubPost    string
 	TCards     []tmplCard
 	CheckAgain *checkAgain // "Check again…" (nil = none)
+
+	// HideFullLinks: Simple mode (#1051) hides Policy, so a policy or template transaction's page leaves out "Check
+	// again…" and "Back to policy" (both lead into Policy) and offers "Back to activity" instead.
+	HideFullLinks bool
 }
 
 // txnRow is one device of a transaction; the row links to its log.

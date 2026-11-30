@@ -264,7 +264,7 @@ func (h *handler) devicesBulkPower(w http.ResponseWriter, r *http.Request) {
 	}
 	stagger := action == "ON" && r.PostFormValue("stagger") == "1"
 	v := h.view(r, "", "devices", nil)
-	rv := bulkResultView{Kind: kind, Base: v.Base, When: h.d.Clock.Now(), By: h.pr.Text(actor(r))}
+	rv := bulkResultView{Kind: kind, Base: v.Base, When: h.d.Clock.Now(), By: h.pr.Text(actor(r)), HideAudit: v.Simple}
 	switched := 0
 	for _, row := range sv.Rows {
 		res := bulkResultRow{Name: row.Name, Addr: row.Addr, Href: v.Base + "/devices/" + devStr(row.ID)}

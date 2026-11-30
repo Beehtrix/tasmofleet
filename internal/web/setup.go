@@ -9,6 +9,7 @@ import (
 
 	"github.com/a-h/templ"
 
+	"github.com/hellwand/tasmofleet/internal/config"
 	"github.com/hellwand/tasmofleet/internal/discovery"
 	"github.com/hellwand/tasmofleet/internal/sysconfig"
 )
@@ -221,6 +222,9 @@ func (h *handler) setupFinish(w http.ResponseWriter, r *http.Request) {
 	if err == nil && extra["scan"] == "1" && h.d.Discovery != nil {
 		err = h.setupScanCheck(values) // before anything is saved: a scan that cannot run ends nothing
 	}
+	if err == nil && h.setupStartsSimple() {
+		values["UI_MODE"] = config.UIModeSimple
+	}
 	if err == nil && len(values) > 0 {
 		_, err = h.d.SysConfig.Apply(r.Context(), sysconfig.Request{Actor: actor(r), Values: values, StepUp: h.sysStepUp(r), Audit: h.d.Recorder})
 	}
@@ -312,4 +316,20 @@ func setupSecretHint(stored bool) string {
 		return "unchanged (a password is stored)"
 	}
 	return "not set"
+}
+
+// setupStartsSimple says whether finishing the setup stores Simple mode (#1051): a new installation starts in Simple.
+// Not when the container configuration fixes the mode (the setting's own lock, the one Apply checks: Apply refuses a
+// whole request that names a locked setting, and the configured mode wins), and not when the setup ran before (an
+// upgraded installation keeps its mode, and the setup opened again by its address does not undo a choice).
+func (h *handler) setupStartsSimple() bool {
+	if h.d.Setup.Done() {
+		return false
+	}
+	for _, st := range h.d.SysConfig.State() {
+		if st.Key == "UI_MODE" {
+			return !st.Locked
+		}
+	}
+	return false
 }

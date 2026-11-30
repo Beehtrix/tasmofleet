@@ -331,6 +331,7 @@ type bulkResultView struct {
 	Cancelled           int // counted in Failed too (the tile), named apart in the header
 	Rows                []bulkResultRow
 	CanRetry            bool
+	HideAudit           bool   // Simple mode (#1051) leaves out the Audit log button
 	Toast               string // power: the toast of the finished run
 	Filter              string // the group the list shows ("" all of them)
 	TilePath            string // the page's own path for the tile links; "" (power: a POST) makes plain tiles
@@ -464,7 +465,7 @@ func (h *handler) bulkResult(w http.ResponseWriter, r *http.Request) {
 	rv := bulkResultView{
 		Kind: kind, Base: v.Base, Running: p.Active, Batch: p.Batch, When: started,
 		Took: humanDuration(end.Sub(started).Round(time.Second)), By: h.pr.Text(p.By),
-		CanRetry: !p.Active && p.Failed+p.Canceled > 0 && v.IsAdmin,
+		CanRetry: !p.Active && p.Failed+p.Canceled > 0 && v.IsAdmin, HideAudit: v.Simple,
 	}
 	if kind == bulkCmd {
 		rv.Command = strings.TrimPrefix(txTarget(first), "Send ") // the redacted command

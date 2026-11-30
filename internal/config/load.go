@@ -378,6 +378,15 @@ func KnownFirmwareSources() []string { return slices.Clone(knownFirmwareSources)
 // LogLevels are the valid LOG_LEVEL values (any letter case from the environment).
 func LogLevels() []string { return []string{"debug", "info", "warn", "error"} }
 
+// The values of UI_MODE (#1051): Simple hides, Full shows everything.
+const (
+	UIModeSimple = "simple"
+	UIModeFull   = "full"
+)
+
+// UIModes are the valid UI_MODE values, exactly as written (the views compare them exactly, so no other letter case).
+func UIModes() []string { return []string{UIModeSimple, UIModeFull} }
+
 // validateOperational checks the settings the web UI may edit. They are
 // validated here, once, so the environment and the UI cannot disagree.
 func (c Config) validateOperational(bad func(key, msg string)) {
@@ -388,6 +397,9 @@ func (c Config) validateOperational(bad func(key, msg string)) {
 	}
 	if !slices.Contains(LogLevels(), strings.ToLower(c.LogLevel)) {
 		bad("LOG_LEVEL", "must be one of "+strings.Join(LogLevels(), ", "))
+	}
+	if !slices.Contains(UIModes(), c.UIMode) {
+		bad("UI_MODE", "must be one of "+strings.Join(UIModes(), ", "))
 	}
 	if c.MQTTURL != "" {
 		if _, err := ParseBrokerURL(c.MQTTURL); err != nil {
