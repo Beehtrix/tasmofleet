@@ -441,6 +441,8 @@ A row menu is a `<details>` with the ⋯ button and a 250 px panel (radius 10, `
 
 A destructive action of a row is an entry of its row menu, in danger-fg, not a red link beside the row's own text: a cached firmware file has one, its Delete (#1093); the action of the whole list ("Delete 6 unused") is a default button at the end of the list.
 
+Row menu on a list row whose items post or open a dialog (the Backups tab, #1124): `<details class="rowmenu umenu">` with `ui.MenuButton` as its summary and an own `.rowmenu-body.menu-panel` (the pattern of the device list's `deviceMenu`), because `ui.RowMenu`'s `MenuItem` carries only a link. A submit item uses the `form` attribute to post a form outside the row (a form cannot nest), a dialog item is a link with `data-dialog` and its `data-dlg-*` attributes. The non-destructive item comes first, the destructive item (`danger`, ending in an ellipsis because it asks) comes after a rule. The summary's aria-label names the row ("Actions for the backup of 18 Oct 2026, 11:00"). A state the menu changes is shown as a badge on the row (Kept), and the item names the action ("Keep forever", "Stop keeping forever"), not the state. The list frame's `overflow: hidden` is lifted while a menu is open (`.bk-list:has(details.rowmenu[open])`), as for the table scroller.
+
 The phone's two header buttons open two different things (#1077). The burger opens the navigation drawer: the brand,
 the pages and a foot with Account, What's new, the theme and Sign out; the list scrolls and the foot does not
 (in the dialog the nav is the scroller, `dialog.drawer .dr > nav`, so the foot is never laid over a link that keyboard focus
@@ -511,7 +513,7 @@ Also: [desktop, dark](../design/styleguide/auth-desktop-dark.png) · [phone, lig
 
 ### Console
 
-A dark panel (`--color-term-*`): a header with the live dot, the connection and Clear; timestamped lines (commands in term-cmd, refusals in term-err); the prompt form; quick commands are submit buttons that send their command (no JavaScript). The placeholder and the quick commands never offer `Status 0` (D9).
+The console is a terminal panel in `--color-term-*` in both themes, with its own focus ring in `--color-term-cmd` (about 9:1; the page's accent ring is 3.04:1 on the light theme's panel). The header holds the live dot, the connection and Clear. Under it, in `--color-term-dim`, the line "Send a command straight to the device." (the prompt's `aria-describedby`). The lines sit in a `role="log"` with `aria-live="polite"`, each with its time; commands are in `term-cmd`, refusals in `term-err`. A reply of several lines (a device's JSON, indented) is a native `details`, open, with its first line as the summary; no script. A reply that holds only relay states is followed by "Relay N is now on/off". The quick commands sit inside the panel, above the prompt, each with a short description in `term-dim` ("Status 5 · network", "Status 11 · state", "TelePeriod 300 · report every 5 min", "Power TOGGLE · switch the relay"); they are submit buttons that send their command (no JavaScript). The placeholder and the quick commands never offer `Status 0` (D9). Restart 1 is a link to its confirmation. Clear history is a bordered small button. Chips and small buttons are 28 px with a pointer and `--ctl-sm` (44 px) on phones. The panel is as tall as its lines, at least 320 px, and the lines never scroll inside it (#1121).
 
 Component: `ui.Console(ConsoleData{...})`.
 

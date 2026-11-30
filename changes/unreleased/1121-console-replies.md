@@ -1,5 +1,0 @@
----
-section: Changed
-user: The device console is easier to read: replies are indented and fold, the quick buttons say what they do, and Power TOGGLE says which relay is now on or off.
----
-Console (#1121): a JSON reply is indented and folds into its first line (a native `details`, no script), where it was one long wrapped line. The quick buttons sit inside the panel above the prompt and carry a short description (`Status 5 · network`, `Power TOGGLE · switch the relay`, `Status 11 · state`, `TelePeriod 300 · report every 5 min`); what they send is unchanged, and Restart 1 still asks first. A reply that holds only relay states (`{"POWER":"ON"}`) is followed by a plain line such as `Relay 1 is now on`. A line under the header says what the console is for, the log is announced politely to screen readers, the focus ring inside the terminal reaches 4.5:1 in both themes, and Clear history is a real button. The panel is as tall as its lines (at least 320 px) instead of a fixed 440 px with empty space below.
