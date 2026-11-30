@@ -277,12 +277,12 @@ func TestTheFilesFoldNamesTheTransportThatReadTheFiles(t *testing.T) {
 	}
 }
 
-// Why (#924): "Needs HTTP" in the fleet table now also stands for a firmware that sends no files over MQTT, whose HTTP
-// then failed for any reason (no MAC in the inventory among them), so the legend must not claim that HTTP did not
-// answer; it says what is certain and where the reason is.
+// Why (#924, #1197): "Partial" in the fleet table stands for every way the files were not taken (a firmware that sends
+// no files over MQTT whose HTTP then failed for any reason, no MAC in the inventory, a timeout), so the legend must not
+// claim that HTTP did not answer; it says what is certain and where the reason is.
 func TestTheFleetLegendDoesNotClaimWhyHTTPFailed(t *testing.T) {
 	note := fleetView{Total: 2}.FootNote()
-	if strings.Contains(note, "HTTP did not answer") || !strings.Contains(note, "Needs HTTP (MQTT could not carry the files and HTTP did not; the device's Backups tab says why)") {
+	if strings.Contains(note, "HTTP did not answer") || !strings.Contains(note, "Partial (the files could not be taken; the device's Backups tab says why)") {
 		t.Errorf("legend %q", note)
 	}
 }

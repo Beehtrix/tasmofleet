@@ -32,8 +32,9 @@ type scheduledBackup struct {
 	health  func() map[model.DeviceID]model.Health
 	store   runStore
 	// enter is backupGuard: the device lock, a running transaction, a firmware hold; an error means busy.
-	enter  func(ctx context.Context, id model.DeviceID, owner string) (release func(), err error)
-	backup func(ctx context.Context, id model.DeviceID) error
+	enter func(ctx context.Context, id model.DeviceID, owner string) (release func(), err error)
+	// backup takes one device's backup and returns the run's dump note, from which a partial backup is told (#1197).
+	backup func(ctx context.Context, id model.DeviceID) (note string, err error)
 	// notifyFailed tells the person about the failed devices of a run: tried is how many devices
 	// were tried, failed the devices that failed with where to find them and why.
 	notifyFailed func(tried int, failed []notify.FailedDevice, at time.Time)
@@ -104,6 +105,17 @@ func backupSkipReason(h model.Health, p store.DeviceSeen, seenKnown bool) (reaso
 	return skipOffline, since // the pages word the time themselves
 }
 
+// partialReason is what an OK item keeps of a backup whose files could not be taken: the files sentence of the run's
+// dump note, "" for a complete backup and for a device without file access, whose norm that is (#1197). Only the
+// sentence is kept, not the rest of the note. The outcome stays OK: the settings are backed up, nothing is notified, and
+// Tried is OK plus Failed as before; the item's reason is what the fleet page counts as partial.
+func partialReason(dumpNote string) string {
+	if !backup.FilesPartial(dumpNote) {
+		return ""
+	}
+	return backup.NoteFilesPrefix + backup.FilesNoteOf(dumpNote)
+}
+
 // Run backs up every device one after the other and records the run.
 func (b *scheduledBackup) Run(ctx context.Context) {
 	devs, err := b.devices(ctx)
@@ -169,11 +181,11 @@ func (b *scheduledBackup) Run(ctx context.Context) {
 			add(d, model.BackupOutcomeSkipped, skipBusy, time.Time{})
 			continue
 		}
-		err = b.backup(ctx, d.ID)
+		note, err := b.backup(ctx, d.ID)
 		release()
 		switch {
 		case err == nil:
-			add(d, model.BackupOutcomeOK, "", time.Time{})
+			add(d, model.BackupOutcomeOK, partialReason(note), time.Time{})
 		case ctx.Err() != nil:
 			return // shutdown cut this device short: not a failure of the device
 		case errors.Is(err, store.ErrNotFound):

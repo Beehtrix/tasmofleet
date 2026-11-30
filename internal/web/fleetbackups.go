@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hellwand/tasmofleet/internal/backup"
 	"github.com/hellwand/tasmofleet/internal/model"
 	"github.com/hellwand/tasmofleet/internal/restore"
 	"github.com/hellwand/tasmofleet/internal/schedule"
@@ -114,7 +115,8 @@ type fleetRow struct {
 	Runs                 int
 	RunsTitle            string
 	Files                string // "12 files", or ""
-	FilesBadge, FilesWhy string // "Settings only" with its full sentence; "" without
+	FilesBadge, FilesWhy string // "Partial" or "Settings only" with its full sentence; "" without
+	FilesTone            ui.Tone
 	Outcome              model.BackupOutcome
 	Reason               string
 	Why                  whyText
@@ -427,7 +429,8 @@ func (h *handler) fleetOf(r *http.Request, admin bool) (*fleetView, error) {
 		case o.Files > 0:
 			row.Files = plural(o.Files, "file")
 		case o.FilesNote != "":
-			row.FilesBadge, row.FilesWhy = fleetFilesBadge(o.FilesNote), o.FilesNote
+			row.FilesBadge, row.FilesTone = fleetFilesBadge(o.FilesNote)
+			row.FilesWhy = o.FilesNote
 		}
 		switch o.LastOutcome {
 		case model.BackupOutcomeFailed:
@@ -551,15 +554,17 @@ func (h *handler) fleetPasswords(ctx context.Context, base string, rows []fleetR
 	}
 }
 
-// fleetFilesBadge is the short word of a table cell for a run without files.
-func fleetFilesBadge(note string) string {
+// fleetFilesBadge is the short word of a table cell for a run without files, with its tone. A files sentence (the run's
+// files could not be taken, #1197) is a warning "Partial"; a device without file access is a neutral "Settings only", its
+// norm. A note of any other kind (an archive that cannot be read) is shown as it is.
+func fleetFilesBadge(note string) (string, ui.Tone) {
 	switch {
+	case strings.HasPrefix(note, backup.NoteFilesPrefix):
+		return "Partial", ui.ToneWarn
 	case strings.HasPrefix(note, "settings only"):
-		return "Settings only"
-	case strings.HasPrefix(note, "files need HTTP"):
-		return "Needs HTTP"
+		return "Settings only", ui.ToneNeutral
 	}
-	return note
+	return note, ui.ToneNeutral
 }
 
 // pruneRunsOf groups a device's files into the runs Prune now removes, oldest first. The id is the
@@ -714,10 +719,31 @@ func (st sysStorage) SelectAllText() string {
 	return s + ")"
 }
 
-// LastLine is the one line of the no-schedule state: the last stored run in words.
+// LastLine is the one line of the no-schedule state: the last stored run in words. A backup without its files counts
+// as backed up and is named apart: "32 backed up, 3 of them partial · 4 failed" (#1197).
 func (v fleetView) LastLine() string {
 	r := v.Run
-	return fmt.Sprintf("%d backed up", r.OK) + failedSkipped(r.Failed, r.Skipped)
+	s := fmt.Sprintf("%d backed up", r.OK)
+	if n := v.Partial(); n > 0 {
+		s += fmt.Sprintf(", %d of them partial", n)
+	}
+	return s + failedSkipped(r.Failed, r.Skipped)
+}
+
+// Partial counts the OK items of the last run whose reason is a files sentence: the backups that stored the settings
+// and not the files (#1197). The scheduled run writes that reason (fleetrun partialReason); an item from before has none
+// and is not counted. Only an OK item counts, so a failed or skipped one that carried such a text stays what it is.
+func (v fleetView) Partial() int {
+	if v.Run == nil {
+		return 0
+	}
+	n := 0
+	for _, it := range v.Run.Items {
+		if it.Outcome == model.BackupOutcomeOK && backup.FilesPartial(it.Reason) {
+			n++
+		}
+	}
+	return n
 }
 
 func failedSkipped(failed, skipped int) string {
@@ -791,7 +817,7 @@ func (v fleetView) AriaSort(col string) string {
 
 // FootNote is the line under the table.
 func (v fleetView) FootNote() string {
-	return fmt.Sprintf("%d of %d devices. Device files: counted from the newest backup · Settings only (no file system on the device) · Needs HTTP (MQTT could not carry the files and HTTP did not; the device's Backups tab says why).", len(v.Rows), v.Total)
+	return fmt.Sprintf("%d of %d devices. Device files: counted from the newest backup · Settings only (the device has no file access) · Partial (the files could not be taken; the device's Backups tab says why).", len(v.Rows), v.Total)
 }
 
 // AllTitle explains what "Back up all now" leaves out.

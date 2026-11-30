@@ -63,7 +63,7 @@ func fleetFixture(now time.Time) *fakeFleet {
 			{DeviceID: 2, Name: "balcony", NewestAt: old, Runs: 8, Bytes: 2048, LastOutcome: model.BackupOutcomeSkipped, LastReason: "offline", LastSince: now.Add(-3 * 24 * time.Hour), LastAt: at, SkipReason: "offline", SkipSince: now.Add(-3 * 24 * time.Hour)},
 			{DeviceID: 3, Name: "cellar", NewestAt: now.Add(-3 * 24 * time.Hour), Runs: 9, Bytes: 2048, FilesNote: "settings only: no file system", LastOutcome: model.BackupOutcomeFailed, LastReason: "no answer within 30 s", LastAt: at},
 			{DeviceID: 4, Name: "garage", LastOutcome: model.BackupOutcomeSkipped, LastReason: "never answered", LastAt: at, SkipReason: "never answered"},
-			{DeviceID: 5, Name: "kitchen", NewestAt: at, Runs: 3, Bytes: 1024, FilesNote: "files need HTTP", LastOutcome: model.BackupOutcomeOK, LastAt: at},
+			{DeviceID: 5, Name: "kitchen", NewestAt: at, Runs: 3, Bytes: 1024, FilesNote: backup.NoteFilesPrefix + "they need HTTP", LastOutcome: model.BackupOutcomeOK, LastAt: at},
 			{DeviceID: 6, Name: "porch", Runs: 0}, // added after the run, never backed up
 		},
 		prune: []PruneDevice{{Device: 1, Name: "attic", Files: []model.Backup{{ID: 1, DeviceID: 1, DeviceName: "attic", Kind: model.BackupConfigDump, Size: 100, TakenAt: old}}}},
@@ -118,7 +118,7 @@ func TestFleetBackupsPageAdmin(t *testing.T) {
 	}
 	devs := cardOf(t, body, "devices")
 	// the failed and skipped devices with their reasons are in the table (#684, #996: Last run only counts them)
-	for _, want := range []string{"Back up selected", `aria-label="Select attic"`, "Settings only", "Needs HTTP", "Not in a run yet", "12 files", "cellar", "No answer within 30 s", `href="/tf/devices/3/backups"`, "balcony", "Offline since <time", "Never answered"} {
+	for _, want := range []string{"Back up selected", `aria-label="Select attic"`, "Settings only", "Partial", "Not in a run yet", "12 files", "cellar", "No answer within 30 s", `href="/tf/devices/3/backups"`, "balcony", "Offline since <time", "Never answered"} {
 		if !strings.Contains(devs, want) {
 			t.Errorf("Devices card lacks %q", want)
 		}
@@ -937,6 +937,72 @@ func TestBackupsPageSinceIsTakenBeforeTheDataIsRead(t *testing.T) {
 	}
 	if got := readStream(t, e, m[1], nil, "event: resync"); !strings.Contains(got, "event: resync\n") {
 		t.Fatalf("a stream opened with the page's number gets no resync:\n%q", got)
+	}
+}
+
+// Why (#1197): the fleet table's cell for a run without files said "Needs HTTP" for one reason and printed the raw
+// sentence for every other, so a backup that missed its files looked like a normal state. A run whose files could not be
+// taken is a warning "Partial" with its reason as the title; a device without file access stays a neutral "Settings only".
+func TestTheFleetCellMarksAPartialBackupInWarningTone(t *testing.T) {
+	now := time.Now()
+	f := fleetFixture(now)
+	f.rows[0].Files, f.rows[0].FilesNote = 0, backup.NoteFilesPrefix+"the device took too long to answer" // attic
+	e := fleetEnv(t, f)
+	_, body := e.do(t, "GET", "/devices/backups", "admin", nil)
+	devs := cardOf(t, body, "devices")
+	cell := func(device string) string {
+		i := strings.Index(devs, `aria-label="Select `+device+`"`)
+		if i < 0 {
+			t.Fatalf("no row for %s", device)
+		}
+		row := devs[i:]
+		if end := strings.Index(row, "</tr>"); end >= 0 {
+			row = row[:end]
+		}
+		j := strings.Index(row, `data-label="Device files"`)
+		return row[j : j+strings.Index(row[j:], "</td>")]
+	}
+	if c := cell("attic"); !strings.Contains(c, "t-warn") || !strings.Contains(c, ">Partial<") || !strings.Contains(c, "the device took too long to answer") {
+		t.Errorf("a partial run is a warning Partial whose title says why:\n%s", c)
+	}
+	if c := cell("kitchen"); !strings.Contains(c, ">Partial<") || strings.Contains(c, "Needs HTTP") {
+		t.Errorf("the files that need HTTP are Partial too:\n%s", c)
+	}
+	if c := cell("cellar"); !strings.Contains(c, ">Settings only<") || strings.Contains(c, "t-warn") || strings.Contains(c, "Partial") {
+		t.Errorf("a device without a file system is settings only, neutral:\n%s", c)
+	}
+}
+
+// Why (#1197): the Last run line and the Backed up tile counted a backup without files as a plain success. They now
+// count the partial ones apart ("32 backed up, 3 of them partial"). Only an OK item counts: a failed or skipped item
+// never carries a files sentence in practice, and if one did it must not turn into a success.
+func TestTheLastRunCountsPartialBackupsApart(t *testing.T) {
+	run := &model.BackupRun{OK: 32, Failed: 4, Skipped: 2}
+	for i := 0; i < 32; i++ {
+		it := model.BackupRunItem{DeviceID: model.DeviceID(i + 1), Outcome: model.BackupOutcomeOK}
+		switch {
+		case i < 3:
+			it.Reason = backup.NoteFilesPrefix + "the device did not answer"
+		case i == 3:
+			it.Reason = backup.NoteFilesPrefix + "no filesystem" // settings only is the norm, not partial
+		}
+		run.Items = append(run.Items, it)
+	}
+	run.Items = append(run.Items,
+		model.BackupRunItem{Outcome: model.BackupOutcomeFailed, Reason: backup.NoteFilesPrefix + "they need HTTP"},
+		model.BackupRunItem{Outcome: model.BackupOutcomeSkipped, Reason: backup.NoteFilesPrefix + "they need HTTP"})
+	v := fleetView{Run: run}
+	if got, want := v.LastLine(), "32 backed up, 3 of them partial · 4 failed · 2 skipped"; got != want {
+		t.Errorf("LastLine = %q, want %q", got, want)
+	}
+	if got := (fleetView{Run: &model.BackupRun{OK: 5}}).LastLine(); got != "5 backed up" {
+		t.Errorf("without a partial backup the line is as before: %q", got)
+	}
+	f := fleetFixture(time.Now())
+	f.run.Items[0].Reason = backup.NoteFilesPrefix + "the device did not answer" // attic: OK, partial
+	_, body := fleetEnv(t, f).do(t, "GET", "/devices/backups", "admin", nil)
+	if last := cardOf(t, body, "lastrun"); !strings.Contains(last, "1 of them partial") {
+		t.Errorf("the Backed up tile says how many were partial:\n%s", last)
 	}
 }
 

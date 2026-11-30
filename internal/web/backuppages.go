@@ -55,8 +55,16 @@ type backupRow struct {
 	Taken  time.Time
 	Detail string // "4.1 KiB · Tasmota 14.3.0 · Manual"
 	// Notes are the sentences of the row's fold (#1124): the incomplete snapshot, the dump's own notes and the reason
-	// the run has no files. They never sit on the row itself.
+	// the run has no files, except the reason of a partial run, which sits on the row (PartialWhy).
 	Notes []string
+	// Partial marks a run whose files could not be taken although the device could have them (#1197): its settings are
+	// backed up, its files are not. PartialWhy is the reason, shown on the row; a device without file access is never
+	// partial (SettingsOnly at most).
+	Partial    bool
+	PartialWhy string
+	// EditHref is the newest partial run's next step: the device's Edit page, for an admin (SetPWHref when only an MQTT
+	// password would let MQTT carry the files). Older partial runs are history and have none.
+	EditHref string
 	// SettingsOnly marks a run without files while the device's other backups have them: the one row that differs.
 	SettingsOnly bool
 	File         string // the stored file as on disk (base name of the run's dump): lets users verify the output in the file system
@@ -125,6 +133,8 @@ type backupRun struct {
 	Gaps string
 	// FilesWhy is the reason a run has no files when its dump note does not say (see runFilesInfo).
 	FilesWhy string
+	// Partial: the dump note says the files could not be taken and the run has no archive (#1197).
+	Partial bool
 }
 
 // backupRuns groups a device's backup files into runs, newest first: one row per run, keyed
@@ -174,7 +184,8 @@ func runDetail(r backupRun) string {
 }
 
 // runNotes are the sentences of the row's fold: the dump's own notes, the incomplete snapshot, and the reason the run
-// has no files (worded once, from the files step's answer or from the dump's note).
+// has no files (worded once, from the files step's answer or from the dump's note). A partial run's reason is not here:
+// it is on the row.
 func runNotes(r backupRun) []string {
 	var notes []string
 	if note := backup.WithoutFilesNote(r.Note); note != "" && snapshotGaps(note) == "" {
@@ -183,7 +194,7 @@ func runNotes(r backupRun) []string {
 	if r.Gaps != "" {
 		notes = append(notes, "Incomplete snapshot, missing "+r.Gaps+".")
 	}
-	if why := runFilesWhy(r); why != "" {
+	if why := runFilesWhy(r); why != "" && !r.Partial { // a partial run says it on the row
 		notes = append(notes, upperFirst(why)+".")
 	}
 	return notes
@@ -210,7 +221,7 @@ func settingsOnlyRuns(runs []backupRun, filesOf map[model.BackupID]runFilesInfo)
 		return out
 	}
 	for _, r := range runs {
-		if filesOf[r.ID].View == nil && runFilesWhy(r) != "" {
+		if filesOf[r.ID].View == nil && !r.Partial && runFilesWhy(r) != "" { // a partial run is its own state
 			out[r.ID] = true
 		}
 	}
@@ -269,6 +280,7 @@ func (h *handler) backupsPage(w http.ResponseWriter, r *http.Request) {
 	filesOf := h.runFilesInfos(r.Context(), runs, v.Base, v.IsAdmin)
 	for i := range runs {
 		runs[i].FilesWhy = filesOf[runs[i].ID].Why
+		runs[i].Partial = filesOf[runs[i].ID].View == nil && backup.FilesPartial(runs[i].Note)
 	}
 	settingsOnly := settingsOnlyRuns(runs, filesOf)
 	for _, run := range runs {
@@ -278,6 +290,9 @@ func (h *handler) backupsPage(w http.ResponseWriter, r *http.Request) {
 		row := backupRow{ID: b.ID, Taken: b.TakenAt, Detail: runDetail(run), Notes: runNotes(run), SettingsOnly: settingsOnly[b.ID],
 			File: storedFileName(b.Path), Size: humanBytes(b.Size),
 			Newest: b.TakenAt.Equal(newest), Kept: b.Kept, Pruned: ret.IsPruned(b), Files: info.View}
+		if run.Partial {
+			row.Partial, row.PartialWhy = true, upperFirst(runFilesWhy(run))+"."
+		}
 		row.Missing = h.fileMissing(b)
 		if v.IsAdmin && !row.Missing {
 			row.Download = fmt.Sprintf("%s/backups/%d", v.Base, b.ID)
@@ -304,6 +319,7 @@ func (h *handler) backupsPage(w http.ResponseWriter, r *http.Request) {
 	p.Rows = withAttempts(p.Rows, ret.Attempts)
 	if v.IsAdmin {
 		h.linkPasswordForm(r.Context(), v.Base, d.ID, p.Rows)
+		h.linkPartialStep(r.Context(), v.Base, d.ID, p.Rows)
 	}
 	if v.IsAdmin && h.d.Restore != nil {
 		jobs, err := h.d.Restore.List(r.Context(), d.ID, 10)
@@ -334,6 +350,27 @@ func (h *handler) linkPasswordForm(ctx context.Context, base string, id model.De
 			return
 		}
 		rows[i].SetPWHref = base + setPasswordPath(id)
+	}
+}
+
+// linkPartialStep gives the device's newest run (a failed attempt above it does not count), when it is partial, its next step (#1197): the MQTT password form where
+// only a usable MQTT password lets MQTT carry the files (the live rule of linkPasswordForm), the Edit page otherwise. One
+// rule, not one per reason: the reason stays on the row. An older partial run is history and gets none. Called for an
+// admin only: both pages are admin only.
+func (h *handler) linkPartialStep(ctx context.Context, base string, id model.DeviceID, rows []backupRow) {
+	for i := range rows {
+		if !rows[i].Newest {
+			continue
+		}
+		if !rows[i].Partial {
+			return
+		}
+		if h.needBackupPassword(ctx, []model.DeviceID{id})[id] {
+			rows[i].SetPWHref = base + setPasswordPath(id)
+		} else {
+			rows[i].EditHref = base + devPath(id, "/edit")
+		}
+		return
 	}
 }
 

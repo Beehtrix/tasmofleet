@@ -55,18 +55,19 @@ const (
 	privateKeyHelp = "TLS private key: the content is never shown, the archive is admin only"
 )
 
-// filesWhyText words the reason a run has no files for the row's detail line. reason is the
-// sentence after backup.NoteFilesPrefix.
+// filesWhyText words the reason a run has no files for the row. reason is the sentence after
+// backup.NoteFilesPrefix. A device without file access is "settings only: ..." (its norm); every other reason is a
+// partial backup and keeps the files sentence (#1197). backup.FilesSettingsOnly tells the two.
 func filesWhyText(reason string) string {
 	switch {
 	case reason == "":
 		return ""
 	case reason == "no filesystem":
 		return "settings only: this build has no filesystem"
-	case reason == "they need HTTP":
-		return "files not backed up: they need HTTP, and HTTP did not answer during this run"
-	case strings.HasPrefix(reason, "firmware older than "):
+	case backup.FilesSettingsOnly(reason):
 		return "settings only: " + reason + " has no file access"
+	case reason == "they need HTTP":
+		return backup.NoteFilesPrefix + "they need HTTP, and HTTP did not answer during this run"
 	}
 	return backup.NoteFilesPrefix + reason
 }

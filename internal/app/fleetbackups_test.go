@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -211,17 +212,24 @@ func TestPrunePlanIsWiredToTheRestoreGuardOfTheRealStore(t *testing.T) {
 	}
 }
 
-// Why (#924): a run whose files MQTT could not carry and HTTP did not either gives a long reason (the firmware and the
-// HTTP failure); the fleet table has one short cell for it, the same "files need HTTP" as a run whose HTTP was known
-// to fail. The device's own backups page shows the whole sentence.
-func TestTheFleetCellShortensTheReasonThatTheFilesNeedHTTP(t *testing.T) {
+// Why (#924, #1197): a run whose files MQTT could not carry and HTTP did not either gives a long reason. The fleet table
+// used to shorten it to "files need HTTP", which the web layer read as its own kind of state; every reason a run could
+// not take its files for now stays the files sentence, so the web layer tells a partial backup (the sentence starts with
+// backup.NoteFilesPrefix) from a device without file access (worded "settings only") by one rule.
+func TestTheFleetCellKeepsTheFilesSentenceOfAPartialRun(t *testing.T) {
 	for _, reason := range []string{
 		"they need HTTP",
 		"they need HTTP (this firmware sends no files over MQTT), and HTTP could not be used: the device took too long to answer",
 		"they need HTTP (an SD card is mounted), and HTTP could not be used: HTTP has not answered recently",
+		"the device took too long to answer",
 	} {
-		if got := filesNoteText(reason); got != "files need HTTP" {
+		if got := filesNoteText(reason); got != backup.NoteFilesPrefix+reason {
 			t.Errorf("%q: cell %q", reason, got)
+		}
+	}
+	for _, reason := range []string{"no filesystem", "firmware older than 14.6.0"} {
+		if got := filesNoteText(reason); !strings.HasPrefix(got, "settings only") || strings.HasPrefix(got, backup.NoteFilesPrefix) {
+			t.Errorf("%q is the device's norm: cell %q must read settings only", reason, got)
 		}
 	}
 }

@@ -719,6 +719,46 @@ func TestFilesNoteOf(t *testing.T) {
 	}
 }
 
+// Why (#1197): one prefix marks two different things. A device with no file access (no flash file system, firmware
+// too old) is settings only, which is its norm; every other miss is a backup that LOOKS complete but lacks files.
+// The views must not guess the difference from text, each on its own, so the rule lives next to the writer.
+func TestFilesSettingsOnlyIsTheDevicesNormAndPartialIsAMiss(t *testing.T) {
+	// the reasons the writer itself gives: no copy of the sentences in the test
+	noFlash := filesUnsupported("14.6.0", tasmota.FSInfo{})
+	oldFW := filesUnsupported("14.5.0", tasmota.FSInfo{Type: tasmota.FSLittleFS})
+	if noFlash == "" || oldFW == "" {
+		t.Fatalf("filesUnsupported gave %q and %q, want a reason each", noFlash, oldFW)
+	}
+	for _, why := range []string{noFlash, oldFW, "firmware older than 12.0.0"} { // an older minimum stays settings only
+		if !FilesSettingsOnly(why) {
+			t.Errorf("FilesSettingsOnly(%q) = false, want true", why)
+		}
+		if FilesPartial(NoteFilesPrefix + why) {
+			t.Errorf("FilesPartial(%q) = true: a device without file access is settings only, not partial", why)
+		}
+	}
+	for _, why := range []string{
+		"they need HTTP",
+		needHTTP("an SD card is mounted", reasonOf(tasmota.ErrTimeout)),
+		reasonOf(tasmota.ErrAuth),
+		"the archive could not be built",
+		"the file system could not be read",
+		NoMACWhy,
+	} {
+		if FilesSettingsOnly(why) {
+			t.Errorf("FilesSettingsOnly(%q) = true", why)
+		}
+		if !FilesPartial("Nightly; " + NoteFilesPrefix + why) {
+			t.Errorf("FilesPartial(%q) = false, want true: files could not be taken", why)
+		}
+	}
+	for _, note := range []string{"", "decoder outdated", NoteFilesPrefix} {
+		if FilesPartial(note) {
+			t.Errorf("FilesPartial(%q) = true: no files sentence, nothing missed", note)
+		}
+	}
+}
+
 var _ io.Writer = (*bytes.Buffer)(nil)
 
 func TestAnEmptyFilesystemStillGetsAnArchiveWithAManifest(t *testing.T) {

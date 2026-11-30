@@ -1,6 +1,7 @@
 package web
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -241,6 +242,85 @@ func TestSettingsOnlyBadgeOnlyWhenItDiffers(t *testing.T) {
 		}
 		if !strings.Contains(rowOf(t, body, 3), "has no file access") {
 			t.Errorf("the reason is still on the row, in its fold")
+		}
+	})
+}
+
+// Why (#1197): a run whose files could not be taken looked as complete as one that has them: its only trace was a
+// sentence inside the Details fold. The reporter saw a newest backup without files and nothing that said so. A partial
+// run now says it on the row (a warning badge and its reason), once; a device that cannot give files at all (no file
+// system, a firmware too old) is settings only, which is its norm, and stays quiet.
+func TestAPartialRunShowsPartialAndItsReasonOnTheRow(t *testing.T) {
+	const slow = "the device took too long to answer"
+	list := []model.Backup{
+		dump(5, t0.Add(2*time.Hour), "Nightly; "+backup.NoteFilesPrefix+slow),
+		dump(3, t0.Add(time.Hour), backup.NoteFilesPrefix+"no filesystem"),
+		dump(1, t0, backup.NoteFilesPrefix+"firmware older than 14.6.0"),
+	}
+	e, _ := filesEnv(t, list, map[model.BackupID]filesAnswer{
+		5: {rf: backup.RunFiles{Note: slow}},
+		3: {rf: backup.RunFiles{Note: "no filesystem"}},
+		1: {rf: backup.RunFiles{Note: "firmware older than 14.6.0"}},
+	})
+	_, body := e.do(t, "GET", "/devices/1/backups", "admin", nil)
+	partial := rowOf(t, body, 5)
+	if !strings.Contains(partial, `>Partial</span>`) {
+		t.Errorf("a run without its files carries the Partial badge:\n%s", partial)
+	}
+	reason := regexp.MustCompile(`(?s)<div class="bk-reason[^"]*">(.*?)</div>`).FindStringSubmatch(partial)
+	if reason == nil || !strings.Contains(reason[1], "Files not backed up: "+slow) {
+		t.Errorf("the reason sits on the row itself, not only in the fold:\n%s", partial)
+	}
+	if n := strings.Count(partial, slow); n != 1 {
+		t.Errorf("the reason is said %d times, want once (it leaves the fold):\n%s", n, partial)
+	}
+	for id, why := range map[int]string{3: "no filesystem", 1: "firmware older than 14.6.0"} {
+		row := rowOf(t, body, id)
+		if strings.Contains(row, "Partial") || strings.Contains(row, `bk-reason`) {
+			t.Errorf("a settings-only run (%s) is the device's norm, not partial:\n%s", why, row)
+		}
+		if !strings.Contains(row, "has no file access") && !strings.Contains(row, "this build has no filesystem") {
+			t.Errorf("a settings-only run keeps its reason in the fold:\n%s", row)
+		}
+	}
+}
+
+// Why (#1197): a partial backup is fixed by what the person does next, so the newest partial row says where to go: the
+// device's MQTT password form where only a usable MQTT password lets MQTT carry the files (the same live rule as for a
+// failed backup, #997), the device's Edit page otherwise. An older partial run is history and a viewer who may not open
+// the form gets no link to it.
+func TestThePartialRowNamesTheNextStepOnlyOnTheNewestRunForAnAdmin(t *testing.T) {
+	list := []model.Backup{
+		dump(5, t0.Add(2*time.Hour), backup.NoteFilesPrefix+"the device did not answer"),
+		dump(3, t0.Add(time.Hour), backup.NoteFilesPrefix+"the device did not answer"),
+	}
+	answers := map[model.BackupID]filesAnswer{5: {rf: backup.RunFiles{Note: "the device did not answer"}}, 3: {rf: backup.RunFiles{Note: "the device did not answer"}}}
+	run := func(role string, facts fakeFacts) (newest, older string) {
+		fb := &filesBackups{fakeBackups: &fakeBackups{list: list, data: []byte("TAR")}, runs: answers}
+		e := setupWith(t, func(d *Deps) { d.Backups = fb; d.Transport = facts })
+		_, body := e.do(t, "GET", "/devices/1/backups", role, nil)
+		return rowOf(t, body, 5), rowOf(t, body, 3)
+	}
+	const edit = `href="/tf/devices/1/edit"`
+	t.Run("admin, MQTT password usable", func(t *testing.T) {
+		newest, older := run("admin", needsPWFacts())
+		if !strings.Contains(newest, edit) || !strings.Contains(newest, ">Edit device<") || strings.Contains(newest, "Set MQTT password") {
+			t.Errorf("the newest partial row links the Edit page:\n%s", newest)
+		}
+		if strings.Contains(older, edit) {
+			t.Errorf("an older partial run is history and has no next step:\n%s", older)
+		}
+	})
+	t.Run("admin, MQTT password missing", func(t *testing.T) {
+		newest, _ := run("admin", needsPWFacts(1))
+		if !strings.Contains(newest, edit) || !strings.Contains(newest, "Set MQTT password") {
+			t.Errorf("where only an MQTT password lets MQTT carry the files the row links the password form:\n%s", newest)
+		}
+	})
+	t.Run("operator", func(t *testing.T) {
+		newest, _ := run("operator", needsPWFacts(1))
+		if strings.Contains(newest, edit) || !strings.Contains(newest, ">Partial</span>") {
+			t.Errorf("the Edit page is admin only: no link, but the badge and reason stay:\n%s", newest)
 		}
 	})
 }

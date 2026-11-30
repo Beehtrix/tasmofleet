@@ -13330,6 +13330,10 @@ main.bare {
   font-size: var(--fs-meta);
   color: var(--color-danger-fg);
 }
+/* the reason of a partial backup: a warning, not a failure (#1197) */
+.bk-reason.is-warn {
+  color: var(--color-warn-fg);
+}
 .bk-acts {
   display: flex;
   gap: var(--sp-4);

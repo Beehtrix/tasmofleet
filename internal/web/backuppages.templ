@@ -160,6 +160,16 @@ templ backupRowItem(p backupsView, b backupRow) {
 			if b.Missing {
 				<div class="bk-reason">The file is gone from the data directory (deleted by hand?). Check that the data volume is mounted. It cannot be downloaded or restored; delete the entry to remove it.</div>
 			}
+			if b.Partial {
+				<div class="bk-reason is-warn">
+					{ b.PartialWhy }
+					if b.SetPWHref != "" {
+						{ " " }@setPasswordLink(b.SetPWHref, "this device")
+					} else if b.EditHref != "" {
+						{ " " }<a class="bk-link" href={ templ.SafeURL(b.EditHref) }>Edit device</a>
+					}
+				</div>
+			}
 			if b.Failed {
 				<div class="bk-reason">
 					{ b.Reason }
@@ -204,6 +214,9 @@ templ backupRowTitle(b backupRow) {
 		}
 		if b.Kept {
 			@ui.Badge(ui.ToneAccent, "Kept")
+		}
+		if b.Partial {
+			@ui.BadgeOf(ui.BadgeData{Tone: ui.ToneWarn, Label: "Partial", Title: "The settings of this backup are stored, but its files could not be taken. The reason is below."})
 		}
 		if b.SettingsOnly {
 			@ui.BadgeOf(ui.BadgeData{Tone: ui.ToneNeutral, Label: "Settings only", Title: "This backup holds the device settings but no files, unlike the device's other backups. See Details."})

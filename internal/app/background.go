@@ -224,6 +224,17 @@ func (a *runtime) backupSchedule() *scheduleLoop {
 	return b
 }
 
+// dumpNoteOf is the note of the run's config dump, which carries the files sentence (#1197); "" when the run has no dump
+// row (a snapshot only has notes of its own).
+func dumpNoteOf(rows []model.Backup) string {
+	for _, r := range rows {
+		if r.Kind == model.BackupConfigDump {
+			return r.Note
+		}
+	}
+	return ""
+}
+
 // scheduledBackup wires the scheduled run to the store, the tracker, the guard and the backup manager.
 func (a *runtime) scheduledBackup() *scheduledBackup {
 	health := func() map[model.DeviceID]model.Health { return nil } // no tracker: every device is judged by when it was last heard
@@ -234,9 +245,9 @@ func (a *runtime) scheduledBackup() *scheduledBackup {
 		log: a.log, run: a.backupRun, devices: a.svc.Inventory.List, health: health,
 		store: a.svc.Store, now: time.Now, gap: backupGap, apiOffSkip: a.apiOffSkip,
 		enter: backupGuard(deviceGuard{locks: a.deviceLocks(), jobs: a.svc.Store, holds: a.fwHolds}),
-		backup: func(ctx context.Context, id model.DeviceID) error {
-			_, err := a.backups.Backup(backup.WithRun(ctx, backup.Run{Trigger: model.TriggerScheduled}), "system", id)
-			return err
+		backup: func(ctx context.Context, id model.DeviceID) (string, error) {
+			rows, err := a.backups.Backup(backup.WithRun(ctx, backup.Run{Trigger: model.TriggerScheduled}), "system", id)
+			return dumpNoteOf(rows), err
 		},
 	}
 	if a.notifier != nil {

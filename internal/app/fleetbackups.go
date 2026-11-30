@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/hellwand/tasmofleet/internal/backup"
@@ -113,16 +112,16 @@ func (f *fleetBackups) filesOf(ctx context.Context, n store.NewestRun) (int, str
 }
 
 // filesNoteText words the reason a run has no files for a table cell. reason is the sentence after
-// backup.NoteFilesPrefix; "" (an older run, from before the files step) says nothing.
+// backup.NoteFilesPrefix; "" (an older run, from before the files step) says nothing. A device without file access is
+// "settings only: ..."; every other reason stays the files sentence (backup.NoteFilesPrefix and the reason, #1197), which
+// the page shows as a partial backup. backup.FilesSettingsOnly tells the two, so the rule is in one place.
 func filesNoteText(reason string) string {
 	switch {
 	case reason == "":
 		return ""
 	case reason == "no filesystem":
 		return "settings only: no file system"
-	case reason == "they need HTTP", strings.HasPrefix(reason, "they need HTTP ("): // with why MQTT could not carry them (#924)
-		return "files need HTTP"
-	case strings.HasPrefix(reason, "firmware older than "):
+	case backup.FilesSettingsOnly(reason):
 		return "settings only: " + reason + " has no file access"
 	}
 	return backup.NoteFilesPrefix + reason

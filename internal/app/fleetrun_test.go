@@ -42,6 +42,7 @@ type fleetEnv struct {
 	mu      sync.Mutex
 	tried   []string                // devices a backup was started on
 	fail    map[string]error        // device name -> backup error
+	note    map[string]string       // device name -> the dump note its backup returns
 	notes   [][]notify.FailedDevice // failed devices per notification
 	notesN  []int                   // tried count per notification
 	devices map[string]model.DeviceID
@@ -59,7 +60,7 @@ func newFleetEnv(t *testing.T) *fleetEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() }) // temp DB
-	e := &fleetEnv{st: st, health: map[model.DeviceID]model.Health{}, locks: devlock.New(), fail: map[string]error{}, devices: map[string]model.DeviceID{}}
+	e := &fleetEnv{st: st, health: map[model.DeviceID]model.Health{}, locks: devlock.New(), fail: map[string]error{}, note: map[string]string{}, devices: map[string]model.DeviceID{}}
 	e.holds = devlock.NewFirmwareHolds(time.Now, firmwareHoldTimeout)
 	e.run = newScheduledRun(events.NewHub(64))
 	e.run.now = func() time.Time { return fleetT0.Add(time.Minute) }
@@ -71,7 +72,7 @@ func newFleetEnv(t *testing.T) *fleetEnv {
 		store:   st,
 		enter:   backupGuard(deviceGuard{locks: e.locks, jobs: st, holds: e.holds}),
 		now:     func() time.Time { return fleetT0 },
-		backup: func(_ context.Context, id model.DeviceID) error {
+		backup: func(_ context.Context, id model.DeviceID) (string, error) {
 			name := ""
 			for n, d := range e.devices {
 				if d == id {
@@ -81,7 +82,7 @@ func newFleetEnv(t *testing.T) *fleetEnv {
 			e.mu.Lock()
 			defer e.mu.Unlock()
 			e.tried = append(e.tried, name)
-			return e.fail[name]
+			return e.note[name], e.fail[name]
 		},
 		notifyFailed: func(tried int, failed []notify.FailedDevice, _ time.Time) {
 			e.notes, e.notesN = append(e.notes, failed), append(e.notesN, tried)
@@ -227,11 +228,11 @@ func TestScheduledBackupSkipsABusyDevice(t *testing.T) {
 func TestScheduledBackupReleasesTheDeviceLock(t *testing.T) {
 	e := newFleetEnv(t)
 	id := e.dev(t, "a", fleetT0, model.Health{State: model.HealthOnline})
-	e.b.backup = func(context.Context, model.DeviceID) error {
+	e.b.backup = func(context.Context, model.DeviceID) (string, error) {
 		if _, holder, ok := e.locks.TryAcquire(id, "x"); ok || holder != "backup" {
 			t.Errorf("during the backup the lock must be held by %q, got ok=%v holder=%q", "backup", ok, holder)
 		}
-		return nil
+		return "", nil
 	}
 	e.b.Run(context.Background())
 	release, _, ok := e.locks.TryAcquire(id, "x")
@@ -314,7 +315,7 @@ func TestScheduledBackupCutShortByShutdownIsNoResult(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	e.dev(t, "a", fleetT0, model.Health{State: model.HealthOnline})
 	e.dev(t, "b", fleetT0, model.Health{State: model.HealthOnline})
-	e.b.backup = func(context.Context, model.DeviceID) error { cancel(); return context.Canceled }
+	e.b.backup = func(context.Context, model.DeviceID) (string, error) { cancel(); return "", context.Canceled }
 	e.b.Run(ctx)
 	if s := e.run.Status(); !s.Finished.IsZero() || s.LastFailed != 0 {
 		t.Errorf("status = %+v, want no finished run", s)
@@ -838,7 +839,10 @@ func TestScheduledBackupCountsADeviceThatNeedsAnMQTTPasswordAsFailed(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.b.backup = func(ctx context.Context, id model.DeviceID) error { _, err := m.Backup(ctx, "system", id); return err }
+	e.b.backup = func(ctx context.Context, id model.DeviceID) (string, error) {
+		rows, err := m.Backup(ctx, "system", id)
+		return dumpNoteOf(rows), err
+	}
 	e.b.Run(context.Background())
 
 	it := item(e.last(t), "remote")
@@ -856,5 +860,56 @@ func TestScheduledBackupCountsADeviceThatNeedsAnMQTTPasswordAsFailed(t *testing.
 	}
 	if len(aud.evs) != 1 || !strings.Contains(aud.evs[0].Result, "needs an MQTT password") {
 		t.Fatalf("audit %+v: the entry carries the reason", aud.evs)
+	}
+}
+
+// Why (#1197): a scheduled backup whose files could not be taken counted as a plain success with an empty reason, so
+// neither the Last run line nor the fleet table could tell it from a complete one. The item stays OK (nothing is
+// notified, Tried is unchanged) and keeps the files sentence in its reason; a device without file access is its norm and
+// stores nothing; and only the files sentence is stored, never the rest of the dump note (the schedule's own words).
+func TestScheduledBackupKeepsTheFilesSentenceOfAPartialBackupOnAnOKItem(t *testing.T) {
+	e := newFleetEnv(t)
+	for _, n := range []string{"partial", "settingsonly", "complete", "broken"} {
+		e.dev(t, n, fleetT0, model.Health{State: model.HealthOnline})
+	}
+	const slow = "the device took too long to answer"
+	e.note["partial"] = "Nightly; " + backup.NoteFilesPrefix + slow
+	e.note["settingsonly"] = backup.NoteFilesPrefix + "no filesystem"
+	e.note["broken"] = backup.NoteFilesPrefix + slow // a failed backup stores nothing: its note is not a result
+	e.fail["broken"] = tasmota.ErrTimeout
+	e.b.Run(context.Background())
+	r := e.last(t)
+	if it := item(r, "partial"); it.Outcome != model.BackupOutcomeOK || it.Reason != backup.NoteFilesPrefix+slow {
+		t.Errorf("partial item %+v, want OK with only the files sentence as its reason", it)
+	}
+	for _, n := range []string{"settingsonly", "complete"} {
+		if it := item(r, n); it.Outcome != model.BackupOutcomeOK || it.Reason != "" {
+			t.Errorf("%s item %+v, want OK and no reason: nothing was missed", n, it)
+		}
+	}
+	if it := item(r, "broken"); it.Outcome != model.BackupOutcomeFailed || it.Reason != backup.AttemptReason(tasmota.ErrTimeout) {
+		t.Errorf("broken item %+v, want the failure's own reason", it)
+	}
+	if r.OK != 3 || r.Failed != 1 || r.Tried != 4 {
+		t.Errorf("run %+v: a partial backup is still a backup that worked (Tried = OK + Failed)", r)
+	}
+	if len(e.notes) != 1 || len(e.notes[0]) != 1 || e.notes[0][0].Name != "broken" {
+		t.Errorf("notifications %+v, want only the failed device: a partial backup notifies nobody", e.notes)
+	}
+}
+
+// Why (#1197): the scheduled run needs the files sentence of the run it just took, and the dump row is the one that
+// carries it (the snapshot and decoded rows have notes of their own); the dump note is the run's note.
+func TestDumpNoteOfIsTheNoteOfTheDumpRow(t *testing.T) {
+	rows := []model.Backup{
+		{Kind: model.BackupSnapshot, Note: "snapshot incomplete"},
+		{Kind: model.BackupConfigDump, Note: "Nightly; " + backup.NoteFilesPrefix + "they need HTTP"},
+		{Kind: model.BackupDecoded, Note: "decoder outdated"},
+	}
+	if got := dumpNoteOf(rows); got != rows[1].Note {
+		t.Errorf("dumpNoteOf = %q, want the dump row's note", got)
+	}
+	if got := dumpNoteOf(rows[:1]); got != "" {
+		t.Errorf("dumpNoteOf without a dump = %q, want none", got)
 	}
 }

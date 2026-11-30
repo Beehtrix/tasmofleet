@@ -119,6 +119,29 @@ func FilesNoteOf(dumpNote string) string {
 	return dumpNote[i+len(NoteFilesPrefix):]
 }
 
+// The two reasons of a device that has no file access, which is its norm: the files step has nothing to read there. The
+// run is "settings only", not "partial" (#1197). filesUnsupported writes them and FilesSettingsOnly reads them, so the two
+// cannot drift.
+const (
+	whyNoFilesystem = "no filesystem"
+	whyOldFirmware  = "firmware older than " // followed by tasmota.MinFilesFirmware
+)
+
+// FilesSettingsOnly says whether reason (the sentence after NoteFilesPrefix, see FilesNoteOf) is the device's norm: no flash
+// file system, or a firmware that cannot list files. Any other reason is a miss (FilesPartial). The firmware reason is
+// matched by its start, so a note written under an older minimum version still counts.
+func FilesSettingsOnly(reason string) bool {
+	return reason == whyNoFilesystem || strings.HasPrefix(reason, whyOldFirmware)
+}
+
+// FilesPartial says whether a run's dump note says its files could not be taken although the device could have them: the
+// note has the files sentence and that sentence is not the settings-only norm (#1197). The run's settings are complete, its
+// files are not; views show it as "Partial".
+func FilesPartial(dumpNote string) bool {
+	reason := FilesNoteOf(dumpNote)
+	return reason != "" && !FilesSettingsOnly(reason)
+}
+
 // Reasons shown in the manifest and in notes. They are fixed sentences: error
 // text can carry device URLs, and a URL can carry the web password.
 const (
@@ -653,9 +676,9 @@ func filesUnsupported(fwVersion string, info tasmota.FSInfo) string {
 	case tasmota.FilesSupported(fwVersion, info):
 		return ""
 	case !info.HasFlash():
-		return "no filesystem"
+		return whyNoFilesystem
 	}
-	return "firmware older than " + tasmota.MinFilesFirmware
+	return whyOldFirmware + tasmota.MinFilesFirmware
 }
 
 // sameDeviceOverHTTP asks the host at the device's address for its MAC (transport.AskMAC: Status 5 over HTTP, without

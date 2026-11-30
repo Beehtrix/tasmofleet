@@ -171,13 +171,25 @@ templ fleetRunSum(label string, n int, href, note string) {
 	}
 }
 
+// fleetBackedUpSum is the Backed up tile; a partial backup (settings stored, files not) counts as backed up and says
+// how many were partial (#1197).
+templ fleetBackedUpSum(v fleetView) {
+	<div class="sys-sum">
+		<div class="sys-sum-label">Backed up</div>
+		<div class="sys-sum-value">{ strconv.Itoa(v.Run.OK) }</div>
+		if n := v.Partial(); n > 0 {
+			<div class="sys-sum-note">{ strconv.Itoa(n) } of them partial</div>
+		}
+	</div>
+}
+
 templ fleetRunSums(v fleetView) {
 	<div class="sys-sums">
 		<div class="sys-sum">
 			<div class="sys-sum-label">Started</div>
 			<div class="sys-sum-value"><span class="sys-sum-sm"><time { ui.StampAttrs(v.Run.StartedAt, ui.StampRelative)... }>{ ui.StampRelativeText(v.Now, v.Run.StartedAt) }</time></span></div>
 		</div>
-		@sysSum("Backed up", strconv.Itoa(v.Run.OK))
+		@fleetBackedUpSum(v)
 		@fleetRunSum("Failed", v.Run.Failed, v.ChipHref(fleetFailed), "")
 		@fleetRunSum("Skipped", v.Run.Skipped, v.ChipHref(fleetSkipped), "Not failures, not in the notification")
 	</div>
@@ -318,7 +330,7 @@ templ fleetRowView(v fleetView, r fleetRow) {
 				case r.Files != "":
 					<span class="bk-files-ok" title="The files of the device are stored with the backup">{ r.Files }</span>
 				case r.FilesBadge != "":
-					@ui.BadgeOf(ui.BadgeData{Tone: ui.ToneNeutral, Label: r.FilesBadge, Title: fleetSentence(r.FilesWhy)})
+					@ui.BadgeOf(ui.BadgeData{Tone: r.FilesTone, Label: r.FilesBadge, Title: fleetSentence(r.FilesWhy)})
 				default:
 					<span class="muted">-</span>
 			}

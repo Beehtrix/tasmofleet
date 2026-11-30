@@ -1959,6 +1959,16 @@ certificate is no secret. Backups do not go into logs or metrics.
 A scheduled run (`BACKUP_DAYS`, `BACKUP_TIME`) records what it did per device; the record is stored
 (`backup_runs`, `backup_run_items`) so the status bar, the dashboard and the Devices, Backups page
 show the last run after a restart. Outcomes per device: `ok`, `failed`, `skipped`. **Tried = ok + failed.**
+A backup whose files could not be taken is **partial** (#1197): the settings are stored, the files are not, and the
+dump's note carries the files sentence (`backup.NoteFilesPrefix`). It stays outcome `ok` (no new outcome, no migration,
+nothing is notified, Tried is unchanged), and a scheduled run keeps that sentence, and only that sentence, in the item's
+`reason` column. A device without file access (no flash file system, firmware older than 14.6.0) is **settings only**, its
+norm, and is never partial: `backup.FilesSettingsOnly` and `backup.FilesPartial` are the one rule, next to the code that
+writes those reasons. Partial is worked out on every render from what is stored (the dump note, the item's reason), so it
+ends with the run it belongs to; items from before have no reason and are not counted. The Last run line and the Backed up
+tile count them apart ("32 backed up, 3 of them partial · 4 failed"), a Backups tab row shows a warning "Partial" badge
+with the reason on the row (and, on the newest run for an admin, the device's MQTT password form where only a usable MQTT
+password lets MQTT carry the files, otherwise its Edit page), and the fleet table's device files cell reads "Partial".
 A skipped device was not tried; skipped devices are counted apart, never colour the status bar and
 never raise a notification. The rule:
 
