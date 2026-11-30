@@ -406,7 +406,7 @@ test("backup now, download is admin only", async ({ page, request }) => {
   await expect(page.getByText(/Backup taken/).first()).toBeVisible({ timeout: 30_000 });
   const id = (await page.url().match(/devices\/(\d+)/))![1];
   await page.goto(`${app.url}/devices/${id}/backups`);
-  // design v2 (P10): the backup row shows its actions inline (.bk-acts), no row menu
+  // design v2 (P10): the backup row shows Download and Restore… inline (.bk-acts); Keep forever and Delete… sit in its row menu (#1124)
   await expect(page.locator(".bk-acts")).not.toHaveCount(0);
   await expect(page.locator(".bk-acts a", { hasText: "Download" })).toHaveCount(0);
 

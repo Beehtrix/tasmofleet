@@ -1845,7 +1845,7 @@ certificate is no secret. Backups do not go into logs or metrics.
 
 ### 12.4 Schedules, retention, restore
 
-- Manual (device page, Backups tab, bulk "Back up") and automatic before every OTA (job state `backup`, skippable
+- Manual (the device header's Back up, which answers on whichever tab it was used on; bulk "Back up") and automatic before every OTA (job state `backup`, skippable
   per batch).
 - Manual backups have a cooldown of 1 minute per device (HTTP 429 "Try again in ..."); deleting the last backup of a device ends it.
   Every backup reads the device config over its single-threaded web server, so repeated
@@ -1855,7 +1855,7 @@ certificate is no secret. Backups do not go into logs or metrics.
   `720h`, so repeated manual runs cannot evict the restore points), plus runs pinned with Keep (an
   operator action; kept runs do not count against `BACKUP_KEEP`). Older runs are deleted after a
   successful new backup, never otherwise. A run is the set of files of one backup. A backup that
-  failed stores nothing; the attempt is listed as a "Failed" row with Retry (`backup_attempts`).
+  failed stores nothing; the attempt is listed as a "Failed" row (`backup_attempts`). Only the device's latest attempt, the top row, has Retry; a failure with a newer run or attempt above it is a muted "Superseded" row with its reason and no Retry (#1196, worked out on every render from the rows, nothing stored).
   When the device answered the failed dump (a transfer fault over MQTT that is not a timeout, an unusable
   HTTP answer), the run reads its free heap and uptime with one `Status 11` over the dump's transport, never
   retried, and stores them with the attempt (`heap_kb`, `uptime_sec`, 0 = not read, #887); the row shows

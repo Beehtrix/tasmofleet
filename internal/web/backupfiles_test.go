@@ -184,7 +184,7 @@ func TestDamagedArchiveIsShownInTheFoldNotAsAPageError(t *testing.T) {
 	}
 }
 
-// Why: the row's detail line says why a run has no files, in words a person understands, and the
+// Why: the row's fold says why a run has no files, in words a person understands, and the
 // fixed note of the dump stays out of the Notes text. Since #607 a run over MQTT reads its files over
 // HTTP, so "they need HTTP" means HTTP did not answer, not that the run went over MQTT.
 func TestRowDetailSaysWhyThereAreNoFiles(t *testing.T) {
@@ -199,7 +199,7 @@ func TestRowDetailSaysWhyThereAreNoFiles(t *testing.T) {
 		e, _ := filesEnv(t, list, map[model.BackupID]filesAnswer{1: {rf: backup.RunFiles{Note: tc.note}}})
 		_, body := e.do(t, "GET", "/devices/1/backups", "admin", nil)
 		row := rowOf(t, body, 1)
-		if !strings.Contains(row, "Nightly") || !strings.Contains(row, tc.want) || strings.Contains(row, "bk-files") {
+		if !strings.Contains(row, "Nightly") || !strings.Contains(row, upperFirst(tc.want)+".") || strings.Contains(row, "bk-files") {
 			t.Errorf("%q: want %q and no fold:\n%s", tc.note, tc.want, row)
 		}
 	}
@@ -218,7 +218,7 @@ func TestRunWithoutTarAndNoteIsOnlyCalledMissingWhenOlderRunsHaveFiles(t *testin
 		5: {}, 3: withArchive(4, []backup.ManifestFile{mf("/a.be", 10, "aa")}), 1: {},
 	})
 	_, body := e.do(t, "GET", "/devices/1/backups", "admin", nil)
-	if got := rowOf(t, body, 5); !strings.Contains(got, "no files were stored for this run") {
+	if got := rowOf(t, body, 5); !strings.Contains(got, "No files were stored for this run.") {
 		t.Errorf("newest run lost its files silently:\n%s", got)
 	}
 	if got := rowOf(t, body, 1); strings.Contains(got, "files") && !strings.Contains(got, "files/") {

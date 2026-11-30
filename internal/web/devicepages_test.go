@@ -288,14 +288,18 @@ func TestProbeShowsATopicThatCouldNotFollowTheDevice(t *testing.T) {
 }
 
 // Why: with no backup the compare and "changes since" controls have nothing to
-// work on, and the empty state must carry the action that fills it.
+// work on, and the empty state must say where the action that fills it is: the header's Back up, the only one
+// on the tab since #1124 (a second button for the same action on the page was noise).
 func TestEmptyBackupsTabOffersTheActionNotTheControls(t *testing.T) {
 	e := setup(t)
 	_, body := e.do(t, "GET", "/devices/1/backups", "admin", nil)
-	for _, want := range []string{"No backups yet", `<input type="hidden" name="from" value="tab">`, `>Back up now</button>`} {
+	for _, want := range []string{"No backups yet", "Use Back up above to get a restore point", `<input type="hidden" name="from" value="tab">`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q:\n%s", want, body)
 		}
+	}
+	if strings.Contains(body, ">Back up now<") {
+		t.Errorf("the empty state has a Back up now of its own:\n%s", body)
 	}
 	for _, bad := range []string{">Compare</button>", "Prune now", "Delete selected"} {
 		if strings.Contains(body, bad) {
@@ -442,26 +446,25 @@ func TestComparisonCellsKeepTheirPhoneLabels(t *testing.T) {
 	}
 }
 
-// Why: a backup's label ("before replace") belongs on its row's second line, not crammed into
-// the date; restore jobs show their state as the badge every other state uses, not plain text.
+// Why: a backup's label ("before replace") belongs in its row's Details fold, not crammed into
+// the date or the one detail line; restore jobs show their state as the badge every other state uses, not plain text.
 func TestBackupsTabHasNoteColumnAndRestoreBadge(t *testing.T) {
 	e, bk, rs := newDiffEnv(t)
 	bk.list[0].Note = "replacement hardware, before replace"
 	rs.jobs = map[store.RestoreID]restore.Job{1: {ID: 1, DeviceID: 1, State: store.RestoreDone, Actor: "admin", CreatedAt: time.Now()}}
 	_, body := e.do(t, "GET", "/devices/1/backups", "admin", nil)
-	for _, want := range []string{`<div class="bk-detail">replacement hardware, before replace · Tasmota 15.6.0 · 4.0 KiB</div>`, `<span class="bdg t-ok">Succeeded</span>`} {
+	for _, want := range []string{`<div class="bk-more-body"><p>Replacement hardware, before replace.</p>`, `<span class="bk-detail">4.0 KiB · Tasmota 15.6.0</span>`, `<span class="bdg t-ok">Succeeded</span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q:\n%s", want, body)
 		}
 	}
 }
 
-// Why (#994): the answer to Back up now / Retry (cooldown, failed backup, API off, needs an MQTT
-// password) is swapped into #backup-status. At the end of the tab, after a long list and "Recent
-// restores", it landed off-screen and nobody saw why the click did nothing. It sits directly under
-// the bar the button is in, and the swap scrolls the container into view. The empty-tab half alone
-// would pass without the fix (the status already followed the empty card); it stays here, in the
-// test whose list half fails on revert, so both branches keep exactly one status.
+// Why (#994): the answer to Retry (cooldown, failed backup, API off, needs an MQTT password) is swapped into
+// #backup-status. At the end of the tab, after a long list and "Recent restores", it landed off-screen and nobody
+// saw why the click did nothing. It sits directly under the bar above the list, and the swap scrolls the container
+// into view. Since #1124 the bar has no Back up now: Retry is the only poster, so an empty tab (no failure, no
+// run) has no status element at all.
 func TestBackupStatusFollowsTheBar(t *testing.T) {
 	e, _, rs := newDiffEnv(t)
 	rs.jobs = map[store.RestoreID]restore.Job{1: {ID: 1, DeviceID: 1, State: store.RestoreDone, Actor: "admin", CreatedAt: time.Now()}}
@@ -470,22 +473,20 @@ func TestBackupStatusFollowsTheBar(t *testing.T) {
 		t.Fatalf("%d status elements, want 1:\n%s", n, body)
 	}
 	bar, status := strings.Index(body, `class="bk-bar"`), strings.Index(body, `id="backup-status"`)
-	barBtn := bar + strings.Index(body[bar:], ">Back up now</button>")
 	list, jobs := strings.Index(body, `id="bk-sel"`), strings.Index(body, "Recent restores")
-	if bar < 0 || barBtn < bar || list < 0 || jobs < 0 {
-		t.Fatalf("the tab lost a part (bar %d, button %d, list %d, restores %d):\n%s", bar, barBtn, list, jobs, body)
+	if bar < 0 || list < 0 || jobs < 0 {
+		t.Fatalf("the tab lost a part (bar %d, list %d, restores %d):\n%s", bar, list, jobs, body)
 	}
-	if status < barBtn || status > list || status > jobs {
-		t.Errorf("the status (at %d) must follow the bar's Back up now (%d) and come before the list (%d) and Recent restores (%d)", status, barBtn, list, jobs)
+	if status < bar || status > list || status > jobs {
+		t.Errorf("the status (at %d) must follow the bar (%d) and come before the list (%d) and Recent restores (%d)", status, bar, list, jobs)
 	}
 	if !strings.Contains(body, `hx-swap="innerHTML show:#backup-status:bottom"`) {
 		t.Error("the answer is not scrolled into view after the swap (hx-swap lacks show:#backup-status:bottom)")
 	}
 
 	_, empty := setup(t).do(t, "GET", "/devices/1/backups", "admin", nil)
-	card, st := strings.Index(empty, "No backups yet"), strings.Index(empty, `id="backup-status"`)
-	if n := strings.Count(empty, `id="backup-status"`); n != 1 || card < 0 || st < card {
-		t.Errorf("empty tab: %d status elements, card at %d, status at %d", n, card, st)
+	if strings.Contains(empty, `id="backup-status"`) {
+		t.Error("an empty tab has nothing that posts to the status element")
 	}
 }
 

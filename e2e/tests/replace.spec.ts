@@ -59,7 +59,7 @@ test("admin deletes a backup; the newest one is warned about; delete selected co
   // lamp-1m has its own backup cooldown; plug-4m is kept for the replace test
   await backUp(page, "lamp-1m");
   await page.locator("nav.utabs").getByRole("link", { name: "Backups" }).click();
-  await expect(page.getByRole("link", { name: "Restore", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Restore…", exact: true })).toBeVisible();
 
   // "Delete selected": the confirmation names the count and the newest backup before anything goes
   await page.locator(".bk-row").getByRole("checkbox").first().check();
@@ -71,12 +71,13 @@ test("admin deletes a backup; the newest one is warned about; delete selected co
 
   // single delete: the dialog carries the extra warning because this is the newest
   const del = page.locator(".bk-acts a.bk-del").first();
+  await page.locator(".bk-acts details.rowmenu > summary").first().click(); // Delete… is in the row menu (#1124)
   await del.click();
   const dlg = page.locator("dialog[open]");
   await expect(dlg).toContainText("newest backup of this device");
   await dlg.getByRole("button", { name: "Cancel" }).click();
   await expect(dlg).toHaveCount(0); // cancelled: the row is still there
-  await expect(del).toBeVisible();
+  await expect(del).toBeAttached();
 
   // Without JavaScript the same link opens a confirmation page with the same warning; Cancel comes back.
   const href = await del.getAttribute("href");
@@ -86,6 +87,7 @@ test("admin deletes a backup; the newest one is warned about; delete selected co
   await page.getByRole("link", { name: "Cancel" }).click();
   await expect(page).toHaveURL(/\/devices\/\d+\/backups$/);
 
+  await page.locator(".bk-acts details.rowmenu > summary").first().click();
   await page.locator(".bk-acts a.bk-del").first().click();
   await page.locator("dialog[open]").getByRole("button", { name: "Delete backup" }).click();
   await expect(page.getByText("Backup deleted.")).toBeVisible();

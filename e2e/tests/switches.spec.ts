@@ -188,25 +188,26 @@ for (const scheme of ["light", "dark"] as const) {
 }
 
 for (const scheme of ["light", "dark"] as const) {
-  test(`a kept backup is the accent tint and reads (${scheme})`, async ({ page }) => {
+  test(`a kept backup carries the accent tint badge and reads (${scheme})`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.setExtraHTTPHeaders(admin);
     await backupsPage(page);
-    const keep = page.locator(".bk-keep").first();
-    if ((await keep.getAttribute("aria-pressed")) !== "true") {
-      await keep.click();
-      await expect(page.locator(".bk-keep[aria-pressed=true]").first()).toBeVisible();
+    // Keep forever is an item of the row menu (#1124); the row then says Kept
+    const row = page.locator(".bk-row").first();
+    if ((await row.locator(".bdg", { hasText: "Kept" }).count()) === 0) {
+      await row.locator("details.rowmenu > summary").click();
+      await row.getByRole("button", { name: "Keep forever" }).click();
     }
-    const kept = page.locator(".bk-keep[aria-pressed=true]").first();
+    const kept = page.locator(".bk-row .bdg", { hasText: "Kept" }).first();
+    await expect(kept).toBeVisible();
     const look = await kept.evaluate((el) => {
       const s = getComputedStyle(el);
-      return { bg: s.backgroundColor, fg: s.color, border: s.borderTopColor };
+      return { bg: s.backgroundColor, fg: s.color };
     });
     expect(look.bg, "a kept backup is the accent tint").toBe(await token(page, "--color-accent-bg"));
     expect(look.fg, "its text is the accent text").toBe(await token(page, "--color-accent-fg"));
-    expect(look.border, "its border is the accent").toBe(await token(page, "--color-accent"));
     expect(await contrast(page, look.fg, look.bg), "the accent text reads on the accent tint").toBeGreaterThanOrEqual(4.5);
   });
 }

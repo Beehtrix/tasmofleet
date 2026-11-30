@@ -13240,6 +13240,10 @@ main.bare {
   border-bottom: var(--hair-w) solid var(--color-border);
   min-height: 60px;
 }
+/* the row menu's panel must not be clipped by the list's rounded frame (as the table scroller) */
+.bk-list:has(details.rowmenu[open]) {
+  overflow: visible;
+}
 .bk-check {
   display: grid;
   place-items: center;
@@ -13270,10 +13274,56 @@ main.bare {
   font-size: var(--fs-small);
   color: var(--color-text-2);
 }
-.bk-file {
-  font: 400 var(--fs-small) var(--font-mono);
+/* the row's Details fold (#1124): the summary is the row's whole text block, one target of at least --ctl (44 px on
+   phones): the date and badges with "Details" at the end of that line, the detail line under them; the notes and the
+   file name open under it */
+.bk-more > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  align-content: center;
+  column-gap: var(--sp-8);
+  min-height: var(--ctl);
+  cursor: pointer;
+  list-style: none;
+}
+.bk-more > summary .bk-detail {
+  grid-column: 1 / -1;
+}
+.bk-more > summary::-webkit-details-marker {
+  display: none;
+}
+/* the detail line is a sentence of the row, not data: the narrower sans face keeps a run's line on one line on a phone */
+.bk-runs .bk-detail {
+  font-family: var(--font-sans);
+}
+.bk-more-h {
+  font-size: var(--fs-meta);
+  color: var(--color-accent-fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.bk-more > summary:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+  border-radius: var(--r-mark);
+}
+.bk-more-body {
+  margin-top: var(--sp-4);
+  font-size: var(--fs-small);
   color: var(--color-text-2);
+}
+.bk-more-body p {
+  margin: 0 0 var(--sp-2);
   overflow-wrap: anywhere;
+}
+/* a failure behind a newer backup or attempt: history, muted; its reason stays readable (#1196) */
+.bk-row.is-superseded .bk-title time,
+.bk-row.is-superseded .bk-detail {
+  color: var(--color-text-2);
+}
+.bk-row.is-superseded .bk-reason {
+  color: var(--color-text-2);
 }
 .bk-reason {
   margin-top: var(--sp-2);
@@ -13286,10 +13336,16 @@ main.bare {
   flex-wrap: wrap;
   align-items: center;
 }
-/* when the actions wrap under the text (phone), they get the card's inner padding like the text above */
+/* when the actions wrap under the text (phone), they get the card's inner padding like the text above. A run's row
+   stays within 100 px there (#1124): the date and the one detail line beside the tick box, the actions under them,
+   with the row's padding and gap kept tight (the targets keep their size). */
 @media (max-width: 44.99rem) {
   .bk-list .bk-acts {
     margin-left: var(--sp-8);
+  }
+  .bk-runs .bk-row {
+    padding-block: var(--sp-4);
+    row-gap: var(--sp-2);
   }
 }
 /* a run's Files block (#324), folded into the row: last child, under the text and the actions */

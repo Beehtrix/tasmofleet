@@ -4,10 +4,12 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "../support/fixtures";
 import { App, Devenv, freePort, startApp, startDevenv, writeTasmoAdminDir } from "../support/stack";
 
-// Why (#994): the answer to Back up now and Retry (a refusal inside the cooldown, a failed backup, the API
-// off, a missing MQTT password) is swapped into #backup-status. At the end of the tab, after a long list,
-// it landed below the fold and the click seemed to do nothing. It now sits under the bar and the swap
-// scrolls it into view, clear of the fixed status bar at the window's bottom edge.
+// Why (#994): the answer to Retry (a refusal inside the cooldown, a failed backup, the API off, a missing
+// MQTT password) is swapped into #backup-status. At the end of the tab, after a long list, it landed below
+// the fold and the click seemed to do nothing. It now sits under the bar and the swap scrolls it into view,
+// clear of the fixed status bar at the window's bottom edge. Since #1124 and #1196 the tab has no Back up now
+// and Retry sits on the device's latest attempt only, which is the top row; an older failure at the bottom of
+// a long list is Superseded and has no button to answer.
 //
 // Each case takes its own backup on its own device first: the cooldown lives in the app's memory per
 // device, so no case depends on the order of the others or on how long an earlier one took.
@@ -40,9 +42,10 @@ const admin = { "X-authentik-username": "adam", "X-authentik-groups": "adm" };
 /**
  * takeAndPad opens the device, takes one real backup (it starts the cooldown), then pads its list with
  * `copies` older copies of that backup (own files each, the pattern of seedOlderBackups in support/seed.ts)
- * and one failed attempt older than all of them, so a Retry sits at the very bottom of a long list.
+ * and one failed attempt: newer than all of them (the latest, with Retry) or older than all of them (at the
+ * very bottom of a long list, superseded).
  */
-async function takeAndPad(page: Page, device: string, copies: number): Promise<string> {
+async function takeAndPad(page: Page, device: string, copies: number, failure: "latest" | "oldest"): Promise<string> {
   await page.goto(app.url + "/devices");
   await page.getByRole("link", { name: device, exact: true }).click();
   const id = page.url().match(/devices\/(\d+)/)![1];
@@ -74,7 +77,7 @@ async function takeAndPad(page: Page, device: string, copies: number): Promise<s
     }
     db.prepare("INSERT INTO backup_attempts (device_id, at, kind, ref, fw_version, reason) VALUES (?,?,?,?,?,?)").run(
       Number(id),
-      newest[0].taken_at - (copies + 1) * day,
+      failure === "latest" ? newest[0].taken_at + 60_000 : newest[0].taken_at - (copies + 1) * day,
       "manual",
       "",
       newest[0].fw_version,
@@ -101,13 +104,14 @@ async function expectAnswerVisible(page: Page) {
   expect(geo.covered, "nothing lies over the answer").toBe(false);
 }
 
-test("the answer to a refused Back up now shows up under the bar without a jump", async ({ page }) => {
+test("the answer to a refused Retry shows up under the bar without a jump", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setExtraHTTPHeaders(admin);
   await page.setViewportSize({ width: 1280, height: 720 });
-  const id = await takeAndPad(page, Object.keys(env.devices)[0], 12);
+  const id = await takeAndPad(page, Object.keys(env.devices)[0], 12, "latest");
   await page.goto(`${app.url}/devices/${id}/backups`);
   expect(await page.evaluate(() => document.documentElement.scrollHeight), "a list taller than the window").toBeGreaterThan(720 * 1.5);
+  await expect(page.getByRole("button", { name: "Back up now" }), "the tab has no Back up now of its own").toHaveCount(0);
   // the status sits right under the bar, before the list
   const order = await page.evaluate(() => {
     const bar = document.querySelector(".bk-bar")!;
@@ -117,27 +121,22 @@ test("the answer to a refused Back up now shows up under the bar without a jump"
   });
   expect(order).toEqual({ afterBar: true, beforeList: true });
 
-  await page.locator(".bk-bar").getByRole("button", { name: "Back up now" }).click();
+  // the latest failure is the top row and keeps Retry; the real backup was just taken, so it is refused
+  await page.locator(".bk-row.is-failed").first().getByRole("button", { name: "Retry" }).click();
   await expectAnswerVisible(page);
   expect(await page.evaluate(() => window.scrollY), "a page at the top does not jump").toBe(0);
 });
 
-test("the answer to Retry at the bottom of a long list scrolls into view", async ({ page }) => {
+test("a failure at the bottom of a long list is Superseded and has no Retry", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setExtraHTTPHeaders(admin);
   await page.setViewportSize({ width: 375, height: 667 });
-  const id = await takeAndPad(page, Object.keys(env.devices)[1], 12);
+  const id = await takeAndPad(page, Object.keys(env.devices)[1], 12, "oldest");
   await page.goto(`${app.url}/devices/${id}/backups`);
-  const retry = page.locator(".bk-row.is-failed").getByRole("button", { name: "Retry" });
-  await expect(retry).toHaveCount(1);
-  // nothing is ticked, so the selection bar (fixed, above the status bar) is hidden and cannot cover the answer
-  await expect(page.locator(".bk-selbar[data-bulkbar]")).toBeHidden();
-  await retry.scrollIntoViewIfNeeded();
-  const before = await page.evaluate(() => window.scrollY);
-  expect(before, "the Retry button is far down the page").toBeGreaterThan(667);
-  await expect(page.locator("#backup-status")).not.toBeInViewport();
-
-  await retry.click();
-  await expectAnswerVisible(page);
-  expect(await page.evaluate(() => window.scrollY), "the page scrolled up to the answer").toBeLessThan(before);
+  const failed = page.locator(".bk-row.is-failed");
+  await expect(failed).toHaveCount(1);
+  await expect(failed).toHaveClass(/is-superseded/);
+  await expect(failed.locator(".bdg", { hasText: "Superseded" })).toBeVisible();
+  await expect(failed, "the reason stays readable").toContainText("The device did not answer.");
+  await expect(page.getByRole("button", { name: "Retry" }), "an older failure is not retried").toHaveCount(0);
 });

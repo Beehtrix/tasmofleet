@@ -148,8 +148,8 @@ func (h *handler) backupDeleteSelected(w http.ResponseWriter, r *http.Request) {
 }
 
 // backupRetentionView is the view data of the retention line and the row
-// labels of the Backups tab (N1 UI hook): "Keeping the last 5 backups and
-// anything kept · 3 will be pruned at the next run", "Pruned at next run",
+// labels of the Backups tab (N1 UI hook): "Keeps the last 5 backups and
+// backups you keep forever. 3 will be pruned at the next run.", "Pruned at next run",
 // "Kept", and the "Failed" rows.
 type backupRetentionView struct {
 	Keep     int
@@ -159,15 +159,16 @@ type backupRetentionView struct {
 	Attempts []model.BackupAttempt
 }
 
-// Line is the retention sentence above the list.
+// Line is the retention sentence above the list (#1124): the three rules, as one sentence a person can read aloud.
 func (v backupRetentionView) Line() string {
-	s := "Keeping the last " + plural(v.Keep, "backup")
+	s := "Keeps the last " + plural(v.Keep, "backup")
 	if v.MaxAge > 0 {
-		s += " and everything from the last " + longDuration(v.MaxAge)
+		s += ", everything from the last " + longDuration(v.MaxAge) + ", and backups you keep forever."
+	} else {
+		s += " and backups you keep forever."
 	}
-	s += " and anything kept"
 	if v.Runs > 0 {
-		s += fmt.Sprintf(" · %d will be pruned at the next run", v.Runs)
+		s += fmt.Sprintf(" %d will be pruned at the next run.", v.Runs)
 	}
 	return s
 }

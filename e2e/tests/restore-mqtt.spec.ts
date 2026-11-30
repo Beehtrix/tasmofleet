@@ -52,7 +52,7 @@ test.describe("restore over MQTT", () => {
     }).toPass({ timeout: 180_000, intervals: [5_000] });
 
     await page.goto(mqApp.url + devicePath + "/backups");
-    await page.getByRole("link", { name: "Restore", exact: true }).first().click();
+    await page.getByRole("link", { name: "Restore…", exact: true }).first().click();
     await expect(page.getByRole("heading", { name: "Restore backup" })).toBeVisible();
     // the page names the path, and it is not the HTTP download
     await expect(page.locator(".rs-path")).toContainText("MQTT");

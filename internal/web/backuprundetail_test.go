@@ -8,13 +8,17 @@ import (
 	"github.com/hellwand/tasmofleet/internal/model"
 )
 
-func TestRunDetailSaysTheFilesReasonOnce(t *testing.T) {
-	// Why (#324): the run's dump note ends with "files not backed up: ..." as data; the row prints
-	// that reason in words, once, not the raw sentence next to its own wording.
-	r := backupRun{Backup: model.Backup{Version: "16.0.0", Size: 10, Note: "Nightly; " + backup.NoteFilesPrefix + "no filesystem"}}
-	got := runDetail(r)
-	if strings.Count(got, "settings only: this build has no filesystem") != 1 || strings.Contains(got, "files not backed up") || !strings.Contains(got, "Nightly") {
+func TestRunDetailIsOneShortLineAndTheNotesGoToTheFold(t *testing.T) {
+	// Why (#324, #1124): the run's dump note ends with "files not backed up: ..." as data; the row words that reason
+	// once, in its fold, not as the raw sentence next to its own wording. The detail line itself is only size,
+	// firmware and trigger, so a row stays one line and a person compares dates, not a system sentence.
+	r := backupRun{Backup: model.Backup{Version: "16.0.0", Size: 4096, Trigger: model.TriggerManual, Note: "Nightly; " + backup.NoteFilesPrefix + "no filesystem"}, Gaps: "Rule1, Timers"}
+	if got := runDetail(r); got != "4.0 KiB · Tasmota 16.0.0 · Manual" {
 		t.Errorf("detail %q", got)
+	}
+	notes := strings.Join(runNotes(r), " | ")
+	if strings.Count(notes, "no filesystem") != 1 || strings.Contains(notes, "files not backed up") || !strings.Contains(notes, "Nightly") || !strings.Contains(notes, "Incomplete snapshot, missing Rule1, Timers.") {
+		t.Errorf("notes %q", notes)
 	}
 }
 

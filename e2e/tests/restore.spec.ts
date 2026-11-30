@@ -38,7 +38,7 @@ test("admin restores a backup; the job ends verified", { tag: "@core" }, async (
   await expect(page.getByText(/Backup taken/).first()).toBeVisible({ timeout: 30_000 });
 
   await page.locator("nav.utabs").getByRole("link", { name: "Backups" }).click();
-  await page.getByRole("link", { name: "Restore", exact: true }).first().click();
+  await page.getByRole("link", { name: "Restore…", exact: true }).first().click();
   await expect(page.getByRole("heading", { name: "Restore backup" })).toBeVisible();
   await expect(page.getByText(/^plug-4m · backup from/)).toBeVisible();
 

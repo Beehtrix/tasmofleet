@@ -94,6 +94,10 @@ test("bulk cleanup: deleted devices' backups, unreferenced files, Prune now", as
   await orphans.locator(".bk-row").last().getByRole("button", { name: "Keep" }).click();
   await expect(page.getByText("Backup kept")).toBeVisible();
   await orphans.locator("summary", { hasText: "Backups" }).click();
+  // the kept toggle keeps its accent tint (the only cue besides the word; .bk-keep.is-kept in app.css)
+  const keptTint = await orphans.locator(".btn.bk-keep.is-kept").evaluate((e) => getComputedStyle(e).backgroundColor);
+  const plainTint = await orphans.locator(".btn.bk-keep:not(.is-kept)").evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(keptTint, "a kept orphan backup is tinted").not.toBe(plainTint);
   await expect(orphans.locator("input[type=checkbox][disabled]")).toHaveCount(1);
   await expect(orphans.locator(".bk-selbar[data-bulkbar]")).toBeHidden();
   await orphans.getByLabel(/Select all that can go \(1; 1 kept stay\)/).check();

@@ -29,7 +29,7 @@ type backupsView struct {
 	DeviceID   model.DeviceID
 	Head       templ.Component // the device header and tabs (P3 owns it; the legacy partial until then)
 
-	Retention    string // "Keeping the last 5 backups and anything kept · 3 will be pruned at the next run"
+	Retention    string // "Keeps the last 5 backups and backups you keep forever. 3 will be pruned at the next run."
 	CanRetention bool   // admins: "Change retention" opens Devices, Backups
 	Total        string // "9 backups · 36.3 KiB"
 
@@ -51,18 +51,24 @@ type backupsView struct {
 
 // backupRow is one run (dump, snapshot and decoded copy taken together) or one failed attempt.
 type backupRow struct {
-	ID      model.BackupID // the run's dump (or its snapshot when it has no dump): selection, keep, delete
-	Taken   time.Time
-	Detail  string // "Manual · Tasmota 14.3.0 · 4.1 KiB"
-	File    string // the stored file as on disk (base name of the run's dump): lets users verify the output in the file system
-	Size    string
-	Newest  bool
-	Kept    bool
-	Pruned  bool // "Pruned at next run"
-	Missing bool // the file was deleted by hand: no Download or Restore, the row can be deleted
+	ID     model.BackupID // the run's dump (or its snapshot when it has no dump): selection, keep, delete
+	Taken  time.Time
+	Detail string // "4.1 KiB · Tasmota 14.3.0 · Manual"
+	// Notes are the sentences of the row's fold (#1124): the incomplete snapshot, the dump's own notes and the reason
+	// the run has no files. They never sit on the row itself.
+	Notes []string
+	// SettingsOnly marks a run without files while the device's other backups have them: the one row that differs.
+	SettingsOnly bool
+	File         string // the stored file as on disk (base name of the run's dump): lets users verify the output in the file system
+	Size         string
+	Newest       bool
+	Kept         bool
+	Pruned       bool // "Pruned at next run"
+	Missing      bool // the file was deleted by hand: no Download or Restore, the row can be deleted
 
-	Failed bool   // a failed attempt: nothing was stored
-	Reason string // why it failed (never credentials)
+	Superseded bool   // a failed attempt that is not the device's latest: no Retry (#1196)
+	Failed     bool   // a failed attempt: nothing was stored
+	Reason     string // why it failed (never credentials)
 	// SetPWHref is the device's MQTT password form on a failed attempt since the last good backup, while only a usable
 	// MQTT password would let MQTT carry the backup (#997); "" otherwise, and for a viewer who may not open the form.
 	SetPWHref string
@@ -154,39 +160,61 @@ func storedFileName(p string) string {
 	return path.Base(p)
 }
 
-// downloadHelp is the Download button's hover help: it names the file the user gets.
-func downloadHelp(b backupRow) string {
-	if b.File == "" {
-		return "Download this backup"
-	}
-	return "Download " + b.File
-}
-
-// runDetail is a row's second line: trigger, label, firmware, size.
+// runDetail is a row's one detail line: size, firmware, what started it. Everything else a run can say about itself
+// is in runNotes, in the row's fold (#1124).
 func runDetail(r backupRun) string {
-	var parts []string
-	if t := backupTriggerText(r.Trigger, r.TriggerRef); t != "" {
-		parts = append(parts, t)
-	}
-	// The files sentence is worded below, after the size.
-	if note := backup.WithoutFilesNote(r.Note); note != "" && snapshotGaps(note) == "" {
-		parts = append(parts, note)
-	}
-	if r.Gaps != "" {
-		parts = append(parts, "incomplete snapshot, missing "+r.Gaps)
-	}
+	parts := []string{humanBytes(r.Size)}
 	if r.Version != "" {
 		parts = append(parts, "Tasmota "+r.Version)
 	}
-	parts = append(parts, humanBytes(r.Size))
-	why := r.FilesWhy
-	if why == "" {
-		why = filesWhyText(backup.FilesNoteOf(r.Note))
-	}
-	if why != "" {
-		parts = append(parts, why)
+	if t := backupTriggerText(r.Trigger, r.TriggerRef); t != "" {
+		parts = append(parts, t)
 	}
 	return strings.Join(parts, " · ")
+}
+
+// runNotes are the sentences of the row's fold: the dump's own notes, the incomplete snapshot, and the reason the run
+// has no files (worded once, from the files step's answer or from the dump's note).
+func runNotes(r backupRun) []string {
+	var notes []string
+	if note := backup.WithoutFilesNote(r.Note); note != "" && snapshotGaps(note) == "" {
+		notes = append(notes, sentence(note))
+	}
+	if r.Gaps != "" {
+		notes = append(notes, "Incomplete snapshot, missing "+r.Gaps+".")
+	}
+	if why := runFilesWhy(r); why != "" {
+		notes = append(notes, upperFirst(why)+".")
+	}
+	return notes
+}
+
+// runFilesWhy is the reason a run has no files: the files step's answer, or else its dump note.
+func runFilesWhy(r backupRun) string {
+	if r.FilesWhy != "" {
+		return r.FilesWhy
+	}
+	return filesWhyText(backup.FilesNoteOf(r.Note))
+}
+
+// settingsOnlyRuns are the runs that lack the files the device's other backups have (#1124): a run with no archive
+// and a reason for it, while another run of the device has an archive. When every run is settings only nothing
+// differs and no row says so.
+func settingsOnlyRuns(runs []backupRun, filesOf map[model.BackupID]runFilesInfo) map[model.BackupID]bool {
+	hasArchive := false
+	for _, r := range runs {
+		hasArchive = hasArchive || filesOf[r.ID].View != nil
+	}
+	out := map[model.BackupID]bool{}
+	if !hasArchive {
+		return out
+	}
+	for _, r := range runs {
+		if filesOf[r.ID].View == nil && runFilesWhy(r) != "" {
+			out[r.ID] = true
+		}
+	}
+	return out
 }
 
 // attemptDetail is the second line of a failed attempt: nothing was stored, so no size.
@@ -239,12 +267,16 @@ func (h *handler) backupsPage(w http.ResponseWriter, r *http.Request) {
 	runs := backupRuns(list)
 	var total int64
 	filesOf := h.runFilesInfos(r.Context(), runs, v.Base, v.IsAdmin)
+	for i := range runs {
+		runs[i].FilesWhy = filesOf[runs[i].ID].Why
+	}
+	settingsOnly := settingsOnlyRuns(runs, filesOf)
 	for _, run := range runs {
 		b := run.Backup
 		total += b.Size
 		info := filesOf[b.ID]
-		run.FilesWhy = info.Why
-		row := backupRow{ID: b.ID, Taken: b.TakenAt, Detail: runDetail(run), File: storedFileName(b.Path), Size: humanBytes(b.Size),
+		row := backupRow{ID: b.ID, Taken: b.TakenAt, Detail: runDetail(run), Notes: runNotes(run), SettingsOnly: settingsOnly[b.ID],
+			File: storedFileName(b.Path), Size: humanBytes(b.Size),
 			Newest: b.TakenAt.Equal(newest), Kept: b.Kept, Pruned: ret.IsPruned(b), Files: info.View}
 		row.Missing = h.fileMissing(b)
 		if v.IsAdmin && !row.Missing {
@@ -284,7 +316,9 @@ func (h *handler) backupsPage(w http.ResponseWriter, r *http.Request) {
 				State: restoreLabel(j.State), Detail: sentence(j.Detail), Started: j.CreatedAt, Tone: restoreTone(j.State)})
 		}
 	}
-	v.Flash = backupsNotice(r)
+	if n := backupsNotice(r); n != "" { // the tab's own answers; the header's Back up keeps the flash h.view worded
+		v.Flash = n
+	}
 	h.headPage(w, r, http.StatusOK, "backups", v, d, backupsTab(p))
 }
 
@@ -303,7 +337,11 @@ func (h *handler) linkPasswordForm(ctx context.Context, base string, id model.De
 	}
 }
 
-// withAttempts puts the failed attempts among the runs by time, newest first.
+// withAttempts puts the failed attempts among the runs by time, newest first. Only the device's latest attempt, the
+// top row, can be retried: a failure with anything newer above it (a run, or another failure) is Superseded, history
+// that keeps its reason and loses Retry (#1196). A run and a failure at the same second count as the run being newer.
+// Worked out here from the rows on every render, so it follows what is stored: delete the newer run and the failure
+// is the latest again.
 func withAttempts(rows []backupRow, attempts []model.BackupAttempt) []backupRow {
 	for _, a := range attempts {
 		row := backupRow{Taken: a.At, Failed: true, Reason: a.Reason, Detail: attemptDetail(a)}
@@ -312,6 +350,9 @@ func withAttempts(rows []backupRow, attempts []model.BackupAttempt) []backupRow 
 			i++
 		}
 		rows = append(rows[:i], append([]backupRow{row}, rows[i:]...)...)
+	}
+	for i := 1; i < len(rows); i++ {
+		rows[i].Superseded = rows[i].Failed
 	}
 	return rows
 }

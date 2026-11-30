@@ -8,9 +8,9 @@ import (
 // device up, or that it does not (#601).
 func backupsEmptyText(p backupsView) string {
 	if p.Schedule == "" {
-		return "Take one now to get a restore point. Scheduled backups are off."
+		return "Use Back up above to get a restore point. Scheduled backups are off."
 	}
-	return "Take one now to get a restore point. Scheduled backups run " + p.Schedule + " once the device answers."
+	return "Use Back up above to get a restore point. Scheduled backups run " + p.Schedule + " once the device answers."
 }
 
 // backupsNeedsAnswer is whether the reason Back up now is blocked says nothing about what to do: the device does not
@@ -44,13 +44,8 @@ templ backupsTab(p backupsView) {
 					}
 				}
 			} else {
-				@ui.Empty("No backups yet", backupsEmptyText(p)) {
-					if p.CanBackup {
-						@ui.Button(ui.Btn{Label: "Back up now", Kind: "primary", Type: "submit", Form: "bk-now"})
-					}
-				}
+				@ui.Empty("No backups yet", backupsEmptyText(p))
 			}
-			@backupStatus()
 		} else {
 			if p.RestoreBlocked != "" {
 				<p class="devcard-note" id="bk-restore-why">Restore: { p.RestoreBlocked }</p>
@@ -66,11 +61,6 @@ templ backupsTab(p backupsView) {
 					@ui.Button(ui.Btn{Label: "Prune now…", Href: p.Base + "/devices/" + devStr(p.DeviceID) + "/backups/prune", Dialog: "dlg-prune"})
 				}
 				<span class="bk-total">{ p.Total }</span>
-				if p.CanBackup && p.Blocked != "" {
-					@ui.Button(ui.Btn{Label: "Back up now", DisabledReason: p.Blocked, ReasonID: p.BlockedBy, ReasonShared: true})
-				} else if p.CanBackup {
-					@ui.Button(ui.Btn{Label: "Back up now", Type: "submit", Form: "bk-now"})
-				}
 			</div>
 			@backupStatus()
 			<form id="bk-sel" method="get" action={ templ.SafeURL(p.Base + "/devices/" + devStr(p.DeviceID) + "/backups/diff") }>
@@ -90,13 +80,13 @@ templ backupsTab(p backupsView) {
 						}
 					</div>
 				</noscript>
-				<section class="bk-list" aria-label="Backups">
+				<section class="bk-list bk-runs" aria-label="Backups">
 					for _, b := range p.Rows {
 						@backupRowItem(p, b)
 					}
 				</section>
 			</form>
-			<p class="bk-foot">Select two backups to compare them. Kept backups are never pruned.</p>
+			<p class="bk-foot">Select two backups to compare them.</p>
 			if len(p.Jobs) > 0 {
 				@ui.ListCard("Recent restores", "", "") {
 					for _, j := range p.Jobs {
@@ -136,36 +126,36 @@ templ backupStatus() {
 	<div id="backup-status" class="bk-status" aria-live="polite"></div>
 }
 
-// backupRowItem is one run, or one failed attempt.
+// backupRowItem is one run, or one failed attempt. A run is its date, then one line (size, firmware, what started it)
+// with a Details fold for what is rarely needed; Download and Restore… are the visible actions and Keep forever and
+// Delete… sit in the row menu (#1124).
 templ backupRowItem(p backupsView, b backupRow) {
-	<div class={ "bk-row", templ.KV("is-failed", b.Failed) }>
+	<div class={ "bk-row", templ.KV("is-failed", b.Failed), templ.KV("is-superseded", b.Superseded) }>
 		<label class="bk-check">
 			if !b.Failed {
 				<input type="checkbox" name="id" value={ bkStr(b.ID) } aria-label={ plainAt("Select the backup of ", b.Taken, "") }/>
 			}
 		</label>
 		<div class="bk-main">
-			<div class="bk-title">
-				<time { ui.StampAttrs(b.Taken, ui.StampDateTime)... }>{ ui.StampText(b.Taken, ui.StampDateTime) }</time>
-				if b.Newest {
-					@ui.Badge(ui.ToneOK, "Newest")
-				}
-				if b.Kept {
-					@ui.Badge(ui.ToneAccent, "Kept")
-				}
-				if b.Missing {
-					@ui.Badge(ui.ToneDanger, "File missing")
-				}
-				if b.Pruned {
-					@ui.Badge(ui.ToneNeutral, "Pruned at next run")
-				}
-				if b.Failed {
-					@ui.Badge(ui.ToneDanger, "Failed")
-				}
-			</div>
-			<div class="bk-detail">{ b.Detail }</div>
-			if b.File != "" {
-				<div class="bk-file" title={ b.File }>{ b.File }</div>
+			if len(b.Notes) > 0 || (b.Download != "" && b.File != "") {
+				<details class="bk-more">
+					<summary>
+						@backupRowTitle(b)
+						<span class="bk-more-h">Details</span>
+						<span class="bk-detail">{ b.Detail }</span>
+					</summary>
+					<div class="bk-more-body">
+						for _, n := range b.Notes {
+							<p>{ n }</p>
+						}
+						if b.Download != "" && b.File != "" {
+							<p>File: <a class="bk-link" href={ templ.SafeURL(b.Download) }>{ b.File }</a></p>
+						}
+					</div>
+				</details>
+			} else {
+				@backupRowTitle(b)
+				<div class="bk-detail">{ b.Detail }</div>
 			}
 			if b.Missing {
 				<div class="bk-reason">The file is gone from the data directory (deleted by hand?). Check that the data volume is mounted. It cannot be downloaded or restored; delete the entry to remove it.</div>
@@ -181,31 +171,20 @@ templ backupRowItem(p backupsView, b backupRow) {
 		</div>
 		<div class="bk-acts">
 			if b.Failed {
-				if p.CanBackup {
+				if p.CanBackup && !b.Superseded {
 					@ui.Button(ui.Btn{Label: "Retry", Type: "submit", Form: "bk-now", Disabled: p.Blocked != ""})
 				}
 			} else {
-				if p.CanKeep {
-					if b.Kept {
-						@ui.Button(ui.Btn{Type: "submit", Form: "bk-keep", FormAction: p.Base + "/backups/" + bkStr(b.ID) + "/keep", Name: "kept", Value: "0", Class: "bk-keep is-kept", Attrs: templ.Attributes{"aria-pressed": "true", "title": "Kept: the retention never prunes it. Click to release it."}}) {
-							<span class="bk-pin" aria-hidden="true"></span>Kept
-						}
-					} else {
-						@ui.Button(ui.Btn{Type: "submit", Form: "bk-keep", FormAction: p.Base + "/backups/" + bkStr(b.ID) + "/keep", Name: "kept", Value: "1", Class: "bk-keep", Attrs: templ.Attributes{"aria-pressed": "false", "title": "Keep this backup: the retention never prunes it."}}) {
-							<span class="bk-pin" aria-hidden="true"></span>Keep
-						}
-					}
-				}
 				if b.Download != "" {
-					@ui.Button(ui.Btn{Label: "Download", Href: b.Download, Attrs: templ.Attributes{"title": downloadHelp(b)}})
+					@ui.Button(ui.Btn{Label: "Download", Href: b.Download})
 				}
 				if b.Restore != "" && p.RestoreBlocked != "" {
-					@ui.Button(ui.Btn{Label: "Restore", Disabled: true, Attrs: templ.Attributes{"title": p.RestoreBlocked, "aria-disabled": "true", "aria-describedby": "bk-restore-why"}})
+					@ui.Button(ui.Btn{Label: "Restore…", Disabled: true, Attrs: templ.Attributes{"title": p.RestoreBlocked, "aria-disabled": "true", "aria-describedby": "bk-restore-why"}})
 				} else if b.Restore != "" {
-					@ui.Button(ui.Btn{Label: "Restore", Href: b.Restore})
+					@ui.Button(ui.Btn{Label: "Restore…", Href: b.Restore})
 				}
-				if b.DeleteText != "" {
-					@ui.Button(ui.Btn{Label: "Delete", Kind: "danger", Href: p.Base + "/backups/" + bkStr(b.ID) + "/delete", Dialog: "dlg-bkdel", Class: "bk-del", Attrs: backupDeleteAttrs(p, b)})
+				if p.CanKeep || b.DeleteText != "" {
+					@backupRowMenu(p, b)
 				}
 			}
 		</div>
@@ -213,6 +192,59 @@ templ backupRowItem(p backupsView, b backupRow) {
 			@filesFold(b.Files)
 		}
 	</div>
+}
+
+// backupRowTitle is the date of a row with its badges. A row with a Details fold carries it inside the fold's summary,
+// so the whole text block of the row is one 44 px target on a phone.
+templ backupRowTitle(b backupRow) {
+	<div class="bk-title">
+		<time { ui.StampAttrs(b.Taken, ui.StampDateTime)... }>{ ui.StampText(b.Taken, ui.StampDateTime) }</time>
+		if b.Newest {
+			@ui.Badge(ui.ToneOK, "Newest")
+		}
+		if b.Kept {
+			@ui.Badge(ui.ToneAccent, "Kept")
+		}
+		if b.SettingsOnly {
+			@ui.BadgeOf(ui.BadgeData{Tone: ui.ToneNeutral, Label: "Settings only", Title: "This backup holds the device settings but no files, unlike the device's other backups. See Details."})
+		}
+		if b.Missing {
+			@ui.Badge(ui.ToneDanger, "File missing")
+		}
+		if b.Pruned {
+			@ui.Badge(ui.ToneNeutral, "Pruned at next run")
+		}
+		if b.Superseded {
+			@ui.BadgeOf(ui.BadgeData{Tone: ui.ToneNeutral, Label: "Superseded", Title: "A newer backup or attempt exists, so this failure is not retried."})
+		} else if b.Failed {
+			@ui.Badge(ui.ToneDanger, "Failed")
+		}
+	</div>
+}
+
+// backupRowMenu is the row menu of a run, built like the device list's (cells.templ deviceMenu): its items post or
+// open a dialog, so it writes its own panel and takes only the button from ui.MenuButton. Keep forever posts the
+// page's bk-keep form (the form attribute, because forms cannot nest); Delete… opens the delete dialog, and is
+// the one item after a rule.
+templ backupRowMenu(p backupsView, b backupRow) {
+	<details class="rowmenu umenu">
+		@ui.MenuButton(plainAt("Actions for the backup of ", b.Taken, ""), "")
+		<div class="rowmenu-body menu-panel">
+			if p.CanKeep {
+				if b.Kept {
+					<button type="submit" class="menu-item" form="bk-keep" formaction={ p.Base + "/backups/" + bkStr(b.ID) + "/keep" } name="kept" value="0">Stop keeping forever</button>
+				} else {
+					<button type="submit" class="menu-item" form="bk-keep" formaction={ p.Base + "/backups/" + bkStr(b.ID) + "/keep" } name="kept" value="1">Keep forever</button>
+				}
+			}
+			if b.DeleteText != "" {
+				if p.CanKeep {
+					<hr/>
+				}
+				<a class="menu-item danger bk-del" href={ templ.SafeURL(p.Base + "/backups/" + bkStr(b.ID) + "/delete") } data-dialog="dlg-bkdel" { backupDeleteAttrs(p, b)... }>Delete…</a>
+			}
+		</div>
+	</details>
 }
 
 // filesFold is the Files block of a run: a native details element, so Enter and Space open it

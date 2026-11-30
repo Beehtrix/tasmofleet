@@ -47,11 +47,12 @@ test("a backup whose file was deleted by hand is marked, refused and removable",
   await expect(rows.getByRole("link", { name: /^Restore/ })).toHaveCount(1);
   const backupId = await rows.locator("input[name=id]").inputValue();
 
-  // #290: the row names the stored file, the Download hover help repeats it, and a phone
+  // #290, #1124: the row's Details fold names the stored file as the text of a link, and a phone
   // screen wraps the name instead of scrolling sideways
-  const file = (await rows.locator(".bk-file").innerText()).trim();
+  await rows.locator(".bk-more > summary").click();
+  const file = (await rows.locator(".bk-more-body a").innerText()).trim();
   expect(file, "the file name as on disk").toMatch(/\.dmp$/);
-  await expect(rows.getByRole("link", { name: "Download" })).toHaveAttribute("title", `Download ${file}`);
+  await expect(rows.locator(".bk-file"), "no line of its own for the file name").toHaveCount(0);
   await page.setViewportSize({ width: 375, height: 700 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll").toBe(true);
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -72,7 +73,8 @@ test("a backup whose file was deleted by hand is marked, refused and removable",
   expect(restore.status(), "restore is refused with the reason").toBe(404);
   expect(await restore.text()).toContain("file of this backup is missing");
 
-  await missing.getByRole("link", { name: "Delete" }).click();
+  await missing.getByLabel(/^Actions for the backup of/).click();
+  await missing.getByRole("link", { name: "Delete…" }).click();
   const dlg = page.locator("dialog#dlg-bkdel");
   await expect(dlg).toBeVisible();
   await dlg.getByRole("button", { name: "Delete backup" }).click();

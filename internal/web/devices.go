@@ -568,7 +568,7 @@ func (h *handler) deviceBackup(w http.ResponseWriter, r *http.Request) {
 	case "list": // the row menu of the device list: a one-line result, not the card
 		h.deviceBackupFromList(w, r, d)
 		return
-	case "tab": // the empty Backups tab: the page reloads with the new backup, or the reason shows under the button
+	case "tab": // Retry on the latest failed attempt (the bk-now form): the page reloads with the new backup, or the reason shows in the status line
 		h.deviceBackupFromTab(w, r, d)
 		return
 	}
@@ -654,9 +654,9 @@ func (h *handler) backupDeleted(d backup.Deletion) {
 	h.backupMu.Unlock()
 }
 
-// deviceBackupFromTab answers the "Back up now" of the empty Backups tab: on
-// success the page reloads (the tab lists the new backup), otherwise the sentence
-// goes into the status line under the button.
+// deviceBackupFromTab answers Retry on the latest failed attempt of the Backups tab (the bk-now form, the only
+// poster of from=tab): on success the page reloads (the tab lists the new backup), otherwise the sentence
+// goes into the status line under the list.
 func (h *handler) deviceBackupFromTab(w http.ResponseWriter, r *http.Request, d model.Device) {
 	data := notice{}
 	status := http.StatusOK

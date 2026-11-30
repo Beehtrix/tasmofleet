@@ -17,7 +17,7 @@ import (
 
 // Why: the tab is the place to see whether backups work. A failed attempt stored nothing, so it
 // sits among the runs at its time with its reason and a Retry, never a Download or a checkbox;
-// kept runs say so and their toggle releases them (the button posts the state it switches to).
+// kept runs say so and their menu item releases them (the button posts the state it switches to).
 func TestBackupsTabListsRunsFailedAttemptsAndKeep(t *testing.T) {
 	e, k, _ := newAdminEnv(t)
 	k.list[1].Kept = true // the older run
@@ -34,12 +34,12 @@ func TestBackupsTabListsRunsFailedAttemptsAndKeep(t *testing.T) {
 	if strings.Contains(row, `type="checkbox"`) || !strings.Contains(body[failed:], ">Retry</button>") {
 		t.Errorf("the failed row must have no checkbox and a Retry:\n%s", row)
 	}
-	if !strings.Contains(body, "Keeping the last 5 backups and anything kept") || !strings.Contains(body, "2 backups · 8.0 KiB") {
+	if !strings.Contains(body, "Keeps the last 5 backups and backups you keep forever.") || !strings.Contains(body, "2 backups · 8.0 KiB") {
 		t.Errorf("retention line or total missing:\n%s", body)
 	}
 	for _, want := range []string{
-		`formaction="/tf/backups/1/keep" name="kept" value="0"`, // kept: the toggle releases it
-		`formaction="/tf/backups/4/keep" name="kept" value="1"`, // not kept: the toggle keeps it
+		`formaction="/tf/backups/1/keep" name="kept" value="0"`, // kept: the menu item releases it
+		`formaction="/tf/backups/4/keep" name="kept" value="1"`, // not kept: the menu item keeps it
 		`<span class="bdg t-accent">Kept</span>`,
 	} {
 		if !strings.Contains(body, want) {

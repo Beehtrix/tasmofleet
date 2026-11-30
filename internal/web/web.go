@@ -450,7 +450,7 @@ var flashes = map[string]string{
 }
 
 // flashOf is the flash a redirect asked for. The header's Back up (ok=backup-taken) words what the
-// backup held and how it travelled (backupTakenText); the Backups tab's own button does the same
+// backup held and how it travelled (backupTakenText); Retry on the Backups tab words its answer the same way
 // in its list (ok=backed-up, backupsNotice).
 func flashOf(q url.Values) string {
 	if q.Get("ok") == "backup-taken" {

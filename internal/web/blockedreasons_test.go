@@ -158,17 +158,17 @@ func TestLiveRegionCarriesTheReasonForTheIdentityLine(t *testing.T) {
 }
 
 // Why (#1072): the Backups tab said "Back up now" on a disabled button in the empty state; with nothing to take it
-// says why there is none instead, and with backups the bar's button is blocked with its own reason line.
+// says why there is none instead. With backups the tab has no Back up of its own (#1124): the header's button is the
+// one place, blocked with the reason line the header already draws.
 func TestBackupsTabSaysWhyBackUpIsBlocked(t *testing.T) {
 	e, _, _ := subPageEnv(t)
 	e.health[1] = model.Health{DeviceID: 1, State: model.HealthOffline, LastSeen: time.Now()}
 	_, page := e.do(t, "GET", "/devices/1/backups", "admin", nil)
-	// the header already says it (the offline banner): the bar names that line instead of drawing a second copy
-	if bt := buttonTag(page, "Back up now"); !blockedButton(bt) || describedBy(bt) != "devhd-off" || strings.Contains(bt, "form=") {
-		t.Fatalf("the bar's Back up now is not the blocked variant: %s", bt)
+	if strings.Contains(page, ">Back up now<") || strings.Contains(page, "bk-now-why") {
+		t.Errorf("the tab draws a Back up now of its own, or a second copy of the reason")
 	}
-	if strings.Contains(page, "bk-now-why") || !strings.Contains(page, `id="devhd-off"`) {
-		t.Errorf("the reason is drawn twice, or the line the button names is not on the page")
+	if bt := buttonTag(page, "Back up"); !blockedButton(bt) || describedBy(bt) != "devhd-off" || strings.Contains(bt, "form=") || !strings.Contains(page, `id="devhd-off"`) {
+		t.Fatalf("the header's Back up is not the blocked variant naming the offline line: %s", bt)
 	}
 }
 

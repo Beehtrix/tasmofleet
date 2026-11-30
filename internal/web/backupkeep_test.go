@@ -178,14 +178,18 @@ func TestRetentionViewAndTriggerText(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	if got := v.Line(); got != "Keeping the last 5 backups and anything kept · 2 will be pruned at the next run" {
+	if got := v.Line(); got != "Keeps the last 5 backups and backups you keep forever. 2 will be pruned at the next run." {
 		t.Errorf("line %q", got)
 	}
 	if !v.IsPruned(model.Backup{TakenAt: t0}) || v.IsPruned(model.Backup{TakenAt: t0.Add(time.Hour)}) || len(v.Attempts) != 1 {
 		t.Errorf("view %+v", v)
 	}
-	if got := (backupRetentionView{Keep: 1, MaxAge: 48 * time.Hour}).Line(); got != "Keeping the last 1 backup and everything from the last "+longDuration(48*time.Hour)+" and anything kept" {
+	if got := (backupRetentionView{Keep: 1, MaxAge: 48 * time.Hour}).Line(); got != "Keeps the last 1 backup, everything from the last "+longDuration(48*time.Hour)+", and backups you keep forever." {
 		t.Errorf("line with age %q", got)
+	}
+	// the three rules read as one sentence (#1124): the line used to run on with "and" three times
+	if got := (backupRetentionView{Keep: 10, MaxAge: 30 * 24 * time.Hour}).Line(); got != "Keeps the last 10 backups, everything from the last 30 days, and backups you keep forever." {
+		t.Errorf("line with the default rules %q", got)
 	}
 	for trig, want := range map[model.BackupTrigger]string{
 		model.TriggerManual: "Manual", model.TriggerScheduled: "Scheduled", model.TriggerUpdate: "Automatic, before update to 14.3.0",
