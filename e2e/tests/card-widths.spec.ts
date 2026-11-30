@@ -63,14 +63,20 @@ test.afterAll(async () => {
   await env?.stop();
 });
 
-type Exempt = { page: string; rule: "use" | "span" | "cap"; card?: string; borderline?: boolean };
+type Exempt = { page: string; rule: "use" | "span" | "cap"; card?: string; borderline?: boolean; cls?: string };
 const use = (page: string, card: string, borderline = false): Exempt => ({ page, rule: "use", card, borderline });
+// useClass: a card whose name changes per run (it is named by its first summary, which holds a date): its own
+// class `cls` finds it, `card` is the stable name the entry and the findings use.
+const useClass = (page: string, card: string, cls: string): Exempt => ({ page, rule: "use", card, cls });
 const span = (page: string): Exempt => ({ page, rule: "span" });
 const cap = (page: string): Exempt => ({ page, rule: "cap" }); // spans 1204 px at 1280 but not the 1576 px at 1920
 
 const exempt: Exempt[] = [
   // Deliberate exceptions. The card is wide for a reason the rule does not know.
-  use("device console", "console"), // the terminal: a console is wide, its text is not
+  // the backup list: rows that end in their actions at the right edge, like a table row. Since #1124 a row is
+  // short (date, one line, two buttons), so its max-content is under 60 %, but the actions stay aligned with the
+  // page's right edge. Its first summary is the newest row's Details fold, which starts with the backup's date, so it is found by its class.
+  useClass("device backups", "backup list", "bk-list"),
   use("device settings", "devform-foot"), // the save bar under the settings columns: one line
   use("system settings advanced", "sys-danger"), // the "Reset all settings" strip: one line
   // a collapsed <details>: one line until opened. Its summary carries the version count since #1096
@@ -103,7 +109,8 @@ for (const [name, path] of pages) {
     expect(m.cards.length, "the page has cards").toBeGreaterThan(0);
     const found: Exempt[] = [];
     let capSpan = "";
-    for (const c of m.cards) if (c.fullWidth && c.usePct < 60) found.push(use(name, c.card));
+    const named = (c: { card: string; classes: string[] }) => exempt.find((e) => e.page === name && e.cls && c.classes.includes(e.cls))?.card ?? c.card;
+    for (const c of m.cards) if (c.fullWidth && c.usePct < 60) found.push(use(name, named(c)));
     if (m.span < m.area * 0.95) found.push(span(name));
     else {
       // decision 9: on a large screen too the page fills the capped content width (1576 px at 1920),

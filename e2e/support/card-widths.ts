@@ -9,6 +9,7 @@ import type { Page } from "@playwright/test";
  */
 export interface CardWidth {
   card: string; // heading text, else aria-label, id or class
+  classes: string[]; // the card element's own classes (a stable handle when the name holds run data)
   width: number;
   area: number; // the page's content area (main without padding)
   fullWidth: boolean; // takes at least 95 % of the area
@@ -100,7 +101,7 @@ export async function measureCards(page: Page): Promise<PageWidth> {
       [el.style.width, el.style.maxWidth, el.style.justifySelf, el.style.alignSelf] = old;
       const maxContentPct = Math.round(Math.min(1, mc / r.width) * 100);
       const inkPct = Math.round(Math.min(1, Math.max(0, ink - innerL) / innerW) * 100);
-      return { card: label(c), width: Math.round(r.width), area: Math.round(area), fullWidth: r.width >= area * 0.95, maxContentPct, inkPct, multiColumn: multi, usePct: multi ? Math.max(maxContentPct, inkPct) : maxContentPct };
+      return { card: label(c), classes: [...c.classList], width: Math.round(r.width), area: Math.round(area), fullWidth: r.width >= area * 0.95, maxContentPct, inkPct, multiColumn: multi, usePct: multi ? Math.max(maxContentPct, inkPct) : maxContentPct };
     });
     return { cards: out, area: Math.round(area), left: Math.round(minL - areaL), span: Math.round(maxR - minL) };
   }, CARD_SEL);
