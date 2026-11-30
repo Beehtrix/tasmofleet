@@ -804,14 +804,17 @@ func Redacted(cmd string) string {
 }
 
 // ConfirmText is the text of cmd that the console's confirmation shows before it is sent (#1329): the canonical
-// command, so the person sees the value that is about to go out, with a pasted login (user:pass@) scrubbed as in
-// Redacted. The argument shows as "Name ***" when it is or may be a secret: the verdict is Redact (SecretName of the
-// name, a file transfer), a Template runs commands (TemplateRunsCommands), or mayHoldSecret finds a secret word or
-// decoded text in it. That rule holds for every command, because Rule, Json, Publish, Br, Script, If and the like
+// command, so the person sees the value that is about to go out. The argument shows as "Name ***" when it is or may
+// be a secret: the verdict is Redact (SecretName of the name, a file transfer), a Template runs commands
+// (TemplateRunsCommands), mayHoldSecret finds a secret word or decoded text in it, or it holds a login the scrub of
+// Redacted would mask (user:pass@, WebSend [host,user:pass]): the scrub cannot tell where a password with @ or ] in
+// it ends, so a scrubbed argument is masked whole. That rule holds for every command, because Rule, Json, Publish, Br, Script, If and the like
 // carry commands or text. A Backlog is judged part by part as the device runs each part (stripBacklogPrefix); it
 // shows as sent when no part is masked, otherwise part by part with the secret parts masked. A malformed line gives
 // RejectedText. Text a script or rule builds at run time (string building in Berry or Script, %varN% or %memN% in a
-// rule) cannot be judged by its text: the person typed it in this same session and sees only that.
+// rule) cannot be judged by its text, and neither can a token in a URL path that matches no pattern (a Telegram
+// bot token in a WebQuery): the person typed it in this same session and sees only that, and the text is never
+// logged.
 //
 // It is for that confirmation only and never feeds a log, the audit or the console history: those take Redacted.
 func ConfirmText(cmd string) string {
@@ -843,10 +846,9 @@ func ConfirmText(cmd string) string {
 		}
 		return p.name + " " + strings.Join(parts, "; ")
 	}
-	if v.Redact || TemplateRunsCommands(cmd) || mayHoldSecret(p.args) {
+	if v.Redact || TemplateRunsCommands(cmd) || mayHoldSecret(p.args) || scrubText(p.args) != p.args {
 		return p.name + " " + mask
 	}
-	p.args = scrubText(p.args)
 	return p.canonical()
 }
 
@@ -869,7 +871,7 @@ func mayHoldSecret(args string) bool {
 		func(r rune) bool { return !alnum(r) && r != '_' && r != '-' },
 	} {
 		for _, w := range strings.FieldsFunc(args, split) {
-			if SecretName(w) {
+			if SecretName(w) || SecretName(stripBacklogPrefix(w)) { // BacklogWifiTest1 runs as WifiTest1
 				return true
 			}
 		}

@@ -1208,9 +1208,9 @@ func TestConfirmTextShowsWhatIsSentUnlessItMayHoldASecret(t *testing.T) {
 		{"MqttPassword", "MqttPassword", "MqttPassword"}, // bare: no value to show or hide
 		// A rule variable is no escape: %value% is shown (the value is built at run time, a named gap).
 		{"Rule1 ON Power1#State DO Var1 %value% ENDON", "Rule1 ON Power1#State DO Var1 %value% ENDON", "Rule1 ***"},
-		// Scrubbed: a pasted login never shows, the rest of the address does.
-		{"MqttHost u:p@h", "MqttHost ***@h", "MqttHost ***"},
-		{"OtaUrl http://u:p@h/fw.bin", "OtaUrl http://***@h/fw.bin", "OtaUrl ***"},
+		// Masked whole: a pasted login, since the scrub cannot tell where a password with @ or ] in it ends.
+		{"MqttHost u:p@h", "MqttHost ***", "MqttHost ***"},
+		{"OtaUrl http://u:p@h/fw.bin", "OtaUrl ***", "OtaUrl ***"},
 		// Masked: a secret command.
 		{"MqttPassword hunter2", "MqttPassword ***", "MqttPassword ***"},
 		{"WebPassword hunter2", "WebPassword ***", "WebPassword ***"},
@@ -1249,6 +1249,34 @@ func TestConfirmTextShowsWhatIsSentUnlessItMayHoldASecret(t *testing.T) {
 		}
 		if got := Redacted(tc.cmd); got != tc.redacted {
 			t.Errorf("Redacted(%q) = %q, want %q unchanged (the log rule is not the confirmation's)", tc.cmd, got, tc.redacted)
+		}
+	}
+}
+
+// Why (security check on #1329): the confirmation must never show a secret the person pasted, even in a spelling
+// the plain word check misses. A word with "Backlog" glued in front runs as the command after it (Tasmota strips
+// the prefix), so BacklogWifiTest1 inside a Rule or Json is WifiTest1 and its argument is a password. And the
+// login scrub guesses where user:pass@ ends: a password holding @ or ] leaves its tail visible, so a scrubbed
+// argument shows whole as "Name ***" instead (fail closed).
+func TestConfirmTextHidesSecretsTheScrubOrWordCheckWouldMiss(t *testing.T) {
+	for _, tc := range []struct{ cmd, secret string }{
+		{"Backlog Restart 99; Rule1 ON System#Boot DO Backlog BacklogWifiTest1 MyNet+hunter2 ENDON", "hunter2"},
+		{`Json {"Backlog":"BacklogWifiTest1 a+b"}`, "a+b"},
+		{"OtaUrl http://admin:p@ss@ota.lan/fw.bin", "ss@"},
+		{"MqttHost alice:se@cret@broker.lan", "cret"},
+		{"WebSend [10.0.0.5:80,admin:hun]ter] /cm?cmnd=Power", "ter]"},
+	} {
+		if got := ConfirmText(tc.cmd); strings.Contains(got, tc.secret) {
+			t.Errorf("ConfirmText(%q) = %q, shows the secret %q", tc.cmd, got, tc.secret)
+		}
+	}
+	for cmd, want := range map[string]string{
+		"OtaUrl http://admin:p@ss@ota.lan/fw.bin":            "OtaUrl ***",
+		"MqttHost alice:se@cret@broker.lan":                  "MqttHost ***",
+		"WebSend [10.0.0.5:80,admin:hun]ter] /cm?cmnd=Power": "WebSend ***",
+	} {
+		if got := ConfirmText(cmd); got != want {
+			t.Errorf("ConfirmText(%q) = %q, want %q", cmd, got, want)
 		}
 	}
 }
