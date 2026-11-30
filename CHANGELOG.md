@@ -4,6 +4,20 @@ All notable changes. Breaking changes are marked **breaking**. tasmofleet has no
 compatibility shims (see CLAUDE.md), so read this before upgrading. Database migrations
 always upgrade automatically.
 
+## 0.50.2 "Sambro Island" (2026-11-30)
+
+### Added
+
+- **Simple mode, a lighter TasmoFleet for everyday use, switched with one button under Settings, General.** Simple and Full mode (#1051): Simple hides Policy, TasmoFleet backup, the Audit log, the Sign-in and Advanced settings tabs, the Roles card of Users and the policy words on the dashboard, the device list and the device page; Full shows everything. The mode only hides: every page still opens by its address and every check (update locks, the chip-family check, CSRF, sign-in, secret masking) works the same. A new installation starts in Simple when its setup is finished; an upgraded one stays in Full. The Mode card at the top of Settings, General switches at once, and `TASMOFLEET_UI_MODE` (`simple` or `full`) fixes the mode instead. Reset settings brings Full back.
+
+### Fixed
+
+- **A setting that is not a number, a duration, a network list or true/false now says what to enter.** Settings (#1357): a value that does not parse is refused with a plain sentence next to the field and in the start-up error of an environment variable ("Enter a whole number, such as 5.", "Enter a duration such as 720h (30 days).", "10.0.0.300/24 is not a network. Enter networks such as 192.168.1.0/24, separated by commas.", "Enter true or false."), no longer with the text of the Go parser (`time: invalid duration "abc"`). A days field (audit retention, backup minimum age) says "Enter a whole number of days, such as 30."
+- **After a refused save, the Settings page still shows your unsaved changes.** Settings (#1358): the save bar compared a field with what the page loaded with, and after a refused save the page loads with the rejected value, so it read "No unsaved changes" with no dot on the tab and no warning on leaving. The server now draws the stored value next to every field (the broker host, port and TLS too) and the bar compares with it: a refused edit stays unsaved, leaving asks, and Discard shows what is stored.
+- The audit log says what happened in words (#1359): an SSO sign-in reads "Signed in as admin", a changed role "Role is now operator" or "Role changed to operator", a new account "Added as admin", and an edited device "Changed the name and the tags" instead of the field names ("Nothing changed" when a save changed nothing); the log still never shows old or new values.
+- **Cancelling an update while TasmoFleet sets the OTA URL no longer flashes the device** A cancel pressed while an update job was still setting the device's OTA URL, or checking the image for a push, no longer sends `Upgrade 1` or uploads the image afterwards (#1360): the job ends cancelled with "cancelled before the update was sent, nothing was flashed". A push through safeboot that is cancelled while the device switches into safeboot is not uploaded either, and the device is switched back to its app as before. A cancel after the update was sent still lets the device finish the stage.
+- **A password or secret typed again for a new broker, sign-in provider, webhook or mail server is used there** A stored secret typed again with its old value in the same save that changes its target (#1361) is now stored for the new target: before, the MQTT password typed again next to a new broker address (likewise the client secret with a new sign-in provider address, the webhook secret with a new webhook address, the mail password with a new mail server or user) was dropped without a hint, so the new broker was used without a password, the webhook without its secret and the mail server without a login, and after a restart the page asked for it again. The audit log lists the secret as changed, masked.
+
 ## 0.50.1 "Sambro Island" (2026-11-30)
 
 ### Changed
