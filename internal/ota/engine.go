@@ -1277,6 +1277,11 @@ func (e *Engine) exec(ctx context.Context, j model.Job, a Action) Event {
 		}
 		return ev
 	case ActUpgrade:
+		if j.CancelRequested {
+			// Cancelled before the Upgrade or the upload was sent (the cancel waited while the OtaUrl
+			// step or the safeboot probe ran): nothing reached the device, so send nothing (#1360).
+			return Event{Kind: EvCommandFailed, NotFlashed: true, Err: "cancelled by the user"}
+		}
 		art, u, err := e.stageArtifact(cctx, j)
 		if err != nil {
 			return failEvent(err)

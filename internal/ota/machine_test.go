@@ -1244,6 +1244,45 @@ func TestStepUpgradeIssuedPush(t *testing.T) {
 	})
 }
 
+// Why: the engine reports a cancel that it took before the Upgrade or the upload went out as a
+// command that certainly did nothing (NotFlashed). Nothing was flashed, so the job ends cancelled
+// (the user's choice), not failed; a device refusal without a cancel stays a failure, and a device
+// in safeboot is always brought back first (#1360).
+func TestStepUpgradeIssuedCancelledBeforeTheSend(t *testing.T) {
+	notSent := Event{Kind: EvCommandFailed, NotFlashed: true, Err: "cancelled by the user"}
+	pull := withCancel(job(model.JobUpgradeIssued, model.StageFinal))
+	push := withCancel(job(model.JobUpgradeIssued, model.StageFinal))
+	push.Delivery = model.DeliveryPush
+	runRows(t, []row{
+		{
+			name: "pull/cancel before Upgrade ends cancelled", in: pull, ev: notSent,
+			state: model.JobCancelled, actions: []ActionKind{ActNotify},
+			check: func(t *testing.T, j model.Job, _ []Action) {
+				wantErrContains(t, j, "cancelled before the update was sent, nothing was flashed")
+			},
+		},
+		{
+			name: "push/cancel before the upload ends cancelled", in: push, ev: notSent,
+			state: model.JobCancelled, actions: []ActionKind{ActNotify},
+		},
+		{
+			name: "refusal without a cancel stays failed", in: job(model.JobUpgradeIssued, model.StageFinal),
+			ev:    Event{Kind: EvCommandFailed, NotFlashed: true, Err: "upload: tasmota: device refused the upload: Not enough space"},
+			state: model.JobFailed, actions: []ActionKind{ActNotify},
+			check: func(t *testing.T, j model.Job, _ []Action) {
+				wantErrContains(t, j, "upload refused, nothing was flashed")
+			},
+		},
+		{
+			name: "via safeboot/cancel before the upload recovers the device", in: withCancel(sbJob(model.JobUpgradeIssued)), ev: notSent,
+			state: model.JobSafebootRecover, actions: []ActionKind{ActProbe},
+			check: func(t *testing.T, j model.Job, _ []Action) {
+				wantErrContains(t, j, "cancelled before the upload was sent")
+			},
+		},
+	})
+}
+
 // Why: the store reads every time back in UTC, but the person planned "03:00" on the server's clock and every
 // other time of the app reads on it. A start time in a text (refusal, not started, start detail) must read
 // 03:00 for a 03:00 plan, not the UTC hour. (Where TZ is UTC both are the same and this cannot fail.)

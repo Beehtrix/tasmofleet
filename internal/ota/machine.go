@@ -455,9 +455,19 @@ func stepUpgradeIssued(j model.Job, ev Event, now time.Time, cfg Config) (model.
 		}
 		return pushUploaded(j, now, cfg), probeLater(cfg)
 	case EvCommandFailed:
+		// CancelRequested meets NotFlashed only when the engine itself stopped the send for a cancel
+		// (exec, ActUpgrade): a refusal by the device is applied before a cancel that queued behind
+		// it, so a refusal still ends failed. This is not "a cancel wins over a refusal".
 		if ev.NotFlashed && j.ViaSafeboot {
 			// Nothing was flashed, but the device sits in safeboot: bring it back.
-			return toSafebootRecover(j, now, cfg, withErr("upload refused, nothing was flashed", ev.Err), ev.Addr)
+			reason := withErr("upload refused, nothing was flashed", ev.Err)
+			if j.CancelRequested {
+				reason = "cancelled before the upload was sent"
+			}
+			return toSafebootRecover(j, now, cfg, reason, ev.Addr)
+		}
+		if ev.NotFlashed && j.CancelRequested {
+			return cancelled(j, now, "cancelled before the update was sent, nothing was flashed")
 		}
 		if ev.NotFlashed {
 			// The device refused the image and keeps running: no reboot
