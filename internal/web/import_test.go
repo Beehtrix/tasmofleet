@@ -167,7 +167,7 @@ func TestImportNeedsNoStepUp(t *testing.T) {
 		e, inv := importEnv(t)
 		hdr := map[string]string{"X-Test-Method": m}
 		c, body := e.uploadAs(t, "admin", hdr, part{"devices_csv", "devices.csv", "text/csv", importCSV})
-		if c != 200 || !strings.Contains(body, "</span> 2 create</span>") {
+		if c != 200 || !strings.Contains(body, "</span> 2 new</span>") {
 			t.Fatalf("%s: upload %d %s", m, c, body)
 		}
 		r, _ := e.do(t, "POST", "/import/tasmoadmin/apply", "admin", map[string][]string{"plan": {planToken(t, body)}}, "X-Test-Method", m)
@@ -190,7 +190,7 @@ func TestImportNeedsNoStepUp(t *testing.T) {
 func TestImportPlanThenApply(t *testing.T) {
 	e, inv := importEnv(t)
 	c, body := e.upload(t, "admin", part{"devices_csv", "devices.csv", "text/csv", importCSV})
-	if c != 200 || !strings.Contains(body, "</span> 2 create</span>") || len(inv.upserts) != 0 {
+	if c != 200 || !strings.Contains(body, "</span> 2 new</span>") || len(inv.upserts) != 0 {
 		t.Fatalf("plan: %d %s (writes=%d)", c, body, len(inv.upserts))
 	}
 	i := strings.Index(body, `name="plan" value="`)
@@ -199,7 +199,7 @@ func TestImportPlanThenApply(t *testing.T) {
 	}
 	token := strings.SplitN(body[i+len(`name="plan" value="`):], `"`, 2)[0]
 	r, out := e.do(t, "POST", "/import/tasmoadmin/apply", "admin", map[string][]string{"plan": {token}})
-	if r.StatusCode != 200 || len(inv.upserts) != 2 || !strings.Contains(out, "2 devices created") {
+	if r.StatusCode != 200 || len(inv.upserts) != 2 || !strings.Contains(out, "2 devices added") {
 		t.Fatalf("apply: %d %s", r.StatusCode, out)
 	}
 	if r, _ := e.do(t, "POST", "/import/tasmoadmin/apply", "admin", map[string][]string{"plan": {token}}); r.StatusCode != 410 || len(inv.upserts) != 2 {
@@ -341,4 +341,46 @@ func (p *importPlans) size() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return len(p.m)
+}
+
+// Why (#1130, A3-011): the plan and the result rows sat in the import card, a third of the page wide, and a long name was
+// clipped. They now go to #import-res in a section below the cards; every answer sends it out of band beside the new
+// card body, an error answer sends it empty (a plan that is gone must not stay on the page), and #import-out itself is
+// never sent: as a second top-level element of the answer it would replace the card body.
+func TestImportAnswersFillTheFullWidthSectionOutOfBand(t *testing.T) {
+	e, _ := importEnv(t)
+	_, page := e.do(t, "GET", "/devices/new", "admin", nil)
+	card := between(page, `id="card-import"`, `id="import-out"`)
+	if card == "" || strings.Contains(card, "add-plan") {
+		t.Fatalf("the full-width section must come after the import card: %.300s", page)
+	}
+	if !strings.Contains(page, `<div id="import-out" class="add-out"><div id="import-res" class="add-res"></div></div>`) {
+		t.Errorf("the page has no empty section for the plan, or it is a live region that would read every row: %s", between(page, `id="import-out"`, "</main>"))
+	}
+
+	_, up := e.upload(t, "admin", part{"devices_csv", "devices.csv", "text/csv", importCSV})
+	if !strings.Contains(up, `<div id="import-res" class="add-res" hx-swap-oob="true">`) || !strings.Contains(up, "Import plan") || strings.Contains(up, `id="import-out"`) {
+		t.Errorf("the plan must come out of band, without the live region itself: %s", up)
+	}
+	if main := up[:strings.Index(up, `id="import-res"`)]; strings.Contains(main, "add-plan") || !strings.Contains(main, `id="import"`) {
+		t.Errorf("the card body comes first and holds no plan: %s", main)
+	} else if !strings.Contains(visibleText(main), "Plan ready: 2 new, 0 matched, 0 not imported. It is below the cards.") || !strings.Contains(main, `role="status"`) {
+		t.Errorf("the card must announce the plan in one status line, as the section is no live region: %s", visibleText(main))
+	}
+
+	_, done := e.do(t, "POST", "/import/tasmoadmin/apply", "admin", map[string][]string{"plan": {planToken(t, up)}})
+	if !strings.Contains(done, "Import finished.") || !strings.Contains(done[strings.Index(done, `id="import-res"`):], `<section class="add-plan add-result"`) {
+		t.Errorf("the result rows must come out of band: %s", done)
+	}
+	if !strings.Contains(done, `<h2 id="imp-res-h">Import result</h2>`) || !strings.Contains(done, `aria-labelledby="imp-res-h"`) {
+		t.Errorf("the result section, detached from the card, needs the heading the plan has: %s", done)
+	}
+	if strings.Contains(done, `name="plan"`) {
+		t.Errorf("an applied plan must not stay on the page: %s", done)
+	}
+
+	r, gone := e.do(t, "POST", "/import/tasmoadmin/apply", "admin", map[string][]string{"plan": {"expired"}})
+	if r.StatusCode != 410 || !strings.Contains(gone, `<div id="import-res" class="add-res" hx-swap-oob="true"></div>`) || strings.Contains(gone, "add-plan") {
+		t.Errorf("a refused answer must empty the section: %d %s", r.StatusCode, gone)
+	}
 }

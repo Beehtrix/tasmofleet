@@ -92,8 +92,8 @@ func TestDeviceListSaysWhichUpdateAndWhatDiffers(t *testing.T) {
 }
 
 // Why: "Reject" in danger red made a normal outcome of a CSV (an address outside the device networks) look like a
-// failure, and the three plan badges were a word plus a colour. Reject is a warning and every badge of the plan, its
-// counts and its rows, carries a glyph beside the word. A failed device after Apply stays danger.
+// failure, and the three plan badges were a word plus a colour. "Not imported" is a warning and every badge of the plan,
+// its counts and its rows, carries a glyph beside the words. A failed device after Apply stays danger.
 func TestImportPlanRejectIsWarnWithWordAndMark(t *testing.T) {
 	v := planView(importer.Plan{
 		Rows: []importer.Row{
@@ -103,25 +103,61 @@ func TestImportPlanRejectIsWarnWithWordAndMark(t *testing.T) {
 		},
 	})
 	var b bytes.Buffer
-	if err := importBodyPart(importBody{Base: "/tf", Plan: v}).Render(context.Background(), &b); err != nil {
+	if err := importRes(importBody{Base: "/tf", Plan: v}, false).Render(context.Background(), &b); err != nil {
 		t.Fatal(err)
 	}
 	page := b.String()
 	if strings.Contains(page, "t-danger") {
 		t.Errorf("a rejected row is user input, not a failure: no danger badge expected:\n%s", between(page, `class="add-plan"`, "</section>"))
 	}
-	for _, word := range []string{"Create", "Merge", "Reject", "1 create", "1 merge", "1 reject"} {
+	for _, word := range []string{"New", "Matched an existing device", "Not imported", "1 new", "1 matched", "1 not imported"} {
 		re := regexp.MustCompile(`<span class="bdg t-(?:ok|accent|warn)"><span class="bdg-mark" aria-hidden="true">[^<]+</span> ` + word + `</span>`)
 		if !re.MatchString(page) {
-			t.Errorf("the %q badge has no glyph beside its word", word)
+			t.Errorf("the %q badge has no glyph beside its words", word)
 		}
 	}
-	if !regexp.MustCompile(`class="bdg t-warn"><span class="bdg-mark" aria-hidden="true">[^<]+</span> Reject<`).MatchString(page) {
-		t.Error("Reject is not a warn badge")
+	if !regexp.MustCompile(`class="bdg t-warn"><span class="bdg-mark" aria-hidden="true">[^<]+</span> Not imported<`).MatchString(page) {
+		t.Error("Not imported is not a warn badge")
 	}
 	rep := reportView(importer.Report{Lines: []importer.Line{{Name: "x", Status: "failed"}, {Name: "y", Status: "skipped"}}})
 	if rep.Rows[0].Tone != ui.ToneDanger || rep.Rows[1].Tone != ui.ToneWarn {
-		t.Errorf("after Apply Failed stays danger and Rejected is warn: %+v", rep.Rows)
+		t.Errorf("after Apply Failed stays danger and Not imported is warn: %+v", rep.Rows)
+	}
+}
+
+// Why (#1130, A3-012): the plan and the result spoke in the importer's words ("merged", "rows rejected", "not probed",
+// "Merge", "Create") that say nothing to the person who ran the import, and a skipped row pointed to "row 1", a CSV line
+// the page never shows. The badges, the counts and the summary use the three words of the decision, and a plain
+// sentence says what did not answer.
+func TestImportWordsAreThePersonsNotTheImporters(t *testing.T) {
+	var b bytes.Buffer
+	plan := planView(importer.Plan{Rows: []importer.Row{
+		{Device: model.Device{Name: "a", Address: "10.0.0.1"}, Action: importer.ActionCreate},
+		{Device: model.Device{Name: "b", Address: "10.0.0.2"}, Action: importer.ActionMerge, Reason: "address matches Kitchen Plug"},
+		{Device: model.Device{Name: "c", Address: "10.0.0.2"}, Action: importer.ActionSkip, Reason: "same address as b"},
+	}})
+	if err := importRes(importBody{Base: "/tf", Plan: plan}, false).Render(context.Background(), &b); err != nil {
+		t.Fatal(err)
+	}
+	rep := reportView(importer.Report{Created: 4, Updated: 2, Skipped: 2, Unprobed: 3, Lines: []importer.Line{
+		{Name: "a", Status: "created"}, {Name: "b", Status: "updated"}, {Name: "c", Status: "skipped", Detail: "same address as b"},
+	}})
+	if want := "4 devices added, 2 existing devices matched, 2 rows not imported and 3 did not answer yet."; rep.Summary != want {
+		t.Errorf("summary %q, want %q", rep.Summary, want)
+	}
+	if err := importRes(importBody{Base: "/tf", Report: rep}, false).Render(context.Background(), &b); err != nil {
+		t.Fatal(err)
+	}
+	seen := visibleText(b.String())
+	for _, want := range []string{"New", "Matched an existing device", "Not imported", "Updated the existing device"} {
+		if !strings.Contains(seen, want) {
+			t.Errorf("the page lacks %q: %s", want, seen)
+		}
+	}
+	for _, gone := range []string{"merged", "Merge", "Create", "Reject", "rejected", "not probed", "row 1", "New device"} {
+		if strings.Contains(seen+" "+rep.Summary, gone) {
+			t.Errorf("the importer's word %q is back", gone)
+		}
 	}
 }
 

@@ -50,6 +50,9 @@ templ addPageView(p addPage) {
 			}
 		}
 	}
+	if p.Import != nil {
+		@importOut(importBody{})
+	}
 }
 
 // addBox is one box of the Add page: a card of the column-stack grid with a title (and the count of
@@ -105,17 +108,25 @@ templ addManualForm(f addManualView) {
 			</div>
 		}
 		@ui.Field(ui.FieldData{Label: "IP address or hostname", Name: "address", Value: f.Device.Address, Mono: true, Wide: true,
-			Autocomplete: "off", Error: f.FieldError("address")})
-		<label class="ufield">
-			<span class="ufield-label">Web user</span>
-			<input value="admin" readonly class="mono" aria-describedby="add-user-help"/>
-			<span class="ufield-help" id="add-user-help">Tasmota’s web user is always admin.</span>
-		</label>
+			Help: "For example 192.168.1.80 or plug.local", Autocomplete: "off", Error: f.FieldError("address")})
+		if f.Device.HTTPUser == "" {
+			<div class="ufield add-user">
+				<span class="ufield-label">Web user</span>
+				<span class="sf-ro mono">admin</span>
+			</div>
+		}
 		@ui.Field(ui.FieldData{Label: "Web password", Name: "http_password", Type: "password", Autocomplete: "new-password",
-			Placeholder: f.PasswordPlaceholder(), Help: f.PasswordHelp(), Error: f.FieldError("http_password"), Autofocus: f.NeedPassword})
+			Help: f.PasswordHelp(), Error: f.FieldError("http_password"), Autofocus: f.NeedPassword})
 		if f.HasDefault && f.Prefill == nil {
 			<input type="hidden" name="use_default_password" value="1"/>
 		}
+		<details class="add-login" open?={ f.Device.HTTPUser != "" }>
+			<summary>Use other login</summary>
+			<div class="add-login-body">
+				@ui.Field(ui.FieldData{Label: "Web user", Name: "http_user", Value: f.Device.HTTPUser, Mono: true, Autocomplete: "off",
+					Help: "Only if you changed the web user on the device."})
+			</div>
+		</details>
 		<details class="add-more" open?={ f.MoreOpen() }>
 			<summary>More options</summary>
 			<div class="add-more-grid">
@@ -887,8 +898,8 @@ templ scanRowActs(b scanBodyView, r scanRow) {
 
 // ---- Import from TasmoAdmin ----
 
-// importBodyPart is the drop zone and the plan or result below it; the upload and Apply answer
-// with a new one (hx-target="#import").
+// importBodyPart is the drop zone with the error or the one-line result; the upload and Apply answer
+// with a new one (hx-target="#import"). The plan and the result rows are importOut.
 templ importBodyPart(b importBody) {
 	<div id="import" class="add-import" aria-live="polite">
 		if b.Report == nil {
@@ -927,6 +938,36 @@ templ importBodyPart(b importBody) {
 			@ui.Banner(ui.BannerData{Tone: ui.ToneDanger, Text: b.Error, Alert: true})
 		}
 		if b.Plan != nil {
+			<div class="add-note t-ok" role="status">
+				<span class="add-note-dot" aria-hidden="true"></span>
+				<span class="add-note-text"><b>Plan ready:</b> { strconv.Itoa(b.Plan.Create) } new, { strconv.Itoa(b.Plan.Merge) } matched, { strconv.Itoa(b.Plan.Reject) } not imported. It is below the cards.</span>
+			</div>
+		}
+		if b.Report != nil {
+			<div class="add-note t-ok" role="status">
+				<span class="add-note-dot" aria-hidden="true"></span>
+				<span class="add-note-text"><b>Import finished.</b> { b.Report.Summary }</span>
+			</div>
+		}
+	</div>
+}
+
+// importOut is the plan or the result of the import, in a full-width section below the cards: a row is
+// a badge and a name with the address and the reason under them, which the narrow import card could not
+// hold (a long name was clipped, #1130). #import-out stays in the page and is not a live region (a swap of the
+// whole plan would be read row by row; the card announces it with one line instead); #import-res
+// inside it is what every upload and Apply answer replaces out of band (oob), so a refused answer empties it
+// too and no stale plan stays.
+templ importOut(b importBody) {
+	<div id="import-out" class="add-out">
+		@importRes(b, false)
+	</div>
+}
+
+// importRes is the part of importOut that the answers replace (oob: sent out of band).
+templ importRes(b importBody, oob bool) {
+	<div id="import-res" class="add-res" if oob { hx-swap-oob="true" }>
+		if b.Plan != nil {
 			for _, w := range b.Plan.Warnings {
 				@ui.Banner(ui.BannerData{Tone: ui.ToneWarn, Text: w})
 			}
@@ -937,20 +978,20 @@ templ importBodyPart(b importBody) {
 				<div class="add-plan-head">
 					<h2 id="imp-plan-h">Import plan</h2>
 					<span class="add-plan-counts">
-						@ui.BadgeMark(ui.ToneOK, markCreate, strconv.Itoa(b.Plan.Create)+" create")
-						@ui.BadgeMark(ui.ToneAccent, markMerge, strconv.Itoa(b.Plan.Merge)+" merge")
-						@ui.BadgeMark(ui.ToneWarn, markReject, strconv.Itoa(b.Plan.Reject)+" reject")
+						@ui.BadgeMark(ui.ToneOK, markCreate, strconv.Itoa(b.Plan.Create)+" new")
+						@ui.BadgeMark(ui.ToneAccent, markMerge, strconv.Itoa(b.Plan.Merge)+" matched")
+						@ui.BadgeMark(ui.ToneWarn, markReject, strconv.Itoa(b.Plan.Reject)+" not imported")
 					</span>
 				</div>
 				for _, r := range b.Plan.Rows {
-					@importRowView(r, "add-impw")
+					@importRowView(r)
 				}
 				if b.Plan.CanApply() {
 					<form class="add-plan-foot" hx-post={ b.Base + "/import/tasmoadmin/apply" } hx-target="#import" hx-swap="outerHTML">
 						<input type="hidden" name="csrf" value={ b.CSRF }/>
 						<input type="hidden" name="plan" value={ b.Plan.Token }/>
 						<span class="add-t2">
-							Rejected rows aren’t imported. Fix them in TasmoAdmin and upload again.
+							Rows marked Not imported are skipped. Fix them in TasmoAdmin and upload again.
 							if b.Plan.Probe {
 								Devices are probed when you apply.
 							}
@@ -959,22 +1000,21 @@ templ importBodyPart(b importBody) {
 					</form>
 				} else {
 					<div class="add-plan-foot">
-						<span class="add-t2"><b>Nothing to import.</b> No row of devices.csv can be added or merged. Fix the files and check them again.</span>
+						<span class="add-t2"><b>Nothing to import.</b> No row of devices.csv can be added or matched. Fix the files and check them again.</span>
 					</div>
 				}
 			</section>
 		}
 		if b.Report != nil {
-			<div class="add-note t-ok" role="status">
-				<span class="add-note-dot" aria-hidden="true"></span>
-				<span class="add-note-text"><b>Import finished.</b> { b.Report.Summary }</span>
-			</div>
 			if b.Report.Hint != "" {
 				@ui.Banner(ui.BannerData{Tone: ui.ToneAccent, Text: b.Report.Hint})
 			}
-			<section class="add-plan add-result" aria-label="Import result">
+			<section class="add-plan add-result" aria-labelledby="imp-res-h">
+				<div class="add-plan-head">
+					<h2 id="imp-res-h">Import result</h2>
+				</div>
 				for _, r := range b.Report.Rows {
-					@importRowView(r, "add-impw add-impw-res")
+					@importRowView(r)
 				}
 			</section>
 			<div class="btn-row add-result-acts">
@@ -986,18 +1026,22 @@ templ importBodyPart(b importBody) {
 	</div>
 }
 
-templ importRowView(r importRow, badgeClass string) {
+// importRowView is one row of the plan or the result: the badge and the name on one line, the address and the
+// reason under them. Every piece wraps anywhere, so a long name or reason never leaves the section.
+templ importRowView(r importRow) {
 	<div class="add-improw">
-		<span class={ badgeClass }>
+		<div class="add-improw-top">
 			@ui.BadgeMark(r.Tone, r.Mark, r.Label)
-		</span>
-		<span class="add-improw-dev">
 			<span class="add-improw-name">{ r.Name }</span>
+		</div>
+		<div class="add-improw-sub">
 			if r.Address != "" {
 				<span class="add-improw-ip mono" data-visual-mask>{ r.Address }</span>
 			}
-		</span>
-		<span class="add-improw-why">{ r.Why }</span>
+			if r.Why != "" {
+				<span class="add-improw-why">{ r.Why }</span>
+			}
+		</div>
 	</div>
 }
 

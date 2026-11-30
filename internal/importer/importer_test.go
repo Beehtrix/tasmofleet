@@ -250,6 +250,21 @@ func TestApplyBoundsProbesAndKeepsUnreachable(t *testing.T) {
 	if inv.upserts[0].Name != "d1" || inv.upserts[0].MAC == "" {
 		t.Fatalf("imported name must win and the probe's MAC be kept: %+v", inv.upserts[0])
 	}
+	// Why (#1130, A3-012): the result page shows this text as the row's reason. It says what happened in the person's
+	// words: not the importer's "not probed", and not a claim about silence that a refusal or a wrong password disproves.
+	found := false
+	for _, l := range rep.Lines {
+		if l.Name != "d3" {
+			continue
+		}
+		found = true
+		if d := strings.ToLower(l.Detail); strings.Contains(d, "not probed") || strings.Contains(d, "did not answer") {
+			t.Errorf("the unanswered row says %q, want one plain sentence without the importer's word", l.Detail)
+		}
+	}
+	if !found {
+		t.Fatal("no line for d3")
+	}
 	if len(au.events) != 1 || au.events[0].Action != "import.tasmoadmin" || au.events[0].Actor != "admin" {
 		t.Fatalf("one summary audit event expected: %+v", au.events)
 	}
@@ -384,12 +399,51 @@ func TestPlanSkipsAddressesTheInventoryRefuses(t *testing.T) {
 	}
 }
 
+// Why (#1130): a skipped row said "same address as row 1", a CSV line number the plan never shows. The reason names
+// the device of the other row, the only thing the person can see on the page, for an address and for a topic.
+func TestPlanSaysWhichDeviceASkippedRowDuplicates(t *testing.T) {
+	im := New(Options{Inventory: &fakeInv{}})
+	csv := `1,"Attic Plug",172.31.13.5,,,bulb_1,1,1,0,0,1,80,"Attic Plug",0,attic,0` + "\n" +
+		`2,"Attic copy",172.31.13.5,,,bulb_1,1,1,0,0,1,80,"Attic copy",0,other,0` + "\n" +
+		`3,"Shed Light",172.31.13.6,,,bulb_1,1,1,0,0,1,80,"Shed Light",0,shed,0` + "\n" +
+		`4,"Shed twin",172.31.13.7,,,bulb_1,1,1,0,0,1,80,"Shed twin",0,shed,0` + "\n"
+	p, err := im.Plan(context.Background(), rd(csv), nil, nil, false)
+	if err != nil || len(p.Rows) != 4 {
+		t.Fatalf("plan: %v %+v", err, p.Rows)
+	}
+	if got := p.Rows[1].Reason; p.Rows[1].Action != ActionSkip || got != "same address as Attic Plug" {
+		t.Errorf("a repeated address says %q (%s)", got, p.Rows[1].Action)
+	}
+	if got := p.Rows[3].Reason; p.Rows[3].Action != ActionSkip || got != "same topic as Shed Light" {
+		t.Errorf("a repeated topic says %q (%s)", got, p.Rows[3].Action)
+	}
+}
+
 // Why (#659): the import report names a device whose HTTP API is off in the one wording (name and fix) that the tile,
 // the buttons and the refusals use, not a text of its own that says only half of it.
 func TestProbeProblemNamesTheHTTPAPIOff(t *testing.T) {
 	got := probeProblem(fmt.Errorf("probe: %w", tasmota.ErrHTTPAPIRefused))
 	if got != tasmota.APIOffName+". "+tasmota.APIOffFix {
 		t.Errorf("got %q", got)
+	}
+}
+
+// Why (#1130): the device answered with a request for a web password, so the row must not say it did not answer;
+// a TasmoAdmin import without the right password key lands here, and waiting would not change it.
+func TestProbeProblemDoesNotClaimSilenceWhenTheDeviceAnswered(t *testing.T) {
+	cases := map[string]struct {
+		err  error
+		want string
+	}{
+		"password asked":  {tasmota.ErrAuth, "The device asked for a web password."},
+		"unreadable":      {tasmota.ErrBadResponse, "The answer could not be read as a Tasmota device."},
+		"outside network": {tasmota.ErrForbiddenAddr, "The address is outside the configured device networks."},
+		"silence":         {tasmota.ErrUnreachable, "No device answered at this address."},
+	}
+	for name, c := range cases {
+		if got := probeProblem(fmt.Errorf("probe: %w", c.err)); got != c.want {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
 	}
 }
 

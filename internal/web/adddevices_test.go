@@ -422,7 +422,7 @@ func TestImportPlanSkipsRefusedRowsAndCountsRejectedLines(t *testing.T) {
 	if c != 200 {
 		t.Fatalf("status %d: %s", c, body)
 	}
-	for _, want := range []string{"</span> 1 create</span>", "</span> 0 merge</span>", "</span> 2 reject</span>"} {
+	for _, want := range []string{"</span> 1 new</span>", "</span> 0 matched</span>", "</span> 2 not imported</span>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("summary lacks %q: %s", want, body)
 		}
@@ -443,7 +443,7 @@ func TestImportPlanCountsOnlyRejectedLinesAsSkipped(t *testing.T) {
 	e, _ := checkingImportEnv(t)
 	csv := `1,"lamp",10.0.0.9,,,bulb_1,1,1,0,0,1,99999,"lamp",0,lamp,0` + "\n"
 	_, body := e.upload(t, "admin", part{"devices_csv", "devices.csv", "text/csv", csv})
-	if !strings.Contains(body, "</span> 1 create</span>") || !strings.Contains(body, "</span> 0 reject</span>") {
+	if !strings.Contains(body, "</span> 1 new</span>") || !strings.Contains(body, "</span> 0 not imported</span>") {
 		t.Errorf("a warning on a planned row is not a rejected row: %s", body)
 	}
 	if !strings.Contains(body, "Unusable port") {
@@ -463,10 +463,10 @@ func TestImportPlanCountsLinesAndNotesProblemsOnTheKeptRows(t *testing.T) {
 		fmt.Fprintf(&csv, "%d,\"d%d\",10.%d.%d.1,admin,%s,bulb_1,1,1,0,0,1,99999,\"d%d\",0,t%d,0\n", i, i, i/250, i%250, enc, i, i)
 	}
 	c, body := e.upload(t, "admin", part{"devices_csv", "devices.csv", "text/csv", csv.String()})
-	if c != 200 || !strings.Contains(body, "</span> 1000 create</span>") || !strings.Contains(body, "</span> 0 reject</span>") {
+	if c != 200 || !strings.Contains(body, "</span> 1000 new</span>") || !strings.Contains(body, "</span> 0 not imported</span>") {
 		t.Fatalf("%d: counts: %.1500s", c, body)
 	}
-	if strings.Contains(body, "more lines with errors") || strings.Contains(body, ">Reject<") {
+	if strings.Contains(body, "more lines with errors") || strings.Contains(body, "</span> Not imported</span>") {
 		t.Error("a kept row is not a rejection: the plan has a Reject row for warnings")
 	}
 	if n := strings.Count(body, "Unusable port, using 80"); n != 1000 {
@@ -548,7 +548,7 @@ func TestImportChooserSortsFilesByName(t *testing.T) {
 	}
 	csv := `1,"lamp",10.0.0.9,,,bulb_1,1,1,0,0,1,80,"lamp",0,lamp,0` + "\n"
 	c, body := e.upload(t, "admin", part{"files", "devices.csv", "text/csv", csv})
-	if c != 200 || !strings.Contains(body, "</span> 1 create</span>") || !strings.Contains(body, "<b>devices.csv</b> uploaded from TasmoAdmin") {
+	if c != 200 || !strings.Contains(body, "</span> 1 new</span>") || !strings.Contains(body, "<b>devices.csv</b> uploaded from TasmoAdmin") {
 		t.Errorf("a chosen devices.csv is not used: %d %s", c, body)
 	}
 	if c, _ := e.upload(t, "admin", part{"files", "a.csv", "text/csv", csv}, part{"files", "b.csv", "text/csv", csv}); c != 400 {
@@ -706,8 +706,11 @@ func TestAddFromDiscoveryPrefillsWithoutTheDefaultPassword(t *testing.T) {
 	}
 	_, plain := e.do(t, "GET", "/devices/new", "admin", nil)
 	plain = plain[strings.Index(plain, `<form class="add-manual"`):]
-	if !strings.Contains(plain, `name="use_default_password" value="1"`) || !strings.Contains(plain, "Prefilled from Settings → Network &amp; discovery.") {
+	if !strings.Contains(plain, `name="use_default_password" value="1"`) || !strings.Contains(plain, "Uses the default device password") {
 		t.Error("a typed address keeps the default password (N20)")
+	}
+	if strings.Contains(plain, "••") || strings.Contains(plain, "Prefilled from Settings") {
+		t.Error("the default password is not on the page, so the field must not show dots or claim to be prefilled (#1130)")
 	}
 	form := url.Values{"address": {"10.0.0.50"}, "prefilled": {"MQTT discovery"}, "use_default_password": {"1"}, "skip_probe": {"1"}}
 	if r, _ := e.do(t, "POST", "/devices/new", "admin", form); r.StatusCode != 303 || e.inv.last.HTTPPassword != "" {
@@ -1245,5 +1248,57 @@ func TestOneSentenceForIgnoredAndForDiscoveryOff(t *testing.T) {
 	}
 	if !strings.Contains(body, "Nothing new yet. Scan your network below.") {
 		t.Error("the empty state does not point to the scan")
+	}
+}
+
+// Why (#1130, A3-008): "Web user" was a box that looked editable, carried no name and so sent nothing: a person who
+// typed another user into it lost it silently. A value that cannot be edited is text. The one way to give another
+// login is a closed fold that holds a real input.
+func TestAddByAddressShowsWebUserAsText(t *testing.T) {
+	e := setup(t)
+	_, body := e.do(t, "GET", "/devices/new", "admin", nil)
+	form := body[strings.Index(body, `<form class="add-manual"`):]
+	form = form[:strings.Index(form, "</form>")]
+	if strings.Contains(form, "readonly") {
+		t.Errorf("a read-only input is back in the add form: %s", between(form, "readonly", ">"))
+	}
+	if !regexp.MustCompile(`(?s)Web user</span>\s*<span class="sf-ro mono">admin</span>`).MatchString(form) {
+		t.Errorf("the web user is not shown as text: %s", form)
+	}
+	fold := regexp.MustCompile(`(?s)<details class="add-login"[^>]*>.*?</details>`).FindString(form)
+	if fold == "" || strings.Contains(fold, " open") || !strings.Contains(fold, "<summary>Use other login</summary>") {
+		t.Fatalf("Use other login is not a closed fold: %q", fold)
+	}
+	if tag := inputTag(t, fold, "http_user"); strings.Contains(tag, "readonly") || strings.Contains(tag, "disabled") {
+		t.Errorf("the fold's input cannot be typed in: %s", tag)
+	}
+}
+
+// Why (#1130): a user typed under "Use other login" is what the device is added with (and probed with), the fleet default
+// password still fills an empty password for it, and a refused form shows the fold open with the user kept, so the
+// person does not have to find it again.
+func TestAddByAddressOtherLoginStoresTheUser(t *testing.T) {
+	e := setupWith(t, func(d *Deps) { d.DefaultDevicePassword = func() string { return "fleet-fake-pw" } })
+	_, page := e.do(t, "GET", "/devices/new", "admin", nil)
+	field := regexp.MustCompile(`name="(http_user)"`).FindStringSubmatch(page) // the form's own name, not a literal of the handler
+	if field == nil {
+		t.Fatal("the add form offers no field for another web user")
+	}
+	e.pr.describe = model.Device{Name: "attic", MAC: "aa:bb:cc:dd:ee:01"}
+	form := url.Values{"address": {"10.0.0.9"}, field[1]: {"  tech "}, "use_default_password": {"1"}}
+	if r, _ := e.do(t, "POST", "/devices/new", "admin", form); r.StatusCode != 303 {
+		t.Fatalf("status %d", r.StatusCode)
+	}
+	if d := e.inv.last; d.HTTPUser != "tech" || d.HTTPPassword != "fleet-fake-pw" || d.Name != "attic" {
+		t.Errorf("stored user %q password %q name %q: the user must survive the probe and keep the default password", d.HTTPUser, d.HTTPPassword, d.Name)
+	}
+	form.Set("address", "attic heater") // refused before anything is probed or stored
+	r, body := e.do(t, "POST", "/devices/new", "admin", form)
+	if r.StatusCode != 422 || !strings.Contains(body, `<details class="add-login" open>`) || !strings.Contains(inputTag(t, body, "http_user"), `value="tech"`) {
+		t.Errorf("a refused form must show the fold open with the user: %d %s", r.StatusCode, between(body, `<details class="add-login"`, "</details>"))
+	}
+	// One "Web user" is visible: the open fold has its own field, so the fixed "admin" text must not stand beside "tech".
+	if strings.Contains(body, `<span class="sf-ro mono">admin</span>`) {
+		t.Errorf("the page states Web user admin and shows the field holding tech: %s", between(body, `<form class="add-manual"`, "Use other login"))
 	}
 }

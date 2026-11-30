@@ -151,11 +151,11 @@ templ setupAccountPage(f authFrame, d auth.SetupAccountData) {
 				<input type="hidden" name="csrf" value={ d.CSRFToken }/>
 				<input type="hidden" name="token" value={ d.Token }/>
 				@ui.Field(ui.FieldData{Label: "Display name", Name: "display_name", Value: d.DisplayName, Autocomplete: "name", Error: fieldErr(d.ErrField, "display_name", d.Error), Autofocus: focus(d.ErrField, "display_name", true)})
-				<label class="ufield">
+				<div class="ufield">
 					<span class="ufield-label">Username</span>
-					<input class="mono" value={ d.Username } readonly aria-describedby="setup-user-help"/>
-					<span class="ufield-help" id="setup-user-help">The first account is always called { d.Username }.</span>
-				</label>
+					<span class="sf-ro mono">{ d.Username }</span>
+					<span class="ufield-help">The first account is always called { d.Username }.</span>
+				</div>
 				@ui.Field(ui.FieldData{Label: "Email (optional)", Name: "email", Type: "email", Value: d.Email, Autocomplete: "email", Error: fieldErr(d.ErrField, "email", d.Error), Autofocus: focus(d.ErrField, "email", false)})
 				@ui.Field(ui.FieldData{Label: "Password", Name: "password", Type: "password", Autocomplete: "new-password", Help: "Use at least " + strconv.Itoa(auth.PasswordMinLength) + " characters.", Error: fieldErr(d.ErrField, "password", d.Error), Autofocus: focus(d.ErrField, "password", false)})
 				@ui.Field(ui.FieldData{Label: "Repeat password", Name: "confirm", Type: "password", Autocomplete: "new-password", Error: fieldErr(d.ErrField, "confirm", d.Error), Autofocus: focus(d.ErrField, "confirm", false)})

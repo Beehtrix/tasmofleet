@@ -349,3 +349,16 @@ func TestSetupStartsSimpleUnlessFixedOrDoneBefore(t *testing.T) {
 		t.Fatalf("setup opened again: %d, mode %q; it saves the networks and leaves the mode alone", r.StatusCode, svc.Snapshot().UIMode)
 	}
 }
+
+// Why (#1130, A7-018): the first account's name was a read-only input between two editable ones: a new admin clicked it,
+// typed, and nothing happened. A value that cannot be edited is text, and the form posts only what can be typed.
+func TestSetupAccountShowsTheUsernameAsText(t *testing.T) {
+	body := setupAccountBody(t, auth.SetupAccountData{BasePath: "/tf", CSRFToken: "csrf-tok", Token: "tok-1", Username: "admin"})
+	form := body[strings.Index(body, `<form class="auth-form"`):]
+	if strings.Contains(form, "readonly") {
+		t.Errorf("a read-only input is back in the setup form")
+	}
+	if !regexp.MustCompile(`(?s)Username</span>\s*<span class="sf-ro mono">admin</span>`).MatchString(form) {
+		t.Errorf("the username is not shown as text: %s", form)
+	}
+}

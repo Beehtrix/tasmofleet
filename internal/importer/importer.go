@@ -287,9 +287,9 @@ func classify(devs, existing []model.Device, refuse func(model.Device) string) [
 		case why != "":
 			row.Action, row.Reason = ActionSkip, why
 		case seenAddr[addrKey(d)] != 0:
-			row.Action, row.Reason = ActionSkip, fmt.Sprintf("same address as row %d", seenAddr[addrKey(d)])
+			row.Action, row.Reason = ActionSkip, "same address as "+devs[seenAddr[addrKey(d)]-1].Name
 		case d.Topic != "" && seenTopic[d.Topic] != 0:
-			row.Action, row.Reason = ActionSkip, fmt.Sprintf("same topic as row %d", seenTopic[d.Topic])
+			row.Action, row.Reason = ActionSkip, "same topic as "+devs[seenTopic[d.Topic]-1].Name
 		default:
 			if e, ok := byTopic[d.Topic]; ok && d.Topic != "" {
 				row.Action, row.Reason = predictMerge(e, d, "topic matches "+e.Name)
@@ -363,7 +363,7 @@ func (im *Importer) Apply(ctx context.Context, actor string, p Plan) (Report, er
 		}
 		if probeErr[i] != nil {
 			rep.Unprobed++
-			line.Detail = "not probed: " + probeProblem(probeErr[i])
+			line.Detail = probeProblem(probeErr[i])
 		}
 		_, created, uerr := im.o.Inventory.Upsert(ctx, actor, d)
 		switch {
@@ -431,19 +431,19 @@ func (im *Importer) probeAll(ctx context.Context, p Plan, devs []model.Device, p
 func probeProblem(err error) string {
 	switch {
 	case errors.Is(err, tasmota.ErrForbiddenAddr):
-		return "the address is outside the configured device networks."
+		return "The address is outside the configured device networks."
 	case errors.Is(err, tasmota.ErrHTTPAPIRefused):
 		return tasmota.APIOffName + ". " + tasmota.APIOffFix
 	case errors.Is(err, tasmota.ErrUnreachable):
-		return "no device answered at this address."
+		return "No device answered at this address."
 	case errors.Is(err, tasmota.ErrTimeout):
-		return "the device took too long to answer."
+		return "The device took too long to answer."
 	case errors.Is(err, tasmota.ErrAuth):
-		return "the device asked for a web password."
+		return "The device asked for a web password."
 	case errors.Is(err, tasmota.ErrBadResponse):
-		return "the answer could not be read as a Tasmota device."
+		return "The answer could not be read as a Tasmota device."
 	}
-	return "the probe failed."
+	return "The probe failed."
 }
 
 func storeProblem(err error) string {

@@ -46,6 +46,44 @@ export async function overflowProblem(page: Page, name: string): Promise<string 
 }
 
 /**
+ * escapesSection lists what leaves the section `sectionSel` (every match of it) on the left or the right: a visible
+ * descendant whose box or text runs past the section's edges, and a section or scrolling descendant whose content is
+ * wider than itself (scrollWidth over clientWidth). A section that clips its overflow (overflow:hidden, like the import
+ * plan) hides the part that escapes, so the page-wide guards never see it: a long name cut at the card's border passes
+ * expectNoOverflow and guard o. An empty list is a pass; no match of `sectionSel` is a finding of its own.
+ */
+export async function escapesSection(page: Page, sectionSel: string): Promise<string[]> {
+  await page.evaluate(() => document.fonts.ready);
+  return page.evaluate((sel) => {
+    const TOL = 1;
+    const out: string[] = [];
+    const sections = [...document.querySelectorAll(sel)];
+    if (sections.length === 0) return [`no element matches ${sel}`];
+    const label = (e: Element) => `${e.tagName.toLowerCase()}${e.className ? "." + String(e.className).trim().split(/\s+/).join(".") : ""} "${(e.textContent ?? "").trim().slice(0, 40)}"`;
+    for (const sec of sections) {
+      const sr = sec.getBoundingClientRect();
+      if (sr.width === 0) continue;
+      if (sec.scrollWidth > sec.clientWidth + TOL) out.push(`${label(sec)}: content is ${sec.scrollWidth - sec.clientWidth}px wider than the section`);
+      for (const e of sec.querySelectorAll("*")) {
+        const r = e.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        if (r.right > sr.right + TOL || r.left < sr.left - TOL) out.push(`${label(e)}: box ${Math.round(r.left)}..${Math.round(r.right)} leaves the section ${Math.round(sr.left)}..${Math.round(sr.right)}`);
+        else if (e.scrollWidth > e.clientWidth + TOL && getComputedStyle(e).overflowX !== "visible") out.push(`${label(e)}: scrolls inside itself by ${e.scrollWidth - e.clientWidth}px`);
+        const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+        for (let n = w.nextNode(); n; n = w.nextNode()) {
+          if (n.parentNode !== e || !n.textContent?.trim()) continue;
+          const rg = document.createRange();
+          rg.selectNodeContents(n);
+          const t = rg.getBoundingClientRect();
+          if (t.width > 0 && (t.right > sr.right + TOL || t.left < sr.left - TOL)) out.push(`${label(e)}: text ${Math.round(t.left)}..${Math.round(t.right)} leaves the section`);
+        }
+      }
+    }
+    return out.slice(0, 8);
+  }, sectionSel);
+}
+
+/**
  * smallTargets lists the touch targets of the page smaller than min px in either
  * direction: buttons, summaries, links in rows and menus, checkbox hit areas,
  * form fields. Prose links (inside a paragraph, list item or note) are exempt

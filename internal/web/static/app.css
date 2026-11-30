@@ -11000,23 +11000,30 @@ dialog.fw-notes-dlg .fw-dlg-body {
 .add-manual .add-note .btn {
   height: 30px;
 }
-.add-manual input[readonly] {
-  color: var(--color-text);
-}
-.add-more {
+.add-more,
+.add-login {
   grid-column: 1 / -1;
 }
-.add-more > summary {
+.add-more > summary,
+.add-login > summary {
   width: fit-content;
   font: 500 var(--fs-ui) var(--font-sans);
   color: var(--color-text-2);
   cursor: pointer;
 }
 @media (max-width: 44.99rem) {
-  .add-more > summary {
+  .add-more > summary,
+  .add-login > summary {
     padding: calc((var(--ctl-sm) - 1lh) / 2) 0; /* a touch target without moving the layout */
     margin: calc((var(--ctl-sm) - 1lh) / -2) 0;
   }
+}
+.add-manual:has(.add-login[open]) .add-user {
+  display: none; /* the open fold has its own Web user field: one is shown, not two */
+}
+.add-login-body {
+  margin-top: var(--sp-12);
+  max-width: 260px;
 }
 .add-more-grid {
   display: grid;
@@ -11603,6 +11610,18 @@ a.add-card-name {
   opacity: 0;
   cursor: pointer;
 }
+/* the plan and the result sit in their own section below the cards, as wide as the page (#1130) */
+.add-out {
+  margin-top: var(--sp-14);
+}
+.add-res {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-14);
+}
+.add-res > .banner {
+  margin: 0;
+}
 .add-plan {
   overflow: hidden;
   background: var(--color-surface);
@@ -11623,41 +11642,49 @@ a.add-card-name {
   gap: var(--sp-6);
   flex-wrap: wrap;
 }
+/* badge and name on one line, the address and the reason under them: nothing has a width of its own, so a long
+   name or reason wraps instead of leaving the section */
 .add-improw {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-6) var(--sp-14);
-  min-height: 52px;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
   padding: var(--sp-10) var(--sp-16);
   border-bottom: var(--hair-w) solid var(--color-border);
 }
-.add-impw {
-  flex: none;
-  width: 70px;
-}
-.add-impw-res {
-  width: 80px;
-}
-.add-improw-dev {
-  flex: 1 1 220px;
+.add-improw-top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-10);
   min-width: 0;
 }
+.add-improw-top > .bdg {
+  flex: none;
+}
 .add-improw-name {
-  display: block;
+  min-width: 0;
   font-size: var(--fs-ui);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.add-improw-ip {
-  display: block;
-  font-size: var(--fs-small);
-  color: var(--color-text-2);
-}
-.add-improw-why {
-  flex: 2 1 260px;
+.add-improw-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-14);
+  min-width: 0;
   font-size: var(--fs-meta);
   color: var(--color-text-2);
+}
+.add-improw-ip {
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+.add-improw-why {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.add-result .add-improw:last-child {
+  border-bottom: 0;
 }
 .add-plan-foot {
   display: flex;
@@ -11676,10 +11703,6 @@ a.add-card-name {
 .add-manual textarea,
 #scan input.add-subnet {
   font-size: var(--fs-ui);
-}
-/* the dots of a prefilled default password read like a filled field */
-.add-manual input[type="password"]::placeholder {
-  color: var(--color-text);
 }
 .add-head + .utabs .bdg {
   height: 18px;
@@ -12262,6 +12285,10 @@ a.bk-namelink:hover {
 }
 .sf.w-xs .in.ro {
   max-width: 120px;
+}
+/* a fixed value among form fields is text in the field's place, lighter than the label above it */
+.ufield > .sf-ro {
+  font-weight: 400;
 }
 /* a setting the container configuration fixes: its value as plain text, "Set outside the app." under it (#1116) */
 .sf-ro {

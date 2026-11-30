@@ -122,25 +122,16 @@ func (v addManualView) FieldError(name string) string {
 	return ""
 }
 
-// PasswordHelp is the line under the web password: where a prefilled password comes from, or
-// what the field is for.
+// PasswordHelp is the line under the web password: that the default password fills the empty field, or
+// what the field is for. The default itself never reaches the page, so the field stays empty (no dots).
 func (v addManualView) PasswordHelp() string {
 	switch {
 	case v.HasDefault && v.Prefill == nil:
-		return "Prefilled from Settings → Network & discovery." // the tab of the default password card (#1113)
+		return "Uses the default device password"
 	case v.HasDefault:
 		return "The default password is not sent to a discovered address; type it if the device has one."
 	}
 	return "Only if the device has one. Stored encrypted."
-}
-
-// PasswordPlaceholder shows that the default password fills the empty field (the dots stand
-// for it; the value itself never reaches the page).
-func (v addManualView) PasswordPlaceholder() string {
-	if v.HasDefault && v.Prefill == nil {
-		return strings.Repeat("•", 16)
-	}
-	return ""
 }
 
 // needPasswordText is the sentence at the web password of the form that Add of a discovered device opens when the

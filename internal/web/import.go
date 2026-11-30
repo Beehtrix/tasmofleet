@@ -203,10 +203,18 @@ type importReportView struct {
 	Hint    string
 }
 
-// planView turns an importer plan into the page's rows: Create, Merge, or Reject for a row the
-// import refuses and for a line of devices.csv that gave no row at all. The counts are lines. A
-// problem that does not reject a row (an unusable port, a password that cannot be read) is a note
-// on that row, not a rejection and not a count of its own.
+// The words of the plan and the result for what happens to a row (#1130), in one place so the badges, the counts and the
+// sentences cannot drift: a row is New, Matched an existing device or Not imported.
+const (
+	wordNew      = "New"
+	wordMatched  = "Matched an existing device"
+	wordRejected = "Not imported"
+)
+
+// planView turns an importer plan into the page's rows: New, Matched an existing device, or Not imported for a row the
+// import refuses and for a line of devices.csv that gave no row at all. The counts are lines. A problem that does not
+// reject a row (an unusable port, a password that cannot be read) is a note on that row, not a rejection and not a
+// count of its own.
 func planView(plan importer.Plan) *importPlanView {
 	v := &importPlanView{Warnings: plan.Warnings, Hint: plan.Hint, Probe: plan.Probe}
 	for _, row := range plan.Rows {
@@ -214,30 +222,35 @@ func planView(plan importer.Plan) *importPlanView {
 		switch row.Action {
 		case importer.ActionCreate:
 			v.Create++
-			r.Label, r.Mark, r.Tone = "Create", markCreate, ui.ToneOK
+			r.Label, r.Mark, r.Tone = wordNew, markCreate, ui.ToneOK
 		case importer.ActionMerge:
 			v.Merge++
-			r.Label, r.Mark, r.Tone = "Merge", markMerge, ui.ToneAccent
+			r.Label, r.Mark, r.Tone = wordMatched, markMerge, ui.ToneAccent
 		default:
 			v.Reject++
-			r.Label, r.Mark, r.Tone = "Reject", markReject, ui.ToneWarn
-		}
-		if r.Why == "" {
-			r.Why = "New device"
+			r.Label, r.Mark, r.Tone = wordRejected, markReject, ui.ToneWarn
 		}
 		for _, n := range row.Notes {
-			r.Why += " · " + capitalize(n)
+			r.Why = withSep(r.Why, capitalize(n))
 		}
 		v.Rows = append(v.Rows, r)
 	}
 	for _, e := range plan.Errors {
-		v.Rows = append(v.Rows, importRow{Label: "Reject", Mark: markReject, Tone: ui.ToneWarn, Name: fmt.Sprintf("devices.csv line %d", e.Line), Why: capitalize(strings.TrimPrefix(e.Err.Error(), "tasmoadmin: "))})
+		v.Rows = append(v.Rows, importRow{Label: wordRejected, Mark: markReject, Tone: ui.ToneWarn, Name: fmt.Sprintf("devices.csv line %d", e.Line), Why: capitalize(strings.TrimPrefix(e.Err.Error(), "tasmoadmin: "))})
 	}
 	v.Reject += plan.Rejected
 	if plan.ErrorsOmitted > 0 {
-		v.Rows = append(v.Rows, importRow{Label: "Reject", Mark: markReject, Tone: ui.ToneWarn, Name: plural(plan.ErrorsOmitted, "more line") + " with errors", Why: "Not listed one by one."})
+		v.Rows = append(v.Rows, importRow{Label: wordRejected, Mark: markReject, Tone: ui.ToneWarn, Name: plural(plan.ErrorsOmitted, "more line") + " with errors", Why: "Not listed one by one."})
 	}
 	return v
+}
+
+// withSep appends part to s after a middle dot, or is part when s is empty.
+func withSep(s, part string) string {
+	if s == "" {
+		return part
+	}
+	return s + " · " + part
 }
 
 // reportView is the result after Apply: one sentence with the counts, a row per device.
@@ -245,34 +258,34 @@ func reportView(rep importer.Report) *importReportView {
 	v := &importReportView{Hint: rep.Hint}
 	var parts []string
 	if rep.Created > 0 || rep.Updated == 0 {
-		parts = append(parts, plural(rep.Created, "device")+" created")
+		parts = append(parts, plural(rep.Created, "device")+" added")
 	}
 	if rep.Updated > 0 {
-		parts = append(parts, fmt.Sprintf("%d merged into existing devices", rep.Updated))
+		parts = append(parts, plural(rep.Updated, "existing device")+" matched")
 	}
 	if rep.Failed > 0 {
 		parts = append(parts, fmt.Sprintf("%d failed", rep.Failed))
 	}
 	if rep.Skipped > 0 {
-		parts = append(parts, plural(rep.Skipped, "row")+" rejected")
+		parts = append(parts, plural(rep.Skipped, "row")+" not imported")
 	}
 	if rep.Unprobed > 0 {
-		parts = append(parts, fmt.Sprintf("%d not probed", rep.Unprobed))
+		parts = append(parts, fmt.Sprintf("%d did not answer yet", rep.Unprobed))
 	}
 	v.Summary = joinAnd(parts) + "."
 	for _, l := range rep.Lines {
 		r := importRow{Name: l.Name, Address: netaddr.Display(l.Address, l.Port, "http"), Why: l.Detail}
 		switch l.Status {
 		case "created":
-			r.Label, r.Mark, r.Tone = "Created", markCreate, ui.ToneOK
+			r.Label, r.Mark, r.Tone = wordNew, markCreate, ui.ToneOK
 			r.Why = withDefault(r.Why, "Added to Devices")
 		case "updated":
-			r.Label, r.Mark, r.Tone = "Merged", markMerge, ui.ToneAccent
-			r.Why = withDefault(r.Why, "Merged into the existing device")
+			r.Label, r.Mark, r.Tone = wordMatched, markMerge, ui.ToneAccent
+			r.Why = withDefault(r.Why, "Updated the existing device")
 		case "failed":
 			r.Label, r.Mark, r.Tone = "Failed", markFailed, ui.ToneDanger
 		default:
-			r.Label, r.Mark, r.Tone = "Rejected", markReject, ui.ToneWarn
+			r.Label, r.Mark, r.Tone = wordRejected, markReject, ui.ToneWarn
 		}
 		v.Rows = append(v.Rows, r)
 	}
@@ -323,11 +336,17 @@ func (h *handler) importBodyOf(r *http.Request) importBody {
 	return importBody{Base: v.Base, CSRF: v.CSRF}
 }
 
-// importAnswer sends the box body (the drop zone with the plan, the result or the error):
-// the upload and Apply replace it in place.
+// importAnswer sends the answer of an upload or of Apply: the box body (the drop zone with the error or the
+// one-line result), which replaces #import, and the plan or the result rows, which replace #import-res out of
+// band, in the full-width section below the cards. An error answer carries an empty #import-res, so a plan
+// that is no longer valid does not stay on the page.
 func (h *handler) importAnswer(w http.ResponseWriter, r *http.Request, status int, b importBody) {
 	var buf bytes.Buffer
 	if err := importBodyPart(b).Render(r.Context(), &buf); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if err := importRes(b, true).Render(r.Context(), &buf); err != nil {
 		h.fail(w, r, err)
 		return
 	}
