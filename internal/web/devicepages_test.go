@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hellwand/tasmofleet/internal/cmdpolicy"
 	"github.com/hellwand/tasmofleet/internal/model"
 	"github.com/hellwand/tasmofleet/internal/restore"
 	"github.com/hellwand/tasmofleet/internal/store"
@@ -510,6 +511,27 @@ func TestConsoleJSONReplyIsIndentedAndCollapsible(t *testing.T) {
 	_, body = e.do(t, "POST", "/devices/1/console", "admin", url.Values{"csrf": {"tok"}, "command": {"Status 11"}})
 	if strings.Contains(body, `class="console-reply"`) {
 		t.Errorf("a one-line reply has nothing to collapse:\n%s", body)
+	}
+}
+
+// Why (security check on #1121): json.Indent writes a newline and two blanks per open level for every value, so its
+// output grows with the size of the reply times its nesting depth. A reply under the size cap made of deep [[[...]]]
+// blocks (36 KB, 9000 deep) became 324 MB of page. A reply whose indented form could pass 1 MiB is shown compact, as
+// before #1121, so the page stays near the size of the reply; a normal Tasmota reply (depth 3) is still indented.
+func TestPrettyJSONOfADeeplyNestedReplyStaysSmall(t *testing.T) {
+	block := strings.Repeat("[", 2000) + strings.Repeat("]", 2000)
+	raw := "[" + block + "," + block + "]"
+	if got := prettyJSON(cmdpolicy.ScrubReply([]byte(raw))); len(got) > 4*len(raw) {
+		t.Errorf("a %d byte reply nested 2001 deep became %d bytes of page", len(raw), len(got))
+	}
+	normal := `{"StatusSTS":{"Uptime":"1T00:00:00","Wifi":{"RSSI":62,"SSId":"x"}}}`
+	if got := prettyJSON(cmdpolicy.ScrubReply([]byte(normal))); !strings.Contains(got, "\n      \"RSSI\": 62") {
+		t.Errorf("a normal reply is no longer indented: %q", got)
+	}
+	// A bracket inside a string is no nesting, also after an escaped quote: such a reply stays indented.
+	str := `{"A":"` + strings.Repeat("[", 2500) + `\"` + strings.Repeat("[", 2500) + `","B":1}`
+	if got := prettyJSON([]byte(str)); !strings.Contains(got, "\n  \"B\": 1") {
+		t.Errorf("brackets inside a string were counted as nesting: %.80q", got)
 	}
 }
 

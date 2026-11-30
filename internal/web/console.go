@@ -468,12 +468,44 @@ func relayEcho(raw json.RawMessage) []string {
 	return out
 }
 
-// prettyJSON indents a device reply; anything unparsable is shown as is.
-// The template escapes it either way.
+// maxIndented bounds the indented form of a reply. json.Indent writes a newline and two blanks per open level for
+// every value, so its output is up to len(raw)*(2+2*depth) bytes: a reply under the size cap of deep [[[...]]] blocks
+// would otherwise become hundreds of MB of page.
+const maxIndented = 1 << 20
+
+// prettyJSON indents a device reply; anything unparsable is shown as is. A reply whose indented form could pass
+// maxIndented is shown compact instead. The template escapes it either way.
 func prettyJSON(raw json.RawMessage) string {
 	var buf bytes.Buffer
+	if len(raw)*(2+2*jsonDepth(raw)) > maxIndented {
+		if err := json.Compact(&buf, raw); err != nil {
+			return string(raw)
+		}
+		return buf.String()
+	}
 	if err := json.Indent(&buf, raw, "", "  "); err != nil {
 		return string(raw)
 	}
 	return buf.String()
+}
+
+// jsonDepth is the deepest nesting of objects and arrays in raw; brackets inside strings do not count.
+func jsonDepth(raw []byte) int {
+	depth, deepest, inString, escaped := 0, 0, false, false
+	for _, c := range raw {
+		switch {
+		case escaped:
+			escaped = false
+		case inString:
+			escaped, inString = c == '\\', c != '"'
+		case c == '"':
+			inString = true
+		case c == '{' || c == '[':
+			depth++
+			deepest = max(deepest, depth)
+		case c == '}' || c == ']':
+			depth--
+		}
+	}
+	return deepest
 }
