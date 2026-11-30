@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -188,6 +189,143 @@ func TestFinishedScanSaysNothingFoundWithoutSoFar(t *testing.T) {
 	if !strings.Contains(body, "Nothing found so far") || !strings.Contains(body, ">Stop scan</button>") {
 		t.Error("a running scan has not found anything yet, and can be stopped")
 	}
+	// #1129: nothing found is an answer only once the scan is over, so a running scan offers no way out yet
+	for _, not := range []string{"Nothing answered", "Add by address", "Change range"} {
+		if strings.Contains(body, not) {
+			t.Errorf("a running scan shows %q", not)
+		}
+	}
+}
+
+// emptyScanEnv serves a finished scan of 192.168.1.0/24 that found nothing.
+func emptyScanEnv(t *testing.T) *env {
+	t.Helper()
+	fd := &fakeDiscovery{scan: discovery.ScanStatus{ID: "abc123", State: discovery.ScanDone, Total: 254, Done: 254,
+		CIDRs: []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}, StartedAt: scanFixedTime.Add(-time.Minute), FinishedAt: scanFixedTime}}
+	return setupWith(t, func(d *Deps) { d.Discovery = fd; d.Clock = noonClock{scanFixedTime.Add(time.Hour)} })
+}
+
+// Why (#1129): a scan that found nothing was a dead end: one fixed line, no next step, and a banner with
+// four zeros. The person has two ways on (the range was wrong, or the device does not answer a scan), so
+// the page offers both, names the range that was scanned, and says "no device found" once instead of
+// counting zeros.
+func TestEmptyFinishedScanOffersTheNextStepAndPrintsNoZeroCounter(t *testing.T) {
+	e := emptyScanEnv(t)
+	_, body := e.do(t, "GET", "/discovery/scan/abc123", "admin", nil)
+	for _, want := range []string{
+		"Nothing answered on 192.168.1.0/24. Check the range or add a device by address.",
+		`href="/tf/devices/new#card-manual">Add by address</a>`,
+		`href="#scan-cidrs">Change range</a>`,
+		`id="scan-cidrs"`, // the target of Change range is the ranges field
+		"254 addresses scanned, no Tasmota device found.",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("empty scan lacks %q: %s", want, body)
+		}
+	}
+	for _, zero := range []string{"0 already known", "0 new", "0 ignored", "0 Tasmota"} {
+		if strings.Contains(body, zero) {
+			t.Errorf("the page prints the zero counter %q", zero)
+		}
+	}
+	// the chips count All, New, Known and Ignored: on a scan without hits they would be four zeros that
+	// filter nothing, right above "Nothing found"
+	if strings.Contains(body, `class="chip`) {
+		t.Errorf("the empty page lists filter chips: %s", body)
+	}
+}
+
+// Why (#1129): the summary and the empty state say "scanned" and "nothing answered". After Stop scan that
+// is false: only Done of the Total addresses were probed. The page says how far the scan got instead of
+// claiming the whole range, and keeps the same two ways on.
+func TestStoppedScanWithoutHitsSaysHowFarItGot(t *testing.T) {
+	fd := &fakeDiscovery{scan: discovery.ScanStatus{ID: "abc123", State: discovery.ScanCancelled, Total: 1022, Done: 30,
+		CIDRs: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/22")}, StartedAt: scanFixedTime.Add(-time.Minute), FinishedAt: scanFixedTime}}
+	e := setupWith(t, func(d *Deps) { d.Discovery = fd; d.Clock = noonClock{scanFixedTime.Add(time.Hour)} })
+	_, body := e.do(t, "GET", "/discovery/scan/abc123", "admin", nil)
+	for _, want := range []string{
+		"30 of 1022 addresses scanned before the stop, no Tasmota device found.",
+		"The scan was stopped after 30 of 1022 addresses. Nothing answered on those. Scan again or add a device by address.",
+		`href="/tf/devices/new#card-manual">Add by address</a>`,
+		`href="#scan-cidrs">Change range</a>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("stopped scan lacks %q: %s", want, body)
+		}
+	}
+	for _, not := range []string{"1022 addresses scanned,", "Nothing answered on 10.0.0.0/22"} {
+		if strings.Contains(body, not) {
+			t.Errorf("a stopped scan claims %q", not)
+		}
+	}
+}
+
+// Why (#1129): a stopped scan that found devices still names how far it got, and keeps its found count.
+func TestStoppedScanWithHitsKeepsTheFoundCount(t *testing.T) {
+	e := scanEnv(t, 2, func(fd *fakeDiscovery) {
+		fd.scan.State = discovery.ScanCancelled
+		fd.scan.Done = 100
+	})
+	_, body := e.do(t, "GET", "/discovery/scan/abc123", "admin", nil)
+	if !strings.Contains(body, "100 of 508 addresses scanned before the stop, 2 Tasmota devices: 2 already known.") {
+		t.Errorf("stopped scan with hits: %s", body)
+	}
+}
+
+// Why (#1129): leaving out the zero counters must not leave out what was found: the count of devices stays,
+// each non-zero kind is named after it, and a single address reads in the singular.
+func TestScanSummaryKeepsTheFoundCountAndOnlyDropsZeros(t *testing.T) {
+	e := scanEnv(t, 2, nil)
+	_, body := e.do(t, "GET", "/discovery/scan/abc123", "admin", nil)
+	if !strings.Contains(body, "508 addresses scanned, 2 Tasmota devices: 2 already known.") {
+		t.Errorf("two known devices: %s", body)
+	}
+	e = scanEnv(t, 2, scanMixed)
+	_, body = e.do(t, "GET", "/discovery/scan/abc123", "admin", nil)
+	if !strings.Contains(body, "508 addresses scanned, 7 Tasmota devices: 2 already known, 2 new, 1 ignored.") {
+		t.Errorf("mixed scan: %s", body)
+	}
+	fd := &fakeDiscovery{scan: discovery.ScanStatus{ID: "abc123", State: discovery.ScanDone, Total: 1, Done: 1, StartedAt: time.Now()}}
+	e = setupWith(t, func(d *Deps) { d.Discovery = fd })
+	_, body = e.do(t, "GET", "/discovery/scan/abc123", "admin", nil)
+	if !strings.Contains(body, "1 address scanned, no Tasmota device found.") {
+		t.Errorf("one address: %s", body)
+	}
+}
+
+// Why (#1129): "nothing answered" is true only when the scan found nothing. A filter without matches on
+// a scan that found devices must not say so; it says the filter matches nothing and how to clear it.
+func TestFilterWithoutMatchesDoesNotClaimNothingAnswered(t *testing.T) {
+	e := scanEnv(t, 3, nil) // three known devices, none ignored
+	_, body := e.do(t, "GET", "/discovery/scan/abc123?f=ignored", "admin", nil)
+	if strings.Contains(body, "Nothing answered") || strings.Contains(body, "Add by address") {
+		t.Errorf("devices answered, yet the page says nothing did: %s", body)
+	}
+	if !strings.Contains(body, "Clear filters") || !strings.Contains(body, `href="/tf/discovery/scan/abc123"`) {
+		t.Errorf("a filter without matches offers the way back to All: %s", body)
+	}
+	// the same while the scan still runs: three hits are found, so "Nothing found so far" is false too
+	e = scanEnv(t, 3, scanRunning)
+	_, body = e.do(t, "GET", "/discovery/scan/abc123?f=new", "admin", nil)
+	if strings.Contains(body, "Nothing found so far") || !strings.Contains(body, "Clear filters") {
+		t.Errorf("a running scan with hits and a filter without matches: %s", body)
+	}
+}
+
+// Why (#1129): the results page puts the ranges field, the status and the table in a card, like the scan
+// box of the Add page, and the way back is a button. The card sits outside #scan, so the stream's final
+// swap (it replaces #scan) leaves it in place.
+func TestScanResultsPageSitsInACardWithAButtonBack(t *testing.T) {
+	e := emptyScanEnv(t)
+	_, body := e.do(t, "GET", "/discovery/scan/abc123", "admin", nil)
+	card := strings.Index(body, `class="ucard"`)
+	scan := strings.Index(body, `<div id="scan"`)
+	if card < 0 || scan < card {
+		t.Errorf("the scan body is not inside a card (card at %d, #scan at %d)", card, scan)
+	}
+	if !regexp.MustCompile(`<a class="btn[^"]*" href="/tf/devices/new">Back to Add devices</a>`).MatchString(body) {
+		t.Errorf("Back to Add devices is not a button: %s", body)
+	}
 }
 
 // Why: the Network scan tab shows the latest scan without a click (the tab is
@@ -195,7 +333,7 @@ func TestFinishedScanSaysNothingFoundWithoutSoFar(t *testing.T) {
 func TestScanTabShowsTheLatestScan(t *testing.T) {
 	e, _ := setupDiscovery(t)
 	_, body := e.do(t, "GET", "/discovery/scan", "admin", nil)
-	if !strings.Contains(body, "Scan finished.") || !strings.Contains(body, "4 addresses · 1 Tasmota device: 0 already known, 1 new, 0 ignored.") {
+	if !strings.Contains(body, "Scan finished.") || !strings.Contains(body, "4 addresses scanned, 1 Tasmota device: 1 new.") {
 		t.Errorf("latest scan: %s", body)
 	}
 	e2 := setupWith(t, func(d *Deps) { d.Discovery = &fakeDiscovery{} })
@@ -790,13 +928,14 @@ func TestScanBoxSummarisesTheLastScanAndLinksItsResults(t *testing.T) {
 		scan: discovery.ScanStatus{ID: "abc123", State: discovery.ScanDone, Total: 254, Done: 254,
 			StartedAt: now.Add(-72 * time.Hour), FinishedAt: now.Add(-72*time.Hour + 6*time.Second),
 			Hits: []discovery.Hit{{Address: "10.0.0.50", Port: 80, MAC: "aa:bb:cc:dd:ee:01", Name: "n", Outcome: "new proposal"}}},
+		props: []discovery.Proposal{{ID: 4, Version: "v4", Kind: discovery.KindNew, Via: "scan", SeenAt: now, Device: model.Device{Name: "n", Address: "10.0.0.50", MAC: "aa:bb:cc:dd:ee:01"}}},
 	}
 	e := setupWith(t, func(d *Deps) { d.Discovery = fd })
 	_, body := e.do(t, "GET", "/devices/new", "admin", nil)
 	box := body[strings.Index(body, `id="card-scan"`):]
 	box = box[:strings.Index(box, "</section>")]
 	for _, want := range []string{`name="cidrs"`, ">Scan now</button>", `data-ts="relative"`, "took 6s",
-		"254 addresses · 1 Tasmota device: 0 already known, 0 new (in Discovered), 0 ignored.", `href="/tf/discovery/scan/abc123">All results</a>`} {
+		"254 addresses scanned, 1 Tasmota device: 1 new (in Discovered).", `href="/tf/discovery/scan/abc123">All results</a>`} {
 		if !strings.Contains(box, want) {
 			t.Errorf("scan box lacks %q: %s", want, box)
 		}

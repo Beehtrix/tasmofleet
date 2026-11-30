@@ -367,7 +367,7 @@ test("Network scan: Scan now opens the live results, the box keeps a one-line su
   const scan = box(page, "scan");
   await expect(scan).toContainText("Scan finished.");
   await expect(scan.locator("time[data-ts=relative]")).toBeVisible();
-  await expect(scan).toContainText("(in Discovered)");
+  await expect(scan).toContainText("2 addresses scanned, no Tasmota device found."); // 127.0.0.0/30 has two host addresses, nothing answers on port 80
   await expect(scan.locator("table")).toHaveCount(0);
   await scan.getByRole("link", { name: "All results" }).click();
   await expect(page).toHaveURL(/\/discovery\/scan\/[0-9a-f]+$/);

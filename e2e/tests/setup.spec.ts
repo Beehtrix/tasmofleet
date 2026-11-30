@@ -120,7 +120,7 @@ test("zero configuration: setup link, first admin, setup, live networks, scan, d
   await page.getByLabel(/Scan these networks/).check();
   await page.getByRole("button", { name: "Finish setup" }).click();
   await expect(page.getByText("Scan finished.")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText("1 address · 0 Tasmota devices")).toBeVisible();
+  await expect(page.getByText("1 address scanned, no Tasmota device found.")).toBeVisible();
   await page.goto(app.url + "/devices");
   await expect(page.getByText("No device networks are configured")).toHaveCount(0);
 

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Cookie, Page } from "@playwright/test";
 import type { Step } from "./visual-entries";
+import { putScanResult } from "./scan-fixture";
 import { localPassword } from "./visual-stack";
 
 // Steps reach a state the way the prototype's renderer did (ref/HOWTO.md, tools/render.mjs):
@@ -471,8 +472,8 @@ const customSteps: Record<string, (page: Page, vars: StepVars) => Promise<void>>
   },
   "manual-address-error": manualAddressError,
   "discovery-off": discoveryOff,
-  "scan-finished": (page) => scan(page, "127.0.0.0/24", true),
-  "scan-running": (page) => scan(page, "127.0.0.0/22", false),
+  "scan-finished": (page) => scan(page, "127.0.0.0/24"),
+  "scan-running": (page) => putScanResult(page, "running"),
   "import-plan": importPlan,
   "import-result": async (page) => {
     await importPlan(page);
@@ -550,15 +551,15 @@ async function discoveryOff(page: Page): Promise<void> {
 }
 
 /**
- * scan runs a network scan of a loopback range. The stack's simulated devices listen on other
- * ports than 80, so a scan finds no Tasmota device, and it ends within a second: the running state
- * is captured only if the page is quicker (plan, P6 exceedances).
+ * scan runs a network scan of a loopback range and waits for its end. The stack's simulated devices listen on
+ * other ports than 80, so it finds no Tasmota device, and it ends within a second: a scan in flight is not
+ * captured by running one, "scan-running" puts the Go-rendered running markup in instead (#1129).
  */
-async function scan(page: Page, range: string, waitDone: boolean): Promise<void> {
+async function scan(page: Page, range: string): Promise<void> {
   await page.getByLabel("Subnet").fill(range);
   await page.getByRole("button", { name: "Scan now" }).click();
   await page.waitForURL(/\/discovery\/scan\/[^/]+$/);
-  if (waitDone) await page.getByText("Scan finished.").waitFor({ timeout: 60_000 });
+  await page.getByText("Scan finished.").waitFor({ timeout: 60_000 });
 }
 
 /** deviceAddress is a device's host:port as the device list's table has it (also when a phone shows cards). */

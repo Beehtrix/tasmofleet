@@ -2,6 +2,7 @@ import { test, expect } from "../support/fixtures";
 import { expectLayout, expectNoOverflow } from "../support/layout";
 import { App, startApp } from "../support/stack";
 import { mkdirSync } from "node:fs";
+import { putScanResult } from "../support/scan-fixture";
 
 // #144: "Stop scan" was ignored, the bulk button flickered and ticked rows were cleared, because the
 // event stream replaced the whole tab (Stop button included) on every progress tick. A real scan of
@@ -128,8 +129,49 @@ test("a running scan: progress ticks leave the scan bar and the table alone, tic
   await expect(page.locator("[data-bar-count]")).toHaveText("1");
 });
 
-// The page while a scan runs, with the layout guards; with SHOT_DIR set also as screenshots. The
-// markup is the running scanBody (see above) with the table columns of the real page.
+// Why (#1129): the page of a scan in flight shows "Scanning" with its progress and Stop scan, not Scan now, in a
+// card like the Add page's scan box, and nothing connects to the event stream when the markup is only put in
+// (the real page connects, which the tests above fake). The markup is the running scan the Go templates render
+// (testdata/scan/running.html, kept equal by TestScanResultFixtures), so this cannot check a stale copy; the card
+// belongs to the page shell around #scan, so it is the real binary's page that has it.
+test("a running scan shows Scanning and Stop scan inside the page's card, and connects to no stream", async ({
+  page,
+}) => {
+  const streams: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/stream")) streams.push(r.url());
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(app.url + "/discovery/scan");
+  await putScanResult(page, "running");
+  await expect(page.getByText("Scanning 10.0.0.0/23")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop scan" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Scan now" })).toHaveCount(0);
+  await expect(page.locator("progress")).toHaveAttribute("value", "212");
+  await expect(page.locator(".ucard #scan")).toHaveCount(1);
+  expect(streams, "a scan put in as markup opens no stream").toEqual([]);
+});
+
+// Why (#1129): a scan that found nothing is not a dead end. The stack serves no device on port 80, so a real
+// scan of a loopback range ends within a second with no hit. Change range is a link to the ranges field of the
+// same card (a fragment link scrolls to it, it does not focus it); Add by address opens the Add page's manual box.
+test("a scan that found nothing offers Add by address and Change range", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 700 });
+  await page.goto(app.url + "/discovery/scan");
+  await page.getByLabel("Subnet").fill("127.0.0.0/30");
+  await page.getByRole("button", { name: "Scan now" }).click();
+  await expect(page.getByText("Scan finished.")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Nothing answered on 127.0.0.0/30. Check the range or add a device by address.")).toBeVisible();
+  await page.getByRole("link", { name: "Change range" }).click();
+  await expect(page).toHaveURL(/#scan-cidrs$/);
+  await expect(page.locator("#scan-cidrs")).toBeInViewport();
+  await page.getByRole("link", { name: "Add by address" }).click();
+  await expect(page).toHaveURL(/\/devices\/new#card-manual$/);
+});
+
+// The page while a scan runs, with the layout guards; with SHOT_DIR set also as screenshots.
 for (const width of [1280, 375]) {
   for (const scheme of ["light", "dark"] as const) {
     test(`a running scan at ${width}px ${scheme}: layout guards`, async ({
@@ -138,38 +180,7 @@ for (const width of [1280, 375]) {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto(app.url + "/discovery/scan");
-      const rows = [
-        ["lamp-01", "192.168.20.31", "AA:BB:CC:DD:EE:01", "15.0.1", "New"],
-        ["plug-kitchen", "192.168.20.32", "AA:BB:CC:DD:EE:02", "14.4.1", "New"],
-        [
-          "sonoff-basic",
-          "192.168.20.40",
-          "AA:BB:CC:DD:EE:03",
-          "13.1.0",
-          "Known",
-        ],
-      ];
-      const tr = rows
-        .map(
-          ([n, ip, mac, fw, st]) =>
-            `<tr><td class="sel">${st === "New" ? `<input type="checkbox" name="id" value="${n}:v" aria-label="Select ${n}"/>` : ""}</td><td class="name" title="${n}"><span class="add-label">${n}</span></td><td class="mono">${ip}</td><td class="mono add-t2">${mac}</td><td class="mono">${fw}</td><td><span class="bdg ${st === "New" ? "t-accent" : ""}">${st}</span></td><td class="act">${st === "New" ? '<button type="submit" class="btn btn-ghost add-ign">Ignore</button> <a class="btn btn-sm" href="#">Add</a>' : '<a class="btn btn-link" href="#">Open</a>'}</td></tr>`,
-        )
-        .join("");
-      const cards = rows
-        .map(
-          ([n, ip, mac, , st]) =>
-            `<div class="add-card add-scan-card"><div class="add-card-body"><span class="add-card-title"><span class="add-card-name">${n}</span><span class="bdg ${st === "New" ? "t-accent" : ""}">${st}</span></span><span class="add-card-meta">${ip}</span><span class="add-card-src mono">${mac}</span></div></div>`,
-        )
-        .join("");
-      await page.evaluate(
-        (p) => {
-          document.querySelector("#scan")!.outerHTML =
-            `<div id="scan" class="add-scan">${p.bar}<div id="scan-progress">${p.progress}</div><div id="scan-live"><form method="post"><div class="add-chips"><a class="chip" href="#" aria-current="page"><span class="chip-l">All</span><span class="chip-n">3</span></a><a class="chip" href="#"><span class="chip-l">New</span><span class="chip-n">2</span></a><a class="chip" href="#"><span class="chip-l">Known</span><span class="chip-n">1</span></a><a class="chip" href="#"><span class="chip-l">Ignored</span><span class="chip-n">0</span></a><span class="add-gap"></span><div class="btn-row" data-bulkbar><button type="submit" class="btn btn-primary">Add <span data-bar-count></span> selected</button></div></div>
-<div class="add-table add-scan-table"><table><colgroup><col class="c-sel"/><col class="c-name"/><col class="c-ip"/><col class="c-mac"/><col class="c-fw"/><col class="c-st"/><col class="c-act"/></colgroup><thead><tr><th class="sel"><input type="checkbox" data-select-all hidden aria-label="Select all"/></th><th>Name</th><th>IP</th><th>MAC</th><th>Firmware</th><th>Status</th><th class="act"><span class="sr-only">Actions</span></th></tr></thead><tbody>${p.tr}</tbody></table></div><div class="add-cards">${p.cards}</div></form></div></div>`;
-        },
-        { bar: scanbar(false), progress: progress(120), tr, cards },
-      );
-      if (width > 600) await page.getByLabel("Select lamp-01").check(); // the phone shows cards, which have no tick box
+      await putScanResult(page, "running");
       if (process.env.SHOT_DIR) {
         mkdirSync(process.env.SHOT_DIR, { recursive: true });
         await page.screenshot({

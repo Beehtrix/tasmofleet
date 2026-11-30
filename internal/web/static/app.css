@@ -11364,6 +11364,9 @@ dialog.fw-notes-dlg .fw-dlg-body {
 .add-empty {
   padding: var(--sp-36) var(--sp-20);
 }
+.add-scan-back {
+  margin-top: var(--sp-16); /* the way back sits below the scan's card, not against it */
+}
 
 /* phone: cards instead of the tables */
 .add-cards {

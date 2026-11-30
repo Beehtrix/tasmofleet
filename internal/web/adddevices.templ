@@ -575,11 +575,17 @@ templ moveActs(p discView, m moveRow, ignore, show, apply ui.Btn) {
 
 // ---- Network scan ----
 
-// scanPage is the results page of one scan: the heading, a way back to the Add page and the scan body.
+// scanPage is the results page of one scan: the heading, the scan body in a card like the Add page's
+// scan box, and a way back to the Add page. The card stands outside #scan on purpose: the stream's last
+// event replaces #scan, and the card must survive that swap.
 templ scanPage(t scanTab) {
 	<div class="add-head"><h1>Network scan</h1></div>
-	@scanBody(t.Body)
-	<p class="ufield-help"><a href={ templ.SafeURL(t.Body.Base + "/devices/new") }>Back to Add devices</a></p>
+	@ui.Card("", "") {
+		@scanBody(t.Body)
+	}
+	<div class="btn-row add-scan-back">
+		@ui.Button(ui.Btn{Label: "Back to Add devices", Href: t.Body.Base + "/devices/new"})
+	</div>
 }
 
 // scanBox is the Network scan box of the Add page: the ranges, Scan now (it opens the results page,
@@ -653,6 +659,7 @@ templ scanBody(b scanBodyView) {
 		<form class="add-scanbar" method="post" action={ templ.SafeURL(b.Base + "/discovery/scan") }>
 			<input type="hidden" name="csrf" value={ b.CSRF }/>
 			<input
+				id="scan-cidrs"
 				class="mono add-subnet"
 				name="cidrs"
 				value={ b.CIDRs }
@@ -744,30 +751,43 @@ templ scanLive(b scanBodyView) {
 			if b.HasDefault {
 				<input type="hidden" name="use_default_password" value="1"/>
 			}
-			<div class="add-chips">
-				for _, c := range b.Chips {
-					@ui.Chip(ui.ChipData{Label: c.Label, Count: strconv.Itoa(c.N), Href: c.Href, Current: c.Current})
-				}
-				<span class="add-gap"></span>
-				if b.Selectable {
-					<div class="btn-row" data-bulkbar>
-						@ui.Button(ui.Btn{Label: "Add ", Kind: "primary", Type: "submit"}) {
-							<span data-bar-count></span>{ " selected" }
-						}
-					</div>
-				}
-			</div>
-			if len(b.Rows) == 0 {
-				<div class="uempty add-empty">
-					<div class="uempty-icon" aria-hidden="true"><span></span></div>
-					if b.Running {
-						<h2>Nothing found so far</h2>
-						<p>The scan is still probing.</p>
-					} else {
-						<h2>Nothing found</h2>
-						<p>No Tasmota device answered in these ranges.</p>
+			if b.Found > 0 {
+				<div class="add-chips">
+					for _, c := range b.Chips {
+						@ui.Chip(ui.ChipData{Label: c.Label, Count: strconv.Itoa(c.N), Href: c.Href, Current: c.Current})
+					}
+					<span class="add-gap"></span>
+					if b.Selectable {
+						<div class="btn-row" data-bulkbar>
+							@ui.Button(ui.Btn{Label: "Add ", Kind: "primary", Type: "submit"}) {
+								<span data-bar-count></span>{ " selected" }
+							}
+						</div>
 					}
 				</div>
+			}
+			if b.Found == 0 && b.Running {
+				<div class="uempty add-empty">
+					<div class="uempty-icon" aria-hidden="true"><span></span></div>
+					<h2>Nothing found so far</h2>
+					<p>The scan is still probing.</p>
+				</div>
+			} else if b.Found == 0 {
+				<div class="uempty add-empty">
+					<div class="uempty-icon" aria-hidden="true"><span></span></div>
+					<h2>Nothing found</h2>
+					if b.Cancelled {
+						<p>The scan was stopped after { strconv.Itoa(b.Done) } of { strconv.Itoa(b.Total) } addresses. Nothing answered on those. Scan again or add a device by address.</p>
+					} else {
+						<p>Nothing answered on { b.Ranges }. Check the range or add a device by address.</p>
+					}
+					<div class="btn-row">
+						@ui.Button(ui.Btn{Label: "Add by address", Href: b.Base + "/devices/new#card-manual"})
+						@ui.Button(ui.Btn{Label: "Change range", Href: "#scan-cidrs"})
+					</div>
+				</div>
+			} else if len(b.Rows) == 0 {
+				@ui.NoMatch("No device matches this filter.", b.Chips[0].Href)
 			} else {
 				<div class="add-table add-scan-table">
 					<table>

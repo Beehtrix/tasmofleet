@@ -2,7 +2,6 @@ package web
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/url"
 	"sort"
@@ -38,6 +37,7 @@ type scanBodyView struct {
 	HasScan    bool
 	ID         string
 	Running    bool
+	Cancelled  bool   // the person stopped the scan: Done of Total addresses were probed
 	Ranges     string // the scanned ranges, as typed
 	// The line beside the button: StatusLead, the moment (StatusAt, shown as a day stamp, since the last
 	// scan can be days old) and StatusTail. StatusAt is zero when no moment belongs to it.
@@ -184,7 +184,7 @@ func (h *handler) scanBodyData(r *http.Request, s discovery.ScanStatus) scanBody
 	v := h.view(r, "", "", nil)
 	now := h.d.Clock.Now()
 	b := scanBodyView{Base: v.Base, CSRF: v.CSRF, NoNetworks: v.Banner != "", HasScan: true, ID: string(s.ID),
-		Running: s.State == discovery.ScanRunning, Done: s.Done, Total: s.Total, Found: len(s.Hits),
+		Running: s.State == discovery.ScanRunning, Cancelled: s.State == discovery.ScanCancelled, Done: s.Done, Total: s.Total, Found: len(s.Hits),
 		HasDefault: h.d.DefaultDevicePassword != nil && h.d.DefaultDevicePassword() != ""}
 	var ranges []string
 	for _, c := range s.CIDRs {
@@ -248,15 +248,45 @@ func (h *handler) scanBodyData(r *http.Request, s discovery.ScanStatus) scanBody
 		b.Rows = append(b.Rows, row)
 	}
 	if !b.Running {
-		addrs := strconv.Itoa(s.Total) + " addresses"
-		if s.Total == 1 {
-			addrs = "1 address"
-		}
-		found := plural(len(s.Hits), "Tasmota device")
-		b.Summary = fmt.Sprintf("%s · %s: %d already known, %d new, %d ignored.", addrs, found, counts["known"], counts["new"], counts["ignored"])
-		b.BoxSummary = fmt.Sprintf("%s · %s: %d already known, %d new (in Discovered), %d ignored.", addrs, found, counts["known"], counts["new"], counts["ignored"])
+		b.Summary = scanSummary(s.Total, s.Done, b.Cancelled, len(s.Hits), counts, false)
+		b.BoxSummary = scanSummary(s.Total, s.Done, b.Cancelled, len(s.Hits), counts, true)
 	}
 	return b
+}
+
+// scanSummary is the line about a finished scan: "254 addresses scanned, no Tasmota device found." or
+// "254 addresses scanned, 3 Tasmota devices: 1 already known, 2 new." A counter of zero is left out, so
+// the line never counts zeros. inBox adds "(in Discovered)" after the new ones, as the Add page's box
+// words it. Hits of kind "other" (a password, no valid answer) count as found, but have no counter.
+// A scan the person stopped probed only done of the total addresses, and says so: "30 of 1022 addresses
+// scanned before the stop".
+func scanSummary(total, done int, cancelled bool, hits int, counts map[string]int, inBox bool) string {
+	addrs := strconv.Itoa(total) + " addresses scanned"
+	if total == 1 {
+		addrs = "1 address scanned"
+	}
+	if cancelled {
+		addrs = strconv.Itoa(done) + " of " + strconv.Itoa(total) + " addresses scanned before the stop"
+	}
+	if hits == 0 {
+		return addrs + ", no Tasmota device found."
+	}
+	var parts []string
+	for _, c := range []struct{ kind, label string }{{"known", "already known"}, {"new", "new"}, {"ignored", "ignored"}} {
+		if counts[c.kind] == 0 {
+			continue
+		}
+		label := c.label
+		if c.kind == "new" && inBox {
+			label += " (in Discovered)"
+		}
+		parts = append(parts, strconv.Itoa(counts[c.kind])+" "+label)
+	}
+	out := addrs + ", " + plural(hits, "Tasmota device")
+	if len(parts) > 0 {
+		out += ": " + strings.Join(parts, ", ")
+	}
+	return out + "."
 }
 
 // proposalsByMAC maps the MAC of every proposal, listed or ignored, to it; Dismissed marks the

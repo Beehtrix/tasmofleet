@@ -78,7 +78,7 @@ export const entries: Entry[] = [
   { id: "add-disc-v-ignored", owner: "P6", route: "/devices/new?ignored=1" },
   { id: "add-disc-v-discoff", owner: "P6", route: "/devices/new", steps: [{custom: "discovery-off"}], mutates: true },
   { id: "add-scan", owner: "P6", route: "/discovery/scan", steps: [{custom: "scan-finished"}] },
-  { id: "add-scan-v-running", owner: "P6", route: "/discovery/scan", steps: [{custom: "scan-running"}], mutates: true },
+  { id: "add-scan-v-running", owner: "P6", route: "/discovery/scan", steps: [{custom: "scan-running"}], note: "a scan in flight cannot be captured from a real scan (it ends within a second): the running markup comes from testdata/scan/running.html (#1129)" },
   { id: "add-import", owner: "P6", route: "/devices/new", steps: [{custom: "import-plan"}] },
   { id: "add-import-v-result", owner: "P6", route: "/devices/new", steps: [{custom: "import-result"}], mutates: true },
   { id: "policy", owner: "N3", route: "/policy" },

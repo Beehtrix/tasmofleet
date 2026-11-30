@@ -3,6 +3,7 @@ package web
 import (
 	"flag"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -73,6 +74,17 @@ func scanMixed(fd *fakeDiscovery) {
 	// the known device behind the address change keeps its row as an address change, not as known
 	fd.scan.Hits = append(fd.scan.Hits, discovery.Hit{Address: "10.0.0.93", Port: 80, MAC: "aa:bb:cc:00:02:04", Name: "Corridor Mirror", Version: "16.0.0(release-tasmota)", Outcome: "address change"})
 	fd.props[2].Device.MAC = "aa:bb:cc:00:02:04"
+}
+
+// scanRunning turns the scan into one in flight: 212 of 508 addresses probed, the hits found so far, no end
+// moment. e2e/tests/scan-stop.spec.ts and the visual entry of the running state load it: no e2e stack can
+// serve a device on port 80, so a real scan finds nothing and ends within a second.
+func scanRunning(fd *fakeDiscovery) {
+	fd.scan.State = discovery.ScanRunning
+	fd.scan.Done = 212
+	fd.scan.FinishedAt = time.Time{}
+	fd.scan.Actor = "admin"
+	fd.scan.CIDRs = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/23")}
 }
 
 // scanTable returns the markup of the desktop table of a result page.
@@ -171,7 +183,7 @@ func TestScanSelectionColumnExistsOnlyWhenARowCanBeSelected(t *testing.T) {
 	}
 }
 
-// TestScanResultFixtures keeps testdata/scan/*.html, the markup of the finished-scan results the e2e
+// TestScanResultFixtures keeps testdata/scan/*.html, the markup of the scan results (finished, and one in flight) the e2e
 // layout guard (e2e/tests/scan-table.spec.ts) loads into the real page, equal to what the templates
 // render now. A scan only finds devices on port 80, which no e2e stack can serve, so the guard cannot
 // run a real one; this keeps it from testing a stale copy. Regenerate with
@@ -184,6 +196,7 @@ func TestScanResultFixtures(t *testing.T) {
 	}{
 		{"known.html", 20, nil},
 		{"mixed.html", 8, scanMixed},
+		{"running.html", 3, scanRunning},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			e := scanEnv(t, tc.known, tc.extra)
