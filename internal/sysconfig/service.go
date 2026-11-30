@@ -594,6 +594,11 @@ func (s *Service) apply(ctx context.Context, req Request) (Result, *Event, error
 			continue
 		}
 		_, typed := req.Values[key]
+		if typed && !slices.Contains(changed, key) {
+			// Typed for the new target with the value it already had (#1361): it is still rewritten,
+			// so the row is bound to the new target instead of being dropped as "entered for another".
+			changed = append(changed, key)
+		}
 		if slices.Contains(req.Reuse, key) {
 			if !reusableSecrets[key] {
 				return Result{}, nil, &ValidationError{Fields: map[string]string{key: "this secret cannot follow a changed target; enter it again"}}
