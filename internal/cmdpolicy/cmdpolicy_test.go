@@ -1257,7 +1257,8 @@ func TestConfirmTextShowsWhatIsSentUnlessItMayHoldASecret(t *testing.T) {
 // the plain word check misses. A word with "Backlog" glued in front runs as the command after it (Tasmota strips
 // the prefix), so BacklogWifiTest1 inside a Rule or Json is WifiTest1 and its argument is a password. And the
 // login scrub guesses where user:pass@ ends: a password holding @ or ] leaves its tail visible, so a scrubbed
-// argument shows whole as "Name ***" instead (fail closed).
+// argument shows whole as "Name ***" instead (fail closed). WebSend drops every blank inside its bracket before it
+// reads host,user:pass, so a login with blanks in it, or any bracket of that shape, is masked whole too.
 func TestConfirmTextHidesSecretsTheScrubOrWordCheckWouldMiss(t *testing.T) {
 	for _, tc := range []struct{ cmd, secret string }{
 		{"Backlog Restart 99; Rule1 ON System#Boot DO Backlog BacklogWifiTest1 MyNet+hunter2 ENDON", "hunter2"},
@@ -1265,15 +1266,28 @@ func TestConfirmTextHidesSecretsTheScrubOrWordCheckWouldMiss(t *testing.T) {
 		{"OtaUrl http://admin:p@ss@ota.lan/fw.bin", "ss@"},
 		{"MqttHost alice:se@cret@broker.lan", "cret"},
 		{"WebSend [10.0.0.5:80,admin:hun]ter] /cm?cmnd=Power", "ter]"},
+		// WebSend removes every blank inside the bracket before it reads host,user:pass (RemoveSpace,
+		// xdrv_01_9_webserver.ino), so blanks hide no login, and an @ in the user is no host.
+		{"WebSend [10.0.0.5,admin: hunter2] Power", "hunter2"},
+		{"WebSend [10.0.0.5, admin:hunter2] Power", "hunter2"},
+		{"WebSend [ 10.0.0.5,admin:hunter2] Power", "hunter2"},
+		{"Rule1 ON Power1#State DO WebSend [10.0.0.5,admin: hunter2] Power ENDON", "hunter2"},
+		{"Backlog Power 1; WebSend [10.0.0.5 ,admin:hunter2] Power", "hunter2"},
+		{"WebSend [10.0.0.5,ad@min:hunter2] Power", "hunter2"},
 	} {
 		if got := ConfirmText(tc.cmd); strings.Contains(got, tc.secret) {
 			t.Errorf("ConfirmText(%q) = %q, shows the secret %q", tc.cmd, got, tc.secret)
 		}
 	}
 	for cmd, want := range map[string]string{
-		"OtaUrl http://admin:p@ss@ota.lan/fw.bin":            "OtaUrl ***",
-		"MqttHost alice:se@cret@broker.lan":                  "MqttHost ***",
-		"WebSend [10.0.0.5:80,admin:hun]ter] /cm?cmnd=Power": "WebSend ***",
+		"OtaUrl http://admin:p@ss@ota.lan/fw.bin":                  "OtaUrl ***",
+		"MqttHost alice:se@cret@broker.lan":                        "MqttHost ***",
+		"WebSend [10.0.0.5:80,admin:hun]ter] /cm?cmnd=Power":       "WebSend ***",
+		"WebSend [10.0.0.5,admin: hunter2] Power":                  "WebSend ***",
+		"WebSend [10.0.0.5,ad@min:hunter2] Power":                  "WebSend ***",
+		"Backlog Power 1; WebSend [10.0.0.5 ,admin:hunter2] Power": "Backlog Power 1; WebSend ***",
+		// A bracket without a login stays shown: WebSend's host is the value worth checking.
+		"WebSend [10.0.0.5] Power 1": "WebSend [10.0.0.5] Power 1",
 	} {
 		if got := ConfirmText(cmd); got != want {
 			t.Errorf("ConfirmText(%q) = %q, want %q", cmd, got, want)

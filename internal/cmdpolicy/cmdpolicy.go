@@ -806,9 +806,9 @@ func Redacted(cmd string) string {
 // ConfirmText is the text of cmd that the console's confirmation shows before it is sent (#1329): the canonical
 // command, so the person sees the value that is about to go out. The argument shows as "Name ***" when it is or may
 // be a secret: the verdict is Redact (SecretName of the name, a file transfer), a Template runs commands
-// (TemplateRunsCommands), mayHoldSecret finds a secret word or decoded text in it, or it holds a login the scrub of
-// Redacted would mask (user:pass@, WebSend [host,user:pass]): the scrub cannot tell where a password with @ or ] in
-// it ends, so a scrubbed argument is masked whole. That rule holds for every command, because Rule, Json, Publish, Br, Script, If and the like
+// (TemplateRunsCommands), mayHoldSecret finds a secret word or decoded text in it, or mayHoldLogin finds a login
+// (user:pass@, WebSend [host,user:pass], also with blanks the device removes): the scrub cannot tell where a
+// password with @ or ] in it ends, so such an argument is masked whole. That rule holds for every command, because Rule, Json, Publish, Br, Script, If and the like
 // carry commands or text. A Backlog is judged part by part as the device runs each part (stripBacklogPrefix); it
 // shows as sent when no part is masked, otherwise part by part with the secret parts masked. A malformed line gives
 // RejectedText. Text a script or rule builds at run time (string building in Berry or Script, %varN% or %memN% in a
@@ -846,10 +846,22 @@ func ConfirmText(cmd string) string {
 		}
 		return p.name + " " + strings.Join(parts, "; ")
 	}
-	if v.Redact || TemplateRunsCommands(cmd) || mayHoldSecret(p.args) || scrubText(p.args) != p.args {
+	if v.Redact || TemplateRunsCommands(cmd) || mayHoldSecret(p.args) || mayHoldLogin(p.args) {
 		return p.name + " " + mask
 	}
 	return p.canonical()
+}
+
+// reBracketLogin is a bracket of WebSend's shape [host,user:pass], whatever the user and the password hold.
+var reBracketLogin = regexp.MustCompile(`\[[^\]]*,[^\]]*:`)
+
+// mayHoldLogin reports whether args may carry a login for ConfirmText: the scrub of Redacted would change it, also
+// with every blank removed (WebSend removes the blanks inside its bracket before it reads host,user:pass:
+// RemoveSpace in xdrv_01_9_webserver.ino), or it holds a bracket of the shape [host,user:pass]. Fail closed: the
+// scrub guesses where a login ends, so ConfirmText masks the whole argument rather than show a scrubbed one.
+func mayHoldLogin(args string) bool {
+	tight := strings.Join(strings.Fields(args), "")
+	return scrubText(args) != args || scrubText(tight) != tight || reBracketLogin.MatchString(args)
 }
 
 // reEscape is a %XX escape, which a URL (WebSend, a Rule's WebQuery) decodes before the device runs the text.
