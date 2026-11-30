@@ -13352,21 +13352,43 @@ main.bare {
     row-gap: var(--sp-2);
   }
 }
-/* a run's Files block (#324), folded into the row: last child, under the text and the actions */
-.bk-list .bk-row > details.bk-files {
+/* a run's Files block (#324), folded into the row: last child, under the text and the actions. The box holds the fold
+   and, beside its summary, the download (#1246): the button sits outside the summary (a summary holds no interactive
+   content) and is laid over the summary's right end, which keeps the room for it. */
+.bk-list .bk-row > .bk-fbox {
   /* the row's leading icon column */
   --bk-indent: calc(var(--sp-40) + var(--sp-4));
+  --bk-sum: max(36px, var(--ctl-sm));
+  position: relative;
   flex: 0 0 calc(100% - var(--bk-indent));
   min-width: 0;
   margin: 0 0 var(--sp-6) var(--bk-indent);
 }
-.bk-list .bk-row > details.bk-files > summary {
-  min-height: 36px;
+.bk-fbox > .btn {
+  position: absolute;
+  top: calc((var(--bk-sum) - var(--ctl-sm)) / 2);
+  right: 0;
+}
+.bk-fbox > details.bk-files {
+  margin: 0;
+}
+.bk-fbox > details.bk-files > summary {
+  min-height: var(--bk-sum);
   font-size: var(--fs-ui);
   font-weight: 600;
+  /* "Files" and the chevron stay on one line; the meta wraps (right-aligned) when the phone has no room for both */
+  white-space: nowrap;
+}
+.bk-fbox > details.bk-files > summary .meta {
+  white-space: normal;
+  text-align: right;
+}
+.bk-fbox:has(> .btn) > details.bk-files > summary {
+  /* the room of the button (112 px, plus a gap), so the summary's meta ends before it */
+  padding-right: calc(var(--sp-40) * 3);
 }
 @media (max-width: 44.99rem) {
-  .bk-list .bk-row > details.bk-files {
+  .bk-list .bk-row > .bk-fbox {
     flex-basis: calc(100% - var(--sp-8));
     margin-left: var(--sp-8);
   }
@@ -13413,11 +13435,6 @@ main.bare {
   font-size: var(--fs-small);
   color: var(--color-text-2);
 }
-.bk-fl-acts {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--sp-8);
-}
 /* Maintainer decision (#324, 2026-11-01): inside the fold the list is about half the content width,
    badge and size right after the name, not names far left and sizes far right (#419 rule). */
 .bk-files .bk-fl {
@@ -13437,6 +13454,20 @@ main.bare {
 }
 .bk-files .bk-fl-why {
   flex-basis: 100%;
+}
+/* the files the previous run had and this one lacks (#1246): a nested fold, closed on every load; its rows are muted
+   and struck through and have no size (nothing is left to measure) */
+.bk-files .bk-fl-del {
+  margin: var(--sp-8) 0 0;
+}
+.bk-files .bk-fl-del > summary {
+  min-height: var(--bk-sum);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+}
+.bk-files .bk-fl-row.is-deleted .bk-fl-path {
+  color: var(--color-text-2);
+  text-decoration: line-through;
 }
 .btn.bk-keep {
   padding: 0 var(--sp-10);

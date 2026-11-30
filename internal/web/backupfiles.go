@@ -28,14 +28,21 @@ func (h *handler) backupFiles() (BackupFiles, bool) {
 type filesView struct {
 	Meta     string // summary: "6 stored · 21.0 KiB · 1 skipped"
 	Rows     []fileRow
-	Problem  string // the archive cannot be read: this replaces the list
-	Note     string // the filesystem line and the secrecy sentence
-	Download string // admins: the .tar; "" otherwise
+	Deleted  []fileRow // in the previous run, gone from this one (#1246): a nested closed fold, no sizes
+	Problem  string    // the archive cannot be read: this replaces the list
+	Note     string    // the filesystem line and the secrecy sentence
+	Download string    // admins: the .tar; "" otherwise
+}
+
+// deletedSummary is the line of the nested fold that lists the deleted files.
+func (v *filesView) deletedSummary() string {
+	return fmt.Sprintf("Show deleted files (%d)", len(v.Deleted))
 }
 
 type fileRow struct {
 	Path, Size, Why string
 	Skipped         bool
+	Deleted         bool
 	Tags            []fileTag
 }
 
@@ -163,6 +170,12 @@ func buildFilesView(m backup.Manifest, prev *backup.Manifest) *filesView {
 		}
 		v.Rows = append(v.Rows, row)
 	}
+	if prev != nil {
+		for _, p := range goneSince(m, *prev) {
+			v.Deleted = append(v.Deleted, fileRow{Path: strings.TrimPrefix(p, "/"), Deleted: true,
+				Tags: []fileTag{{Tone: ui.ToneNeutral, Text: "Deleted"}}})
+		}
+	}
 	v.Meta = fmt.Sprintf("%d stored · %s", len(m.Files), humanBytes(total))
 	if n := len(m.Skipped); n > 0 {
 		v.Meta += fmt.Sprintf(" · %d skipped", n)
@@ -174,6 +187,52 @@ func buildFilesView(m backup.Manifest, prev *backup.Manifest) *filesView {
 	v.Note = fmt.Sprintf("Flash filesystem (%s, %d KiB, %d KiB free), read over %s. Contents are never shown here: Berry scripts often hold tokens. The archive is as secret as the settings dump.",
 		fsTypeName(m.FSType), m.FSSizeKB, m.FSFreeKB, via)
 	return v
+}
+
+// goneSince lists the paths of prev (stored or skipped) that this run lacks, in path order (#1246). A path is gone only
+// where this run looked: the walker records a folder it did not read (no listing, too deep, dead device) as one skipped
+// path without children, and that is no proof that anything below it was deleted. The reverse holds too: a folder the
+// previous run could not read and this run listed is still there. A file that is only skipped now (too large) is in
+// this run's set, so it is not gone. A rename is a gone path plus a new one: the comparison is by path.
+func goneSince(m, prev backup.Manifest) []string {
+	here := make(map[string]bool, len(m.Files)+len(m.Skipped)) // paths of this run
+	unread := map[string]bool{}                                // skipped paths of this run: nothing below them was seen
+	parents := map[string]bool{}                               // folders that have a path of this run below them
+	note := func(p string) {
+		here[p] = true
+		for i := 1; i < len(p); i++ {
+			if p[i] == '/' {
+				parents[p[:i]] = true
+			}
+		}
+	}
+	for _, f := range m.Files {
+		note(f.Path)
+	}
+	for _, s := range m.Skipped {
+		note(s.Path)
+		unread[s.Path] = true
+	}
+	var gone []string
+	check := func(p string) {
+		if here[p] || parents[p] {
+			return
+		}
+		for i := 1; i < len(p); i++ {
+			if p[i] == '/' && unread[p[:i]] {
+				return
+			}
+		}
+		gone = append(gone, p)
+	}
+	for _, f := range prev.Files {
+		check(f.Path)
+	}
+	for _, s := range prev.Skipped {
+		check(s.Path)
+	}
+	sort.Strings(gone)
+	return gone
 }
 
 func skipWhy(reason string) string {

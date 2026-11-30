@@ -261,39 +261,58 @@ templ backupRowMenu(p backupsView, b backupRow) {
 }
 
 // filesFold is the Files block of a run: a native details element, so Enter and Space open it
-// from the keyboard. It never shows file contents.
+// from the keyboard. It never shows file contents. The download sits beside the fold, not inside it (#1246): it is
+// reachable while the fold is closed, and a summary holds no interactive content. Files the previous run had and this
+// one lacks are one nested fold, closed on every load.
 templ filesFold(f *filesView) {
-	<details class="fold bk-files">
-		<summary>Files <span class="meta">{ f.Meta }</span></summary>
-		if f.Problem != "" {
-			<p class="bk-reason">{ f.Problem }</p>
-		} else {
-			<div class="bk-fl">
-				for _, r := range f.Rows {
-					<div class={ "bk-fl-row", templ.KV("is-skipped", r.Skipped) }>
-						<span class="bk-fl-path">{ r.Path }</span>
-						if len(r.Tags) > 0 {
-							<span class="bk-fl-tags">
-								for _, t := range r.Tags {
-									@ui.BadgeOf(ui.BadgeData{Tone: t.Tone, Label: t.Text, Title: t.Title})
-								}
-							</span>
-						}
-						<span class="bk-fl-size">{ r.Size }</span>
-						if r.Why != "" {
-							<span class="bk-fl-why">{ r.Why }</span>
-						}
-					</div>
-				}
-			</div>
-			<p class="bk-fl-note">{ f.Note }</p>
-			if f.Download != "" {
-				<div class="bk-fl-acts">
-					@ui.Button(ui.Btn{Label: "Download files (.tar)", Small: true, Href: f.Download, Attrs: templ.Attributes{"title": "Download the files archive (admins only, recorded in the audit log)"}})
+	<div class="bk-fbox">
+		<details class="fold bk-files">
+			<summary>Files <span class="meta">{ f.Meta }</span></summary>
+			if f.Problem != "" {
+				<p class="bk-reason">{ f.Problem }</p>
+			} else {
+				<div class="bk-fl">
+					for _, r := range f.Rows {
+						@filesRow(r)
+					}
 				</div>
+				if len(f.Deleted) > 0 {
+					<details class="fold bk-fl-del">
+						<summary>{ f.deletedSummary() }</summary>
+						<div class="bk-fl">
+							for _, r := range f.Deleted {
+								@filesRow(r)
+							}
+						</div>
+					</details>
+				}
+				<p class="bk-fl-note">{ f.Note }</p>
 			}
+		</details>
+		if f.Download != "" && f.Problem == "" {
+			@ui.Button(ui.Btn{Label: "Download .tar", Small: true, Href: f.Download, Attrs: templ.Attributes{"title": "Download the files archive (admins only, recorded in the audit log)"}})
 		}
-	</details>
+	</div>
+}
+
+// filesRow is one file of the list; a deleted file has no size.
+templ filesRow(r fileRow) {
+	<div class={ "bk-fl-row", templ.KV("is-skipped", r.Skipped), templ.KV("is-deleted", r.Deleted) }>
+		<span class="bk-fl-path">{ r.Path }</span>
+		if len(r.Tags) > 0 {
+			<span class="bk-fl-tags">
+				for _, t := range r.Tags {
+					@ui.BadgeOf(ui.BadgeData{Tone: t.Tone, Label: t.Text, Title: t.Title})
+				}
+			</span>
+		}
+		if !r.Deleted {
+			<span class="bk-fl-size">{ r.Size }</span>
+		}
+		if r.Why != "" {
+			<span class="bk-fl-why">{ r.Why }</span>
+		}
+	</div>
 }
 
 // backupDeleteDialog is the one delete dialog of the rows; dialog.js fills it from the Delete

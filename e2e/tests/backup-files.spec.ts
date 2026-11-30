@@ -57,9 +57,13 @@ test("the Files fold opens from the keyboard and the archive download is admin o
   await page.keyboard.press("Space");
   await expect(fold).not.toHaveAttribute("open", "");
 
-  // admin: the archive downloads as a tar named after the device, and the content is the device's file
-  await fold.locator("summary").click();
-  const href = await fold.getByRole("link", { name: "Download files (.tar)" }).getAttribute("href");
+  // admin: the download is reachable while the fold is closed, and it is not inside the summary (#1246)
+  const download = page.locator(".bk-row .bk-fbox").getByRole("link", { name: "Download .tar" });
+  await expect(download).toBeVisible();
+  await expect(download).toHaveAttribute("title", /audit log/);
+  expect(await download.evaluate((a) => a.closest("summary") === null && a.closest("details") === null)).toBe(true);
+  // the archive downloads as a tar named after the device, and the content is the device's file
+  const href = await download.getAttribute("href");
   const dl = await page.request.get(app.url + href!, { headers: admin });
   expect(dl.status()).toBe(200);
   expect(dl.headers()["content-disposition"]).toContain("-files.tar");
@@ -70,7 +74,7 @@ test("the Files fold opens from the keyboard and the archive download is admin o
   await page.goto(`${app.url}/devices/${id}/backups`);
   await page.locator(".bk-row details.bk-files summary").click();
   await expect(page.locator(".bk-fl-path", { hasText: "autoexec.be" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Download files (.tar)" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Download .tar" })).toHaveCount(0);
   const refused = await page.request.get(app.url + href!, { headers: operator });
   expect(refused.status()).toBe(403);
 });

@@ -1771,9 +1771,15 @@ No migration, no store contract change and no new dependency.
    the newest earlier run that has an archive (runs without one, or with a damaged one, are skipped; the first
    run with files has no badges); `tlskey` carries "Private key"; the filesystem line (which names the transport
    that read the files, "read over MQTT" or "read over HTTP") and a sentence that
-   contents are never shown and the archive is as secret as the settings dump. Admins get "Download files
-   (.tar)", the existing audited `GET /backups/{id}` with the archive row's id (`kind: files` in the audit
-   detail); operators see names and sizes only. A damaged or missing archive shows "archive damaged" / "archive
+   contents are never shown and the archive is as secret as the settings dump. Files the newest earlier run with
+   an archive had and this run lacks are listed as muted, struck-through "Deleted" rows without a size in a nested
+   closed fold "Show deleted files (N)" inside the Files fold, so the list stays short (#1246); the comparison is
+   by path, so a rename reads as Deleted plus New, and a path is Deleted only where this run looked: a folder the
+   walker did not read (one skipped path without children) proves nothing about the files below it, and a file that
+   is only skipped now (too large) is still on the device; the first run with files has none. Admins get "Download
+   .tar", the existing audited `GET /backups/{id}` with the archive row's id (`kind: files` in the audit
+   detail), as a small button beside the fold's summary, outside it (no interactive content in a summary) and
+   reachable while the fold is closed; operators see names and sizes only. A damaged or missing archive shows "archive damaged" / "archive
    file missing" in the fold and never fails the page. A run without an archive says why in the row's detail
    line (no filesystem, firmware older than 14.6.0, needs HTTP); a run with neither archive nor note, when an
    earlier run of the device has one, says "no files were stored for this run" (the files step crashed

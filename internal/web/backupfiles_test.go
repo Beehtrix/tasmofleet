@@ -138,7 +138,7 @@ func TestFilesFoldSummaryPrivateKeySkippedAndDownloadOnlyForAdmins(t *testing.T)
 		`Flash filesystem (LittleFS, 320 KiB, 108 KiB free)`,
 		`as secret as the settings dump`,
 		`href="/tf/backups/2"`,
-		`Download files (.tar)`,
+		`Download .tar`,
 	} {
 		if !strings.Contains(row, want) {
 			t.Errorf("missing %q in:\n%s", want, row)
@@ -149,7 +149,7 @@ func TestFilesFoldSummaryPrivateKeySkippedAndDownloadOnlyForAdmins(t *testing.T)
 	}
 	_, op := e.do(t, "GET", "/devices/1/backups", "operator", nil)
 	oprow := rowOf(t, op, 1)
-	if !strings.Contains(oprow, "autoexec.be") || strings.Contains(oprow, "Download files") || strings.Contains(oprow, `href="/tf/backups/2"`) {
+	if !strings.Contains(oprow, "autoexec.be") || strings.Contains(oprow, "Download .tar") || strings.Contains(oprow, `href="/tf/backups/2"`) {
 		t.Errorf("operators see names and sizes, never the download:\n%s", oprow)
 	}
 }
@@ -175,7 +175,7 @@ func TestDamagedArchiveIsShownInTheFoldNotAsAPageError(t *testing.T) {
 	if !strings.Contains(rowOf(t, body, 3), "archive damaged") {
 		t.Errorf("the damaged run must say so:\n%s", rowOf(t, body, 3))
 	}
-	if strings.Contains(rowOf(t, body, 3), "Download files") {
+	if strings.Contains(rowOf(t, body, 3), "Download .tar") {
 		t.Errorf("no download of a damaged archive")
 	}
 	// the damaged run is not the base of the comparison: a.be equals the one two runs back
@@ -284,5 +284,147 @@ func TestTheFleetLegendDoesNotClaimWhyHTTPFailed(t *testing.T) {
 	note := fleetView{Total: 2}.FootNote()
 	if strings.Contains(note, "HTTP did not answer") || !strings.Contains(note, "Partial (the files could not be taken; the device's Backups tab says why)") {
 		t.Errorf("legend %q", note)
+	}
+}
+
+// deletedFold cuts the nested "Show deleted files" fold out of a row, "" when the row has none.
+func deletedFold(row string) string {
+	i := strings.Index(row, `<details class="fold bk-fl-del"`)
+	if i < 0 {
+		return ""
+	}
+	return row[i : i+strings.Index(row[i:], `</details>`)]
+}
+
+// Why (#1246): a file that the previous run had and this run lacks was removed from the device (or renamed: the
+// comparison is by path, so a rename reads as Deleted plus New, which is true). Showing only what is there hides
+// the removal from the person who reads the backup to see what changed. The rows sit in a nested fold that is
+// closed on every load, so a long list of old files does not push the files that are there out of sight, and they
+// carry no size: the device has nothing to measure any more. A file that is only SKIPPED now (too large) is still
+// on the device, so it must not be called Deleted, and the first backup of a device has nothing to delete.
+func TestFilesGoneSinceThePreviousRunAreListedAsDeletedInAClosedFold(t *testing.T) {
+	list := []model.Backup{
+		archive(6, t0.Add(2*time.Hour)), dump(5, t0.Add(2*time.Hour), ""),
+		archive(4, t0.Add(time.Hour)), dump(3, t0.Add(time.Hour), ""),
+		archive(2, t0), dump(1, t0, ""),
+	}
+	e, _ := filesEnv(t, list, map[model.BackupID]filesAnswer{
+		1: withArchive(2,
+			[]backup.ManifestFile{mf("/a.be", 10, "aa"), mf("/b.be", 20, "bb"), mf("/big.jpg", 30, "jj"), mf("/ok/z.be", 40, "zz")},
+			backup.ManifestSkip{Path: "/old.bin", Size: 5000000, Reason: "larger than 1 MiB"}),
+		3: withArchive(4,
+			[]backup.ManifestFile{mf("/a.be", 10, "aa"), mf("/c.be", 20, "bb")},
+			backup.ManifestSkip{Path: "/big.jpg", Size: 3000000, Reason: "larger than 1 MiB"}),
+		5: withArchive(6, []backup.ManifestFile{mf("/a.be", 10, "aa"), mf("/c.be", 20, "bb")},
+			backup.ManifestSkip{Path: "/big.jpg", Size: 3000000, Reason: "larger than 1 MiB"}),
+	})
+	_, body := e.do(t, "GET", "/devices/1/backups", "admin", nil)
+
+	middle := rowOf(t, body, 3)
+	fold := deletedFold(middle)
+	if fold == "" {
+		t.Fatalf("a run that lacks files of the previous run lists them:\n%s", middle)
+	}
+	if strings.Contains(fold, " open") {
+		t.Errorf("the deleted files stay closed until asked for:\n%s", fold)
+	}
+	if !strings.Contains(fold, ">Show deleted files (3)<") {
+		t.Errorf("the summary counts the deleted files (b.be, old.bin, ok/z.be):\n%s", fold)
+	}
+	for _, p := range []string{"b.be", "old.bin", "ok/z.be"} {
+		i := strings.Index(fold, `<span class="bk-fl-path">`+p+`</span>`)
+		if i < 0 {
+			t.Errorf("%s is gone since the previous run and must be listed:\n%s", p, fold)
+			continue
+		}
+		row := fold[strings.LastIndex(fold[:i], `<div class="bk-fl-row`) : i+strings.Index(fold[i:], `</div>`)]
+		if !strings.Contains(row, "is-deleted") || !strings.Contains(row, ">Deleted<") {
+			t.Errorf("%s needs the Deleted mark:\n%s", p, row)
+		}
+		if strings.Contains(row, "bk-fl-size") {
+			t.Errorf("%s has no size: nothing is left to measure:\n%s", p, row)
+		}
+	}
+	for _, p := range []string{"big.jpg", "a.be", "c.be"} {
+		if strings.Contains(fold, `bk-fl-path">`+p+`<`) {
+			t.Errorf("%s is still on the device and is not Deleted:\n%s", p, fold)
+		}
+	}
+	// the Deleted rows are not part of the main list, which stays as short as the run
+	main := middle[:strings.Index(middle, `<details class="fold bk-fl-del"`)]
+	if strings.Contains(main, `>Deleted<`) {
+		t.Errorf("Deleted rows belong in the nested fold only:\n%s", main)
+	}
+	// a rename is Deleted plus New: b.be went, c.be (same content, new path) is New
+	if !hasBadge(middle, "c.be", "New") {
+		t.Errorf("c.be is New (a rename reads as Deleted plus New):\n%s", middle)
+	}
+
+	if f := deletedFold(rowOf(t, body, 1)); f != "" || strings.Contains(rowOf(t, body, 1), ">Deleted<") {
+		t.Errorf("the first run with files has nothing to compare with:\n%s", rowOf(t, body, 1))
+	}
+	if newest := rowOf(t, body, 5); strings.Contains(newest, "Show deleted files") || strings.Contains(newest, "(0)") {
+		t.Errorf("no deletion since the previous run, so no fold:\n%s", newest)
+	}
+}
+
+// Why (#1246): the walker records a folder it could not read as ONE skipped path, with no children. Calling every
+// file below it Deleted would claim a removal this run never saw, and a partial run (#1197) is exactly when that
+// happens. The reverse holds too: a folder the previous run could not read and this run listed is still there.
+// A path is only Deleted where this run looked.
+func TestAFolderThatWasNotReadIsNoProofOfDeletedFiles(t *testing.T) {
+	list := []model.Backup{
+		archive(4, t0.Add(time.Hour)), dump(3, t0.Add(time.Hour), ""),
+		archive(2, t0), dump(1, t0, ""),
+	}
+	e, _ := filesEnv(t, list, map[model.BackupID]filesAnswer{
+		1: withArchive(2,
+			[]backup.ManifestFile{mf("/a.be", 10, "aa"), mf("/gone.be", 5, "gg"), mf("/sub/x.be", 20, "xx"), mf("/sub/deep/y.be", 30, "yy")},
+			backup.ManifestSkip{Path: "/f", Size: 0, Reason: "folder could not be listed"}),
+		3: withArchive(4,
+			[]backup.ManifestFile{mf("/a.be", 10, "aa"), mf("/f/n.be", 40, "nn")},
+			backup.ManifestSkip{Path: "/sub", Size: 0, Reason: "folder could not be listed"}),
+	})
+	_, body := e.do(t, "GET", "/devices/1/backups", "admin", nil)
+	row := rowOf(t, body, 3)
+	fold := deletedFold(row)
+	// gone.be sits in a folder this run read (the root), so it is the one proven deletion
+	if !strings.Contains(fold, ">Show deleted files (1)<") || !strings.Contains(fold, `bk-fl-path">gone.be<`) {
+		t.Errorf("only gone.be is proven gone:\n%s", row)
+	}
+	for _, p := range []string{"sub/x.be", "sub/deep/y.be", "f"} {
+		if strings.Contains(fold, `bk-fl-path">`+p+`<`) {
+			t.Errorf("%s: a folder that was not read (or is still there) is no proof of deletion:\n%s", p, fold)
+		}
+	}
+}
+
+// Why (#1246): the download must be reachable while the fold is closed (the person wants the archive, not the
+// list), and a link inside a summary is interactive content in a summary: a click would also toggle the fold and
+// the keyboard cannot tell the two apart. So the link sits beside the fold, outside every details and summary of
+// the row, and keeps its title (the audit sentence) and its audited address. Operators still get no link.
+func TestTheArchiveDownloadIsReachableWhileTheFilesFoldIsClosed(t *testing.T) {
+	list := []model.Backup{archive(2, t0), dump(1, t0, "")}
+	e, _ := filesEnv(t, list, map[model.BackupID]filesAnswer{1: withArchive(2, []backup.ManifestFile{mf("/a.be", 10, "aa")})})
+	_, body := e.do(t, "GET", "/devices/1/backups", "admin", nil)
+	row := rowOf(t, body, 1)
+	start := strings.Index(row, `<details class="fold bk-files">`)
+	link := strings.Index(row, `href="/tf/backups/2"`)
+	if start < 0 || link < start {
+		t.Fatalf("the download link must come with the Files block (fold at %d, link at %d):\n%s", start, link, row)
+	}
+	upto := row[start:link]
+	if opened, closed := strings.Count(upto, "<details"), strings.Count(upto, "</details>"); opened != closed {
+		t.Errorf("the link sits inside %d open details: it is hidden while the fold is closed:\n%s", opened-closed, upto)
+	}
+	if opened, closed := strings.Count(upto, "<summary"), strings.Count(upto, "</summary>"); opened != closed {
+		t.Errorf("the link sits inside a summary: interactive content there toggles the fold:\n%s", upto)
+	}
+	if !strings.Contains(row, "Download the files archive (admins only, recorded in the audit log)") || !strings.Contains(row, "Download .tar") {
+		t.Errorf("the link keeps its label and its audit title:\n%s", row)
+	}
+	_, op := e.do(t, "GET", "/devices/1/backups", "operator", nil)
+	if strings.Contains(rowOf(t, op, 1), "Download .tar") {
+		t.Errorf("operators never get the download")
 	}
 }
