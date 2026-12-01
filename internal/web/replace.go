@@ -43,6 +43,7 @@ type replacePage struct {
 	Address    string
 	Port       string
 	Error      string
+	Link       replaceLink // the banner's one action for Error
 	// Preview step
 	Preview *restore.ReplacePreview
 	Backup  model.BackupID
@@ -120,12 +121,12 @@ func (h *handler) replacePreview(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	req, p, msg := replaceReq(d, q.Get)
-	h.replaceShow(w, r, d, req, p, msg)
+	h.replaceShow(w, r, d, req, p, msg, linkNone)
 }
 
 // replaceShow runs the live checks and renders the preview, or the start page
 // with the reason.
-func (h *handler) replaceShow(w http.ResponseWriter, r *http.Request, d model.Device, req restore.ReplaceRequest, p replacePage, msg string) {
+func (h *handler) replaceShow(w http.ResponseWriter, r *http.Request, d model.Device, req restore.ReplaceRequest, p replacePage, msg string, link replaceLink) {
 	if msg == "" {
 		pv, err := h.replacer().PreviewReplace(r.Context(), req)
 		if err == nil {
@@ -133,16 +134,16 @@ func (h *handler) replaceShow(w http.ResponseWriter, r *http.Request, d model.De
 			h.renderReplace(w, r, http.StatusOK, p)
 			return
 		}
-		status, text := replaceRefusal(err)
+		status, text, link := replaceRefusal(err)
 		if status == http.StatusInternalServerError {
 			h.fail(w, r, err)
 			return
 		}
-		p.Candidates, p.Error = h.replaceCandidates(r), text
+		p.Candidates, p.Error, p.Link = h.replaceCandidates(r), text, link
 		h.renderReplace(w, r, status, p)
 		return
 	}
-	p.Candidates, p.Error = h.replaceCandidates(r), msg
+	p.Candidates, p.Error, p.Link = h.replaceCandidates(r), msg, link
 	h.renderReplace(w, r, http.StatusUnprocessableEntity, p)
 }
 
@@ -158,13 +159,14 @@ func (h *handler) replaceRun(w http.ResponseWriter, r *http.Request) {
 	}
 	req, p, msg := replaceReq(d, r.PostFormValue)
 	if msg != "" {
-		h.replaceShow(w, r, d, req, p, msg)
+		h.replaceShow(w, r, d, req, p, msg, linkNone)
 		return
 	}
 	if r.PostFormValue("confirm") != "1" {
 		pv, err := h.replacer().PreviewReplace(r.Context(), req)
 		if err != nil {
-			h.replaceShow(w, r, d, req, p, replaceErrText(err))
+			text, link := h.replaceStartRefusal(r, err)
+			h.replaceShow(w, r, d, req, p, text, link)
 			return
 		}
 		p.Preview, p.Error = &pv, needConfirm
@@ -184,62 +186,72 @@ func (h *handler) replaceRun(w http.ResponseWriter, r *http.Request) {
 		p.Error = "Something changed since the page was shown: confirm the risk named below."
 		h.renderReplace(w, r, http.StatusUnprocessableEntity, p)
 	default:
-		h.replaceShow(w, r, d, req, p, replaceErrText(err))
+		text, link := h.replaceStartRefusal(r, err)
+		h.replaceShow(w, r, d, req, p, text, link)
 	}
 }
 
-// replaceErrText words a start refusal; an unexpected error is logged by the
-// caller path and shown generically.
-func replaceErrText(err error) string {
-	_, text := replaceRefusal(err)
+// replaceStartRefusal words a refusal of the preview or the start as the text and the action of the banner. An
+// error that is no refusal is logged here and shown as one generic sentence: device error text never reaches the
+// page, and the log has the cause.
+func (h *handler) replaceStartRefusal(r *http.Request, err error) (string, replaceLink) {
+	_, text, link := replaceRefusal(err)
 	if text == "" {
-		return "The replacement could not be started."
+		h.log.ErrorContext(r.Context(), "replace: not started", "err", err)
+		return "The replacement could not be started.", linkNone
 	}
-	return text
+	return text, link
 }
 
-// oldAnswers is the refusal for an old device that still answers. The start page
-// carries a standing warning with the same message and leaves it out while this
-// one is shown, so the page never says it twice.
+// replaceLink is the one action a refusal banner offers (design system: a banner has at most one).
+type replaceLink int
+
+const (
+	linkNone    replaceLink = iota
+	linkBackups             // "Open Backups": the tab where a backup is chosen, made or restored
+	linkOther               // "Open the entry at this address": the one inventory entry stored at the new device's address (not proven to be the refused device)
+)
+
+// oldAnswers is the refusal for an old device that still answers. The page's one bold line says the same rule
+// beforehand ("must stay switched off"); this is the refusal that it was ignored, with what clashes.
 const oldAnswers = "The old device still answers at its address. Two identical devices on one network would clash (same hostname, MQTT topic and static IP). Switch it off or disconnect it, then try again."
 
-// replaceRefusal maps a refusal to a status and a fixed sentence. Errors that
-// are not refusals map to 500 with no text: device error text never reaches
-// the page.
-func replaceRefusal(err error) (int, string) {
+// replaceRefusal maps a refusal to a status, a fixed sentence and the banner's action. Errors that are not
+// refusals map to 500 with no text: device error text never reaches the page.
+func replaceRefusal(err error) (int, string, replaceLink) {
 	switch {
 	case errors.Is(err, restore.ErrReplaceOff):
-		return http.StatusNotFound, "Replace is not available on this installation."
+		return http.StatusNotFound, "Replace is not available on this installation.", linkNone
 	case errors.Is(err, restore.ErrBusy), errors.Is(err, restore.ErrOTAActive):
-		return http.StatusConflict, "Another operation on this device is running. Try again when it has finished."
+		return http.StatusConflict, "Another operation on this device is running. Try again when it has finished.", linkNone
 	case errors.Is(err, restore.ErrOldReachable):
-		return http.StatusUnprocessableEntity, oldAnswers
+		return http.StatusUnprocessableEntity, oldAnswers, linkNone
 	case errors.Is(err, restore.ErrCandidateIsOld):
-		return http.StatusUnprocessableEntity, "That is the device being replaced itself. To put a backup back onto it, use Restore."
+		return http.StatusUnprocessableEntity, "That is the device being replaced itself. To put a backup back onto it, use Restore.", linkBackups
 	case errors.Is(err, restore.ErrCandidateBound):
-		return http.StatusUnprocessableEntity, "That device (or its address) already belongs to an entry in the inventory. Only a device that is not in the inventory can take over."
+		return http.StatusUnprocessableEntity, "That device (or its address) already belongs to an entry in the inventory. Only a device that is not in the inventory can take over.", linkOther
 	case errors.Is(err, restore.ErrCandidateOutside):
-		return http.StatusUnprocessableEntity, "That address is outside the configured device networks."
+		return http.StatusUnprocessableEntity, "That address is outside the configured device networks.", linkNone
 	case errors.Is(err, restore.ErrCandidateOffline):
-		return http.StatusUnprocessableEntity, "The new device did not answer. Check that it is powered, on the network and that the address is right."
+		return http.StatusUnprocessableEntity, "The new device did not answer. Check that it is powered, on the network and that the address is right.", linkNone
 	case errors.Is(err, restore.ErrCandidateLocked):
-		return http.StatusUnprocessableEntity, "The new device asks for a password. Use a device with a factory configuration (no web password)."
+		return http.StatusUnprocessableEntity, "The new device asks for a password. Use a device with a factory configuration (no web password).", linkNone
 	case errors.Is(err, restore.ErrCandidateUnusable):
-		return http.StatusUnprocessableEntity, "The new device could not be identified (MAC, chip family or firmware). Check that it runs Tasmota."
+		return http.StatusUnprocessableEntity, "The new device could not be identified (MAC, chip family or firmware). Check that it runs Tasmota.", linkNone
 	case errors.Is(err, restore.ErrNoBackup):
-		return http.StatusUnprocessableEntity, "This device has no config dump to restore. Without a backup there is nothing to put on the new device."
+		return http.StatusUnprocessableEntity, "This device has no backup to restore. Without a backup there is nothing to put on the new device.", linkBackups
 	case errors.Is(err, restore.ErrNotDump):
-		return http.StatusUnprocessableEntity, "Choose one of this device's own config dumps."
+		return http.StatusUnprocessableEntity, "Choose one of this device’s own backups.", linkBackups
 	case errors.Is(err, restore.ErrFamilyMismatch):
-		return http.StatusUnprocessableEntity, "The new device has another chip family than the old one (or than the backup). A configuration cannot move between chip families."
+		return http.StatusUnprocessableEntity, "The new device has another chip family than the old one (or than the backup). A configuration cannot move between chip families.", linkNone
 	case errors.Is(err, restore.ErrVersionUnknown):
-		return http.StatusUnprocessableEntity, "The firmware version of the new device or of the backup is unknown."
+		return http.StatusUnprocessableEntity, "The firmware version of the new device or of the backup is unknown.", linkNone
 	case errors.Is(err, restore.ErrNewerBackup):
-		return http.StatusUnprocessableEntity, "The backup comes from newer firmware than the new device runs. Update the new device first, or choose an older config dump of this device on its Backups page."
+		return http.StatusUnprocessableEntity, "The backup comes from newer firmware than the new device runs. Update the new device first, or use an older backup of this device.", linkBackups
 	case errors.Is(err, restore.ErrNoAddress):
-		return http.StatusUnprocessableEntity, "The address does not resolve to exactly one IP address."
+		return http.StatusUnprocessableEntity, "The address does not resolve to exactly one IP address.", linkNone
 	case errors.Is(err, store.ErrNotFound):
-		return http.StatusNotFound, "Not found."
+		return http.StatusNotFound, "Not found.", linkNone
 	}
-	return http.StatusInternalServerError, ""
+	return http.StatusInternalServerError, "", linkNone
 }

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -140,7 +141,7 @@ func TestBlankKeepsTheStoredOwnPassword(t *testing.T) {
 }
 
 // Why: the refused mark is cleared only when the section was touched or "Retry the stored
-// password" is ticked; an unrelated save must not re-seal, audit or clear it.
+// MQTT password" is ticked; an unrelated save must not re-seal, audit or clear it.
 func TestRefusedMarkIsClearedOnlyByATouchedSection(t *testing.T) {
 	d := ownDevice()
 	d.MQTTPasswordBadAt = time.Now()
@@ -352,5 +353,143 @@ func TestAStaleFormKeepsALearnedPassword(t *testing.T) {
 	res, _ = e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {"own"}, "mqtt_password_mode_shown": {"own"}, "notes": {"y"}}))
 	if d := e.inv.devs[7]; res.StatusCode != 303 || len(pw.got()) != 1 || d.MQTTPasswordMode != model.MQTTPasswordBroker {
 		t.Fatalf("status %d, calls %+v, stored %q", res.StatusCode, pw.got(), d.MQTTPasswordMode)
+	}
+}
+
+// postedValue is what a browser posts for the checkbox named name in the form: its value attribute, or "on" when the
+// input carries none. "" means the form has no such input.
+func postedValue(body, name string) string {
+	m := regexp.MustCompile(`<input[^>]*name="` + name + `"[^>]*>`).FindString(body)
+	if m == "" {
+		return ""
+	}
+	if v := regexp.MustCompile(` value="([^"]*)"`).FindStringSubmatch(m); v != nil {
+		return v[1]
+	}
+	return "on"
+}
+
+// Why: "Retry the stored MQTT password" is the only way to clear the refused mark without changing the password, and it
+// was drawn without a value, so a browser posted "on" and the server, which reads "1", saved the form and did nothing
+// while transfers over MQTT stayed blocked. The test posts what the rendered box posts, not a hand-written "1".
+func TestRetryBoxPostsWhatTheServerReads(t *testing.T) {
+	d := ownDevice()
+	d.MQTTPasswordBadAt = time.Now()
+	e, pw := mqttEnv(t, d)
+	_, body := e.do(t, "GET", "/devices/7/edit", "admin", nil)
+	v := postedValue(body, "retry_mqtt_password")
+	if v == "" {
+		t.Fatal("a device with a refused MQTT password offers no retry box")
+	}
+	e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {"own"}, "mqtt_password_mode_shown": {"own"}, "retry_mqtt_password": {v}}))
+	c := pw.got()
+	if len(c) != 1 || c[0].mode != model.MQTTPasswordOwn || c[0].plain != storedOwnPW {
+		t.Fatalf("the retry box posted %q and caused calls %+v", v, c)
+	}
+	if got := e.inv.devs[7]; !got.MQTTPasswordBadAt.IsZero() || got.MQTTPassword != storedOwnPW {
+		t.Fatalf("stored %+v", got)
+	}
+}
+
+// Why (#609): a select left alone is no change. The learner may have stored another mode after the form was drawn;
+// "Retry" then retries what is stored now. Writing the mode the form showed would delete a learned own password and
+// the next transfer would publish TasmoFleet's broker password on the device's topic. Without the refused mark there
+// is nothing to retry, so nothing is written.
+func TestRetryNeverWritesTheModeTheFormShowed(t *testing.T) {
+	d := ownDevice()
+	d.MQTTPasswordBadAt = time.Now()
+	e, pw := mqttEnv(t, d)
+	e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {"broker"}, "mqtt_password_mode_shown": {"broker"},
+		"mqtt_password": {"typed-beside-broker"}, "retry_mqtt_password": {"1"}}))
+	c := pw.got()
+	if len(c) != 1 || c[0].mode != model.MQTTPasswordOwn || c[0].plain != storedOwnPW {
+		t.Fatalf("calls %+v, want the stored mode and password retried", c)
+	}
+	if got := e.inv.devs[7]; got.MQTTPasswordMode != model.MQTTPasswordOwn || got.MQTTPassword != storedOwnPW || !got.MQTTPasswordBadAt.IsZero() {
+		t.Fatalf("stored %+v", got)
+	}
+
+	e, pw = mqttEnv(t, ownDevice()) // no refused mark
+	e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {"broker"}, "mqtt_password_mode_shown": {"broker"}, "retry_mqtt_password": {"1"}}))
+	if c := pw.got(); len(c) != 0 {
+		t.Fatalf("nothing to retry, yet %+v", c)
+	}
+	if got := e.inv.devs[7]; got.MQTTPasswordMode != model.MQTTPasswordOwn || got.MQTTPassword != storedOwnPW {
+		t.Fatalf("stored %+v", got)
+	}
+}
+
+// Why: a save refused for another reason (here a bad port) draws the form again, and the person posts that page back.
+// The retry branch writes the STORED mode, so the redraw must also show the stored mode as selected AND as the mode the
+// form showed. Otherwise the untouched select differs from the hidden field and counts as a touched one: the next
+// save would store a password or clear the refused mark with no tick, or (stored broker, learner stored own meanwhile)
+// delete the learned own password (#609).
+func TestRefusedRetryRedrawsTheStoredModeAsShown(t *testing.T) {
+	// Stored own with the refused mark; the form showed broker (stale), retry ticked, port refused.
+	d := ownDevice()
+	d.MQTTPasswordBadAt = time.Now()
+	e, pw := mqttEnv(t, d)
+	res, body := e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {"broker"}, "mqtt_password_mode_shown": {"broker"},
+		"retry_mqtt_password": {"1"}, "port": {"99999"}}))
+	if res.StatusCode != 422 {
+		t.Fatalf("status %d, want the refused save", res.StatusCode)
+	}
+	if sel, shown := selectedMode(t, body), shownMode(t, body); sel != "own" || shown != "own" {
+		t.Fatalf("the redraw selects %q and shows %q, want the stored mode for both", sel, shown)
+	}
+	if postedValue(body, "retry_mqtt_password") == "" || !strings.Contains(regexp.MustCompile(`<input[^>]*name="retry_mqtt_password"[^>]*>`).FindString(body), "checked") {
+		t.Fatal("the redraw lost the ticked retry box")
+	}
+	// Posting the redraw back with the retry box unticked changes nothing and keeps the mark.
+	e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {selectedMode(t, body)}, "mqtt_password_mode_shown": {shownMode(t, body)}}))
+	if c := pw.got(); len(c) != 0 {
+		t.Fatalf("an untouched redraw wrote %+v", c)
+	}
+	if got := e.inv.devs[7]; got.MQTTPasswordBadAt.IsZero() || got.MQTTPassword != storedOwnPW {
+		t.Fatalf("stored %+v", got)
+	}
+
+	// Stored broker with the mark; the form showed own, retry ticked, port refused; then the learner stores own.
+	e, pw = mqttEnv(t, model.Device{ID: 7, Name: "porch", Address: "10.0.0.7", MQTTPasswordMode: model.MQTTPasswordBroker, MQTTPasswordBadAt: time.Now()})
+	_, body = e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {"own"}, "mqtt_password_mode_shown": {"own"},
+		"retry_mqtt_password": {"1"}, "port": {"99999"}}))
+	sel, shown := selectedMode(t, body), shownMode(t, body)
+	e.inv.mu.Lock()
+	stored := e.inv.devs[7]
+	stored.MQTTPasswordMode, stored.MQTTPassword, stored.MQTTPasswordBadAt = model.MQTTPasswordOwn, "learned-pw-1", time.Time{}
+	e.inv.devs[7] = stored
+	e.inv.mu.Unlock()
+	e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {sel}, "mqtt_password_mode_shown": {shown}}))
+	if c := pw.got(); len(c) != 0 {
+		t.Fatalf("saving the redraw wrote %+v over the learned password", c)
+	}
+	if got := e.inv.devs[7]; got.MQTTPasswordMode != model.MQTTPasswordOwn || got.MQTTPassword != "learned-pw-1" {
+		t.Fatalf("stored %q/%q", got.MQTTPasswordMode, got.MQTTPassword)
+	}
+}
+
+// Why: a refused save must not cost the person the tick. They fix the port, save, and see "saved" while the refused
+// mark stays and MQTT transfers stay blocked. A typed password wins over the tick and is never echoed, so the box
+// then comes back unticked.
+func TestRefusedSaveKeepsTheRetryTick(t *testing.T) {
+	ticked := func(body string) bool {
+		return strings.Contains(regexp.MustCompile(`<input[^>]*name="retry_mqtt_password"[^>]*>`).FindString(body), "checked")
+	}
+	d := ownDevice()
+	d.MQTTPasswordBadAt = time.Now()
+	e, _ := mqttEnv(t, d)
+	res, body := e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {"own"}, "mqtt_password_mode_shown": {"own"},
+		"retry_mqtt_password": {"1"}, "port": {"99999"}}))
+	if res.StatusCode != 422 || !ticked(body) {
+		t.Fatalf("status %d, ticked %v: the refused save lost the tick", res.StatusCode, ticked(body))
+	}
+	_, body = e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {"own"}, "mqtt_password_mode_shown": {"own"},
+		"retry_mqtt_password": {"1"}, "mqtt_password": {"typed-new-pw"}, "port": {"99999"}}))
+	if ticked(body) {
+		t.Fatal("a typed password was posted with the tick, yet the redraw ticks the box")
+	}
+	_, body = e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {"own"}, "mqtt_password_mode_shown": {"own"}, "port": {"99999"}}))
+	if ticked(body) {
+		t.Fatal("the box was not ticked, yet the redraw ticks it")
 	}
 }

@@ -37,12 +37,12 @@ test("the MQTT password is stored write-only and a blank field keeps it", async 
 }) => {
   await page.setExtraHTTPHeaders(adam);
   await page.goto(app.url + "/devices/1/edit");
-  const mode = page.getByLabel("MQTT password source");
+  const mode = page.getByRole("combobox", { name: "MQTT password" });
   await expect(mode).toHaveValue("");
   await expect(mode.locator("option")).toHaveText([
     "Not set",
-    "Same as TasmoFleet's broker password",
-    "Own password",
+    "TasmoFleet default",
+    "This device’s own",
     "No password",
   ]);
 
@@ -90,7 +90,7 @@ for (const width of [1280, 375]) {
       await page.setViewportSize({ width, height: 1500 });
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto(app.url + "/devices/1/edit");
-      await expect(page.getByLabel("MQTT password source")).toBeVisible();
+      await expect(page.getByRole("combobox", { name: "MQTT password" })).toBeVisible();
       if (process.env.SHOT_DIR) {
         mkdirSync(process.env.SHOT_DIR, { recursive: true });
         await page.screenshot({

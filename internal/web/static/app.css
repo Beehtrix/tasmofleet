@@ -9014,6 +9014,11 @@ tr.is-saved > td {
 .devform-edit {
   max-width: 720px; /* the width of the Add devices form */
 }
+/* Delete device stands after the edit card, set apart from Cancel and Save (#1122) */
+.devform-danger {
+  max-width: 720px;
+  margin-top: var(--sp-18);
+}
 .devform-msg {
   display: flex;
   flex-direction: column;
@@ -13787,8 +13792,8 @@ main.bare {
 .rp-card {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-16);
-  padding: var(--sp-18);
+  gap: var(--sp-10);
+  padding: var(--sp-16) var(--sp-18);
   background: var(--color-surface);
   border: var(--hair-w) solid var(--color-border);
   border-radius: var(--r-card);
@@ -13797,6 +13802,16 @@ main.bare {
   margin: 0 0 var(--sp-4);
   font: 600 var(--fs-h2) var(--font-sans);
   letter-spacing: normal;
+}
+.rp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-16);
+}
+.rp-head h2 {
+  margin: 0;
 }
 .rp-lead {
   margin: 0;
@@ -13811,46 +13826,73 @@ main.bare {
 .rp-start {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-16);
-}
-.rp-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: var(--sp-12);
-  align-items: stretch;
 }
-.rp-old {
-  padding: var(--sp-12);
-  border: var(--hair-w) solid var(--color-border);
-  border-radius: var(--r-banner);
+/* the three steps of the one card (#1122): a number, a heading, the step's controls */
+.rp-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+  padding-top: var(--sp-8);
+  border-top: var(--hair-w) solid var(--color-border);
+}
+.rp-step h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-8);
+  margin: 0;
+  font: 600 var(--fs-ui) var(--font-sans);
+  letter-spacing: normal;
+}
+.rp-n {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--sp-22);
+  height: var(--sp-22);
+  border-radius: 50%;
   background: var(--color-surface-2);
-}
-.rp-old-k {
-  margin-bottom: var(--sp-4);
-  font-size: var(--fs-small);
+  border: var(--hair-w) solid var(--color-border-strong);
+  font: 600 var(--fs-small) var(--font-sans);
   color: var(--color-text-2);
 }
+.rp-note {
+  margin: 0;
+  font: 400 var(--fs-meta) var(--font-sans);
+  color: var(--color-text-2);
+}
+/* the old-device rule: the one bold line above the button that acts on it */
+.rp-rule {
+  margin: 0;
+  font-size: var(--fs-ui);
+  text-wrap: pretty;
+}
 .rp-old-name {
-  font-weight: 600;
+  color: var(--color-text);
   overflow-wrap: anywhere;
 }
 .rp-old-line {
   font: 400 var(--fs-small) var(--font-mono);
   color: var(--color-text-2);
 }
-.rp-grid select {
+.rp-pick select {
   padding: 0 var(--sp-8);
 }
 .rp-addr {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 90px;
+  grid-template-columns: minmax(0, 1fr) 7.5rem;
   gap: var(--sp-8);
   align-content: start;
 }
 .rp-checks {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: var(--sp-2) var(--sp-18);
+}
+.rp-checks .ucheck {
+  min-height: 0;
+  padding: var(--sp-2) 0;
 }
 .rp-checks .ucheck input {
   accent-color: var(--color-accent);
@@ -13897,11 +13939,6 @@ main.bare {
   flex-direction: column;
   gap: var(--sp-6);
   font-size: var(--fs-body);
-}
-.rp-old-note {
-  margin: 0;
-  font-size: var(--fs-meta);
-  color: var(--color-text-2);
 }
 .rp-box {
   background: var(--color-surface);

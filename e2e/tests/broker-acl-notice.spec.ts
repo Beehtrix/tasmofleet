@@ -92,10 +92,10 @@ for (const width of [1280, 375]) {
       await shot(page, "setup", width, scheme);
       await expectNoOverflow(page, "setup");
 
-      // the device's Edit form: no notice, a help line under the MQTT password source
+      // the device's Edit form: no notice, a help line under the MQTT password
       await page.goto(app.url + "/devices/1/edit");
       await expectHelpLine(page);
-      const source = await page.getByLabel("MQTT password source").boundingBox();
+      const source = await page.getByRole("combobox", { name: "MQTT password" }).boundingBox();
       const help = await page.locator(".acl-help").boundingBox();
       expect(help!.y).toBeGreaterThanOrEqual(source!.y + source!.height);
       await shot(page, "device-edit", width, scheme);

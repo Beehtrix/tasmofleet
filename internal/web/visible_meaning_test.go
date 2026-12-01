@@ -142,7 +142,7 @@ func TestImportWordsAreThePersonsNotTheImporters(t *testing.T) {
 	rep := reportView(importer.Report{Created: 4, Updated: 2, Skipped: 2, Unprobed: 3, Lines: []importer.Line{
 		{Name: "a", Status: "created"}, {Name: "b", Status: "updated"}, {Name: "c", Status: "skipped", Detail: "same address as b"},
 	}})
-	if want := "4 devices added, 2 existing devices matched, 2 rows not imported and 3 did not answer yet."; rep.Summary != want {
+	if want := "4 devices added, 2 existing devices matched, 2 rows not imported and 3 could not be checked yet."; rep.Summary != want {
 		t.Errorf("summary %q, want %q", rep.Summary, want)
 	}
 	if err := importRes(importBody{Base: "/tf", Report: rep}, false).Render(context.Background(), &b); err != nil {

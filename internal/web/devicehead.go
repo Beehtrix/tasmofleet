@@ -253,9 +253,9 @@ func mqttPasswordPlaceholder(has bool) string {
 
 func mqttPasswordHelp(has bool) string {
 	if has {
-		return "Used with \"Own password\". Leave empty to keep the stored password; stored encrypted."
+		return "Used with “This device’s own”. Leave empty to keep the stored password; stored encrypted."
 	}
-	return "Used with \"Own password\". Stored encrypted, never shown again."
+	return "Used with “This device’s own”. Stored encrypted, never shown again."
 }
 
 func passwordHelp(has bool) string {

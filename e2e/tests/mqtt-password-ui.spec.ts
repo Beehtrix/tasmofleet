@@ -98,10 +98,10 @@ test("the device page says the state, where the password came from and what it e
 test("the edit form offers No password", async ({ page }) => {
   await openRow(page, "mq-esp8266-1m");
   await page.getByRole("link", { name: "Edit" }).first().click();
-  await expect(page.getByLabel("MQTT password source").locator("option")).toHaveText([
+  await expect(page.getByRole("combobox", { name: "MQTT password" }).locator("option")).toHaveText([
     "Not set",
-    "Same as TasmoFleet's broker password",
-    "Own password",
+    "TasmoFleet default",
+    "This device’s own",
     "No password",
   ]);
   await aclShots(page, "edit-form");

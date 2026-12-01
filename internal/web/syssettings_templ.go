@@ -1160,7 +1160,7 @@ func sysCardView(p sysPage, c sysCard) templ.Component {
 						return templ_7745c5c3_Err
 					}
 					if c.ID == "credentials" {
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 70, "<div class=\"sf w-xs\"><div class=\"lrow\"><span class=\"lbl\">Web user</span></div><div class=\"in ro mono\">admin</div><small class=\"ufield-help\">Fixed by Tasmota.</small></div>")
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 70, "<div class=\"sf w-xs\"><div class=\"lrow\"><span class=\"lbl\">Web user</span></div><div class=\"sf-ro mono\">admin</div><small class=\"ufield-help\">Fixed by Tasmota.</small></div>")
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}

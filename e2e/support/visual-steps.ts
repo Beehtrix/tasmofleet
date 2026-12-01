@@ -530,9 +530,9 @@ async function formErrors(page: Page): Promise<void> {
 
 /** manualAddressError submits the prototype's mistyped address ("attic heater"): the field error state. */
 async function manualAddressError(page: Page): Promise<void> {
-  await page.getByLabel("IP address or hostname").fill("attic heater");
+  await page.getByLabel("IP address or host name").fill("attic heater");
   await page.getByRole("button", { name: "Add device" }).click();
-  await page.getByText("Enter an IP address or hostname without spaces").waitFor();
+  await page.getByText("Enter an IP address or host name without spaces").waitFor();
 }
 
 /** csrf reads the page's CSRF token from the htmx default headers. */

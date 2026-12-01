@@ -155,7 +155,7 @@ const withPassword = new Set<number>();
 async function ensurePassword(page: import("@playwright/test").Page, id: number) {
   if (withPassword.has(id)) return;
   await page.goto(app.url + `/devices/${id}/edit`);
-  await page.getByLabel("MQTT password source").selectOption("own");
+  await page.getByRole("combobox", { name: "MQTT password" }).selectOption("own");
   await page.getByLabel("Own MQTT password").fill("devenv-fake-mqtt-password");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page).toHaveURL(/ok=saved/);
@@ -247,7 +247,7 @@ test("backup over MQTT", async ({ page }) => {
 
   const backUp = page.getByRole("button", { name: "Back up", exact: true });
   await page.goto(app.url + devicePath + "/edit");
-  await page.getByLabel("MQTT password source").selectOption("own");
+  await page.getByRole("combobox", { name: "MQTT password" }).selectOption("own");
   await page.getByLabel("Own MQTT password").fill("devenv-fake-mqtt-password");
   await page.getByRole("button", { name: "Save changes" }).click();
 
@@ -301,7 +301,7 @@ test("the broker ACL notice stands by Back up when the backup goes over MQTT", a
   test.setTimeout(120_000);
   await page.setExtraHTTPHeaders(admin);
   await page.goto(app.url + "/devices/1/edit");
-  await page.getByLabel("MQTT password source").selectOption("own");
+  await page.getByRole("combobox", { name: "MQTT password" }).selectOption("own");
   await page.getByLabel("Own MQTT password").fill("devenv-fake-mqtt-password");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(async () => {

@@ -68,7 +68,7 @@ test("a backup and a restore of a device on TasmoFleet's broker go over MQTT fir
   expect(set.ok()).toBeTruthy();
   await page.setExtraHTTPHeaders(admin);
   await page.goto(app.url + "/devices/1/edit");
-  await page.getByLabel("MQTT password source").selectOption("own");
+  await page.getByRole("combobox", { name: "MQTT password" }).selectOption("own");
   await page.getByLabel("Own MQTT password").fill("devenv-fake-mqtt-password");
   await page.getByRole("button", { name: "Save changes" }).click();
   // MQTT first, not MQTT because HTTP fails (the simulator may restart after the password change): wait for that.

@@ -32,7 +32,7 @@ templ addPageView(p addPage) {
 			}
 		}
 		@ui.CardStack(1) {
-			@addBox("manual", "r2", "Add by address", "", "When you know its IP address or hostname.") {
+			@addBox("manual", "r2", "Add by address", "", "When you know its IP address or host name.") {
 				@addManualForm(p.Manual)
 			}
 			if p.Import != nil {
@@ -107,7 +107,7 @@ templ addManualForm(f addManualView) {
 				</span>
 			</div>
 		}
-		@ui.Field(ui.FieldData{Label: "IP address or hostname", Name: "address", Value: f.Device.Address, Mono: true, Wide: true,
+		@ui.Field(ui.FieldData{Label: "IP address or host name", Name: "address", Value: f.Device.Address, Mono: true, Wide: true,
 			Help: "For example 192.168.1.80 or plug.local", Autocomplete: "off", Error: f.FieldError("address")})
 		if f.Device.HTTPUser == "" {
 			<div class="ufield add-user">
@@ -149,7 +149,7 @@ templ addManualForm(f addManualView) {
 				</label>
 				<label class="ucheck ufield-wide" title="A device with this on is never offered firmware, for example one that must not be touched remotely.">
 					<input type="checkbox" name="ota_excluded" value="1" checked?={ f.Device.OTAExcluded }/>
-					<span>Exclude from OTA updates</span>
+					<span>Skip in firmware updates</span>
 				</label>
 			</div>
 		</details>

@@ -645,7 +645,7 @@ func TestManualAddressWithSpacesIsATypo(t *testing.T) {
 	e := setup(t)
 	e.pr.err = errors.New("must not be probed")
 	r, body := e.do(t, "POST", "/devices/new", "admin", url.Values{"address": {"attic heater"}})
-	if r.StatusCode != 422 || !strings.Contains(body, "Enter an IP address or hostname without spaces, e.g. 192.168.1.80") || strings.Contains(body, "server log") {
+	if r.StatusCode != 422 || !strings.Contains(body, "Enter an IP address or host name without spaces, e.g. 192.168.1.80") || strings.Contains(body, "server log") {
 		t.Fatalf("%d %s", r.StatusCode, body)
 	}
 }

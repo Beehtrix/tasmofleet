@@ -164,7 +164,7 @@ func addPageView(p addPage) templ.Component {
 					}
 					return nil
 				})
-				templ_7745c5c3_Err = addBox("manual", "r2", "Add by address", "", "When you know its IP address or hostname.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var7), templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = addBox("manual", "r2", "Add by address", "", "When you know its IP address or host name.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var7), templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -521,7 +521,7 @@ func addManualForm(f addManualView) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = ui.Field(ui.FieldData{Label: "IP address or hostname", Name: "address", Value: f.Device.Address, Mono: true, Wide: true,
+		templ_7745c5c3_Err = ui.Field(ui.FieldData{Label: "IP address or host name", Name: "address", Value: f.Device.Address, Mono: true, Wide: true,
 			Help: "For example 192.168.1.80 or plug.local", Autocomplete: "off", Error: f.FieldError("address")}).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
@@ -649,7 +649,7 @@ func addManualForm(f addManualView) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 44, "> <span>Exclude from OTA updates</span></label></div></details> ")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 44, "> <span>Skip in firmware updates</span></label></div></details> ")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

@@ -123,6 +123,20 @@ test("replace device: refused while the old one answers, then done with a new bo
   await page.getByRole("button", { name: /Save changes/ }).click();
 
   await page.goto(app.url + "/devices/1/replace");
+  // #1122: the start page is the real one for this tab, an offline old device with the offline banner above the
+  // card. The four copy options are inside the form card and Preview is in the window at 1280x720 without
+  // scrolling, above the 32 px status bar.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(async () => {
+    await page.reload(); // the page is drawn once: the poll has to have seen the board die before the banner is in it
+    await expect(page.locator("#devhd-off")).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 60_000 });
+  const form = page.locator("form#rp-pick");
+  await expect(form.locator('input[type="checkbox"][disabled]')).toHaveCount(4);
+  const preview = form.getByRole("button", { name: "Preview what’s copied" });
+  await expect(preview).toBeInViewport({ ratio: 1 });
+  const box = (await preview.boundingBox())!;
+  expect(box.y + box.height, "Preview is above the status bar without scrolling").toBeLessThanOrEqual(720 - 32);
   await pickNewDevice(page, host, port);
   await expect(page.getByText("Copied to the new device")).toBeVisible();
   // #419-D: the preview page follows the card-width rule too (the card-widths guard cannot show it:

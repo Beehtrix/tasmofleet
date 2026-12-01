@@ -45,31 +45,21 @@ func TestDeviceActivityPageIsOneCardWithColumns(t *testing.T) {
 	}
 }
 
-// Why: Replace device used to be one 820 px card on a 1576 px page. The form is the wide stack; what
-// comes along and what happens sit in the narrow stack. The four always-on checks are information,
-// not form fields (disabled boxes are never submitted; the restore always writes the whole dump), so
-// they left the form without changing what the replacement does.
-func TestReplaceTabIsAWideFormAndANarrowStack(t *testing.T) {
+// Why (#1122, supersedes the side card of #419-D): Replace device had the form in the wide stack and the four copy
+// options in a card beside it, so the person read the form, then a second card, then the first again. The form is one
+// card with three steps and the four options inside it; the narrow stack holds only "What happens". The options are
+// information (disabled boxes are never submitted; the restore always writes the whole backup), so moving them into
+// the form changes nothing the replacement does.
+func TestReplaceTabIsOneWideFormCardAndANarrowWhatHappens(t *testing.T) {
 	e, _, _ := newAdminEnv(t)
 	_, body := e.do(t, "GET", "/devices/1/replace", "admin", nil)
 	wide := sliceFrom(t, body, `<div class="cstack cstack-w2">`, `<div class="cstack">`)
 	narrow := body[strings.Index(body, `<div class="cstack">`):]
-	if !strings.Contains(wide, `id="rp-pick"`) || strings.Contains(wide, "rp-checks") {
-		t.Errorf("the wide stack must hold the form and no checks:\n%s", wide)
+	if !strings.Contains(wide, `id="rp-pick"`) || strings.Count(wide, `type="checkbox"`) != 4 {
+		t.Errorf("the wide stack must hold the form with the four options:\n%s", wide)
 	}
-	form := sliceFrom(t, wide, `<form id="rp-pick"`, `</form>`)
-	if strings.Contains(form, `type="checkbox"`) {
-		t.Errorf("the form still carries checkboxes:\n%s", form)
-	}
-	for _, want := range []string{"What comes along", "Copy name, topic and MQTT settings", "Copy rules, timers and PowerOnState",
-		"Copy Wi-Fi credentials (the passwords come along, not shown)", "Keep the entry: its name, tags, notes and history stand for the new device",
-		"What happens", "The old device must stay switched off from now on"} {
-		if !strings.Contains(narrow, want) {
-			t.Errorf("the narrow stack lacks %q", want)
-		}
-	}
-	if strings.Contains(wide, "What comes along") {
-		t.Error("the checks belong to the narrow stack")
+	if !strings.Contains(narrow, "What happens") || strings.Contains(narrow, `type="checkbox"`) || strings.Contains(narrow, "What comes along") {
+		t.Errorf("the narrow stack holds What happens and no options:\n%s", narrow)
 	}
 }
 
@@ -80,7 +70,7 @@ func TestReplacePreviewKeepsFormCopiedWideAndStartNarrow(t *testing.T) {
 	e, _, _ := newAdminEnv(t)
 	_, body := e.do(t, "GET", "/devices/1/replace/preview?address=10.0.0.9", "admin", nil)
 	if strings.Contains(body, "What comes along") || strings.Contains(body, `type="checkbox" checked disabled`) {
-		t.Error("the always-on checks are omitted on the preview")
+		t.Error("the always-on checks are omitted on the preview (Copied to the new device lists what moves)")
 	}
 	wide := sliceFrom(t, body, `<div class="cstack cstack-w2">`, `<div class="cstack">`)
 	narrow := body[strings.Index(body, `<div class="cstack">`):]

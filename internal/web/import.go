@@ -270,7 +270,7 @@ func reportView(rep importer.Report) *importReportView {
 		parts = append(parts, plural(rep.Skipped, "row")+" not imported")
 	}
 	if rep.Unprobed > 0 {
-		parts = append(parts, fmt.Sprintf("%d did not answer yet", rep.Unprobed))
+		parts = append(parts, fmt.Sprintf("%d could not be checked yet", rep.Unprobed))
 	}
 	v.Summary = joinAnd(parts) + "."
 	for _, l := range rep.Lines {

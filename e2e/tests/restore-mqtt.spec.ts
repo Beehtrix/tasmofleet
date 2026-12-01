@@ -40,7 +40,7 @@ test.describe("restore over MQTT", () => {
 
     // the device's MQTT password: both the backup and the restore need it
     await page.goto(mqApp.url + devicePath + "/edit");
-    await page.getByLabel("MQTT password source").selectOption("own");
+    await page.getByRole("combobox", { name: "MQTT password" }).selectOption("own");
     await page.getByLabel("Own MQTT password").fill("devenv-fake-mqtt-password");
     await page.getByRole("button", { name: "Save changes" }).click();
 

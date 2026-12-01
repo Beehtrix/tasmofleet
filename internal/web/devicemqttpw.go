@@ -39,7 +39,7 @@ type mqttChange struct {
 
 // mqttFormChange reads the MQTT password section of the edit form. The password is write-only:
 // blank keeps the stored own password. The refused mark is cleared only by a touched section or
-// the "Retry the stored password" box. errMsg is for the
+// the "Retry the stored MQTT password" box. errMsg is for the
 // mqtt_password field; nothing is stored when it is set.
 func mqttFormChange(r *http.Request, old model.Device) (c mqttChange, mode model.MQTTPasswordMode, errMsg string) {
 	if _, present := r.PostForm[fieldMQTTMode]; !present {
@@ -55,8 +55,16 @@ func mqttFormChange(r *http.Request, old model.Device) (c mqttChange, mode model
 	if _, present := r.PostForm[fieldMQTTModeShown]; present {
 		shown = model.MQTTPasswordMode(r.PostFormValue(fieldMQTTModeShown))
 	}
-	if mode == shown && (mode != model.MQTTPasswordOwn || pw == "") && r.PostFormValue("retry_mqtt_password") != "1" {
-		return mqttChange{shown: old.MQTTPasswordMode}, old.MQTTPasswordMode, ""
+	if mode == shown && (mode != model.MQTTPasswordOwn || pw == "") {
+		// An untouched select. Only "Retry the stored MQTT password" on a device that still carries the refused mark
+		// does anything, and it retries what is STORED now: the mode shown may be older than the stored one (the
+		// learner), and text typed beside an untouched select is not a password to store.
+		if r.PostFormValue("retry_mqtt_password") != "1" || old.MQTTPasswordBadAt.IsZero() {
+			return mqttChange{shown: old.MQTTPasswordMode}, old.MQTTPasswordMode, ""
+		}
+		// The shown mode is replaced too: a refused save draws this form again, and a select that then differs from
+		// the mode it posts back would count as a touched one on the next save.
+		mode, shown, pw = old.MQTTPasswordMode, old.MQTTPasswordMode, ""
 	}
 	switch mode {
 	case model.MQTTPasswordNone, model.MQTTPasswordBroker, model.MQTTPasswordEmpty:

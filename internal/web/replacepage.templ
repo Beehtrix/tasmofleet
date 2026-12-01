@@ -7,6 +7,9 @@ import "github.com/hellwand/tasmofleet/internal/web/ui"
 // acknowledgement, which posts the replacement.
 templ replaceTab(v replaceView) {
 	@v.Head
+	if v.Refusal != nil {
+		@ui.Banner(*v.Refusal)
+	}
 	@ui.CardStacks(3) {
 		@ui.CardStack(2) {
 			@replaceFormCard(v)
@@ -19,45 +22,36 @@ templ replaceTab(v replaceView) {
 				@replaceNotCopiedBox(v)
 				@replaceStartCard(v)
 			} else {
-				@ui.CardOf(ui.CardData{Title: "What comes along", Rank: 2, Class: "rp-side", LabelledBy: "rc-h"}) {
-					<div class="rp-checks" title="The whole configuration dump is restored, so these always come along.">
-						for _, c := range v.Checks {
-							<label class="ucheck"><input type="checkbox" checked disabled/><span>{ c }</span></label>
-						}
-						<span class="sr-only">The whole configuration dump is restored, so these always come along.</span>
-					</div>
-				}
-				@ui.CardOf(ui.CardData{Title: "What happens", Rank: 3, Class: "rp-side", LabelledBy: "rh-h"}) {
+				@ui.CardOf(ui.CardData{Title: "What happens", Rank: 2, Class: "rp-side", LabelledBy: "rh-h"}) {
 					<ol class="rp-steps">
-						<li>The new device is backed up first.</li>
-						<li>It receives the configuration of the chosen backup and restarts.</li>
-						<li>{ v.Device.Name } then stands for it: its tags, notes and history stay with the name.</li>
-						<li>The old credentials come back on the new device.</li>
+						<li>The new device is backed up first. Then it receives { v.Device.Name }’s backup and restarts.</li>
+						<li>{ v.Device.Name } stands for it from then on, with its tags, notes and history. The old passwords come back on the new device.</li>
+						<li>You see the progress after you start the replacement.</li>
 					</ol>
-					<p class="rp-old-note">The old device must stay switched off from now on: the new one carries the same hostname, MQTT topic and (if static) IP address.</p>
 				}
 			}
 		}
 	}
 }
 
-// replaceFormCard is the card with the choice of the new device (a GET form to the preview).
+// replaceOldRule is the rule about the old device. The page says it once, in bold, above the button that acts on it:
+// Preview while the person picks, Start replacement once the preview is shown.
+templ replaceOldRule() {
+	<p class="rp-rule"><strong>The old device must stay switched off from now on: the new one carries the same hostname, MQTT topic and (if static) IP address.</strong></p>
+}
+
+// replaceFormCard is the one card of the page before the start: three steps in one GET form to the preview. The four
+// copy options are information (disabled and nameless: the restore always writes the whole backup), so they sit
+// inside the form where the person reads them and add nothing to what is posted.
 templ replaceFormCard(v replaceView) {
 	<section class={ "rp-card", ui.StackRank(1) } aria-labelledby="rp-h">
-		<div>
+		<div class="rp-head">
 			<h2 id="rp-h">Move this configuration onto a new device</h2>
-			<p class="rp-lead">Use this when hardware dies. The new device gets this device's name, topic, rules, timers and backups; history stays with the name.</p>
+			<p class="rp-lead">Old device <strong class="rp-old-name">{ v.Device.Name }</strong> <span class="rp-old-line mono" data-visual-mask>{ v.OldLine }</span></p>
 		</div>
-		if v.Error != "" {
-			@ui.Banner(ui.BannerData{Tone: ui.ToneDanger, Text: v.Error, Alert: true})
-		}
 		<form id="rp-pick" class="rp-pick" method="get" action={ templ.SafeURL(v.PreviewHref) }>
-			<div class="rp-grid">
-				<div class="rp-old">
-					<div class="rp-old-k">Old device</div>
-					<div class="rp-old-name">{ v.Device.Name }</div>
-					<div class="rp-old-line" data-visual-mask>{ v.OldLine }</div>
-				</div>
+			<section class="rp-step" aria-labelledby="rp-s1">
+				<h3 id="rp-s1"><span class="rp-n" aria-hidden="true">1</span>New device’s address<span class="rp-note">Port: empty means 80.</span></h3>
 				if len(v.Targets) > 0 {
 					<div class="rp-new">
 						<label class="ufield">
@@ -76,15 +70,33 @@ templ replaceFormCard(v replaceView) {
 				} else {
 					@replaceAddress(v, true)
 				}
-			</div>
-			<div class="rp-acts">
-				@replaceBackupChoice(v)
-				if !v.Preview {
-					@ui.Button(ui.Btn{Label: "Preview what’s copied", Type: "submit"})
+			</section>
+			<section class="rp-step" aria-labelledby="rp-s2">
+				<h3 id="rp-s2"><span class="rp-n" aria-hidden="true">2</span>What to copy<span class="rp-note">These always come along.</span></h3>
+				if v.Preview {
+					<p class="rp-note">The list below shows what moves.</p>
 				} else {
-					@ui.Button(ui.Btn{Label: "Preview again", Small: true, Type: "submit"})
+					<div class="rp-checks">
+						for _, c := range v.Checks {
+							<label class="ucheck"><input type="checkbox" checked disabled/><span>{ c }</span></label>
+						}
+					</div>
 				}
-			</div>
+				@replaceBackupChoice(v)
+			</section>
+			<section class="rp-step" aria-labelledby="rp-s3">
+				<h3 id="rp-s3"><span class="rp-n" aria-hidden="true">3</span>Preview</h3>
+				if !v.Preview {
+					@replaceOldRule()
+				}
+				<div class="rp-acts">
+					if !v.Preview {
+						@ui.Button(ui.Btn{Label: "Preview what’s copied", Type: "submit"})
+					} else {
+						@ui.Button(ui.Btn{Label: "Preview again", Small: true, Type: "submit"})
+					}
+				</div>
+			</section>
 		</form>
 	</section>
 }
@@ -97,7 +109,13 @@ templ replaceCopiedBox(v replaceView) {
 			if v.Files != nil && i == v.Files.At {
 				@replaceFilesRow(v.Files)
 			}
-			<div class="rp-kv"><span>{ x.Key }</span><span class={ templ.KV("mono", x.Mono) }>@ui.Soft(x.Value)</span></div>
+			<div class="rp-kv"><span>{ x.Key }</span><span class={ templ.KV("mono", x.Mono) }>
+				if x.At.IsZero() {
+					@ui.Soft(x.Value)
+				} else {
+					@ui.StampedText(ui.Stamped{At: x.At, Tail: x.Tail})
+				}
+			</span></div>
 		}
 		if v.Files != nil && v.Files.At >= len(v.Copied) {
 			@replaceFilesRow(v.Files)
@@ -132,6 +150,7 @@ templ replaceStartCard(v replaceView) {
 			if v.Missing {
 				<p class="ufield-err" id="rp-ack-err" role="alert">{ needConfirm }</p>
 			}
+			@replaceOldRule()
 			<div class="rp-acts">
 				@ui.Button(ui.Btn{Label: "Cancel", Href: v.CancelHref})
 				@ui.Button(ui.Btn{Label: "Start replacement…", Kind: "primary", Type: "submit"})
@@ -163,8 +182,8 @@ templ replaceBackupChoice(v replaceView) {
 templ replaceAddress(v replaceView, required bool) {
 	<div class="rp-addr">
 		<label class="ufield">
-			<span class="ufield-label">Address of the new device</span>
-			<input name="address" value={ v.Address } required?={ required } autocomplete="off"/>
+			<span class="ufield-label">IP address or host name</span>
+			<input name="address" value={ v.Address } required?={ required } autocomplete="off" placeholder="192.168.1.51"/>
 		</label>
 		<label class="ufield rp-port">
 			<span class="ufield-label">Port</span>

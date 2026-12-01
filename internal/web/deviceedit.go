@@ -18,11 +18,19 @@ import (
 
 // deviceForm is the device edit form (the Add manually tab is addManualView).
 type deviceForm struct {
-	Device      model.Device
+	Device model.Device
+	// HasPassword says whether the STORED record has a web password (never the posted one: a typed password is
+	// not stored until the save succeeds, and the form is drawn again without it).
 	HasPassword bool
-	TagsText    string
-	Error       string
-	ErrField    string // input the Error belongs to; empty: a page-level error
+	// ClearPassword redraws a ticked "Remove the stored web password" after a refused save; false when a new password
+	// was typed with it (the typed one wins, and it is not in the page).
+	ClearPassword bool
+	// RetryMQTT redraws a ticked "Retry the stored MQTT password" after a refused save; false when an MQTT password
+	// was typed with it (the typed one wins, and it is not in the page).
+	RetryMQTT bool
+	TagsText  string
+	Error     string
+	ErrField  string // input the Error belongs to; empty: a page-level error
 	// Unverified is set when the new address could not prove the device's MAC
 	// and the stored password would be sent there: the stronger confirmation.
 	Unverified *unverifiedMove
@@ -81,7 +89,7 @@ func formProblem(err error) (field, msg string) {
 	case errors.Is(err, errBadPort):
 		return "port", "Use a port number between 1 and 65535, or leave it empty for 80."
 	case errors.Is(err, errAddrSpace):
-		return "address", "Enter an IP address or hostname without spaces, e.g. 192.168.1.80"
+		return "address", "Enter an IP address or host name without spaces, e.g. 192.168.1.80"
 	case errors.Is(err, inventory.ErrOutsideNetwork):
 		return "address", "That address is outside the configured device networks."
 	case errors.Is(err, inventory.ErrConflict):
@@ -90,11 +98,11 @@ func formProblem(err error) (field, msg string) {
 		detail := strings.TrimPrefix(err.Error(), inventory.ErrInvalid.Error()+": ")
 		switch {
 		case detail == "address is empty":
-			return "address", "Enter the IP address or DNS name of the device."
+			return "address", "Enter the IP address or host name of the device."
 		case detail == "address too long":
 			return "address", "That address is too long."
 		case strings.HasPrefix(detail, "address "):
-			return "address", "Use an IP address or DNS name, without http://, a port or a path."
+			return "address", "Use an IP address or host name, without http://, a port or a path."
 		case strings.HasPrefix(detail, "name "):
 			return "name", "Use a name of 1 to 100 printable characters."
 		case strings.HasPrefix(detail, "port "):
@@ -136,14 +144,6 @@ func (h *handler) probeProblem(r *http.Request, err error) (field, msg string, f
 func applyForm(r *http.Request, d model.Device) (model.Device, error) {
 	d.Name = strings.TrimSpace(r.PostFormValue("name"))
 	d.Address = strings.TrimSpace(r.PostFormValue("address"))
-	d.Port = 0
-	if p := strings.TrimSpace(r.PostFormValue("port")); p != "" {
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 0 || n > 65535 {
-			return d, errBadPort
-		}
-		d.Port = n
-	}
 	d.HTTPUser = strings.TrimSpace(r.PostFormValue("http_user"))
 	switch pw := r.PostFormValue("http_password"); {
 	case pw != "":
@@ -159,6 +159,16 @@ func applyForm(r *http.Request, d model.Device) (model.Device, error) {
 	}
 	d.Notes = strings.TrimSpace(r.PostFormValue("notes"))
 	d.OTAExcluded = r.PostFormValue("ota_excluded") == "1"
+	// The port is read and refused last: a refused post redraws the form from the returned device, so every
+	// field the person typed must be on it already (#1130). A bad port leaves it 0, the form's "empty".
+	d.Port = 0
+	if p := strings.TrimSpace(r.PostFormValue("port")); p != "" {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 || n > 65535 {
+			return d, errBadPort
+		}
+		d.Port = n
+	}
 	return d, nil
 }
 
@@ -223,7 +233,9 @@ func (h *handler) deviceUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	limitBody(w, r)
 	d, err := applyForm(r, old) // starts from the stored record, so the password and identity survive
-	form := deviceForm{Device: d, HasPassword: d.HTTPPassword != "", Stored: old.Name, MQTTMode: old.MQTTPasswordMode, MQTTShown: old.MQTTPasswordMode}
+	form := deviceForm{Device: d, HasPassword: old.HTTPPassword != "", ClearPassword: r.PostFormValue("clear_password") == "1" && r.PostFormValue("http_password") == "",
+		RetryMQTT: r.PostFormValue("retry_mqtt_password") == "1" && r.PostFormValue(fieldMQTTPassword) == "",
+		Stored:    old.Name, MQTTMode: old.MQTTPasswordMode, MQTTShown: old.MQTTPasswordMode}
 	var mq mqttChange
 	if h.d.MQTTPasswords != nil {
 		var msg string

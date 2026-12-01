@@ -109,7 +109,7 @@ test("a device that is excluded from OTA is not selectable and says why", { tag:
   await page.goto(app.url + "/devices");
   await page.getByRole("link", { name: "esp32-dimmer", exact: true }).click();
   await page.getByRole("link", { name: "Edit" }).click();
-  await page.getByLabel("Exclude from OTA updates").check();
+  await page.getByLabel("Skip in firmware updates").check();
   await page.getByRole("button", { name: "Save changes" }).click();
   await page.goto(app.url + "/updates/new");
   const row = page.locator("label.upd-pick-row").filter({ hasText: "esp32-dimmer" });
@@ -121,7 +121,7 @@ test("a device that is excluded from OTA is not selectable and says why", { tag:
   await page.goto(app.url + "/devices");
   await page.getByRole("link", { name: "esp32-dimmer", exact: true }).click();
   await page.getByRole("link", { name: "Edit" }).click();
-  await page.getByLabel("Exclude from OTA updates").uncheck();
+  await page.getByLabel("Skip in firmware updates").uncheck();
   await page.getByRole("button", { name: "Save changes" }).click();
 });
 

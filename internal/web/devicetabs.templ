@@ -375,11 +375,14 @@ templ editPage(f deviceForm, base, csrf string) {
 		@editField(f, ui.FieldData{Label: "Tags", Name: "tags", Value: f.TagsText, Wide: true, Help: "Comma separated."}, "", "", "")
 		<div class="ufield-wide devform-checks">
 			if f.HasPassword {
-				@ui.Check("clear_password", "Remove the stored password", "", false, false)
+				<label class="ucheck">
+					<input type="checkbox" name="clear_password" value="1" checked?={ f.ClearPassword }/>
+					<span>Remove the stored web password</span>
+				</label>
 			}
 			<label class="ucheck" title="A device with this on is never offered firmware, for example one that must not be touched remotely.">
 				<input type="checkbox" name="ota_excluded" value="1" checked?={ f.Device.OTAExcluded }/>
-				<span>Exclude from OTA updates</span>
+				<span>Skip in firmware updates</span>
 			</label>
 		</div>
 		if u := f.Unverified; u != nil {
@@ -389,12 +392,17 @@ templ editPage(f deviceForm, base, csrf string) {
 			</div>
 		}
 		<div class="devform-foot">
-			@ui.Button(ui.Btn{Label: "Delete device…", Kind: "danger", Href: base + devPath(f.Device.ID, "/delete")})
 			<span class="devform-sp"></span>
 			@ui.Button(ui.Btn{Label: "Cancel", Href: base + devPath(f.Device.ID, "")})
 			@ui.Button(ui.Btn{Label: "Save changes", Kind: "primary", Type: "submit"})
 		</div>
 	</form>
+	// Delete is set apart from Cancel and Save and asks in the dialog of the device header (#1123); a form cannot
+	// nest, so the dialog stands after this one. Without JavaScript the link is the delete page.
+	<div class="devform-danger">
+		@ui.Button(ui.Btn{Label: "Delete device", Kind: "danger", Href: base + devPath(f.Device.ID, "/delete"), Dialog: deviceDeleteDialogID})
+	</div>
+	@deviceDeleteDialog(f.Device.ID, f.Stored, base, csrf, false)
 }
 
 // mqttPasswordFields is the MQTT password section of the edit form. The value is write-only: it is
@@ -402,14 +410,14 @@ templ editPage(f deviceForm, base, csrf string) {
 templ mqttPasswordFields(f deviceForm) {
 	<input type="hidden" name="mqtt_password_mode_shown" value={ string(f.MQTTShown) }/>
 	<label class="ufield">
-		<span class="ufield-label">MQTT password source</span>
+		<span class="ufield-label">MQTT password</span>
 		<select name="mqtt_password_mode">
 			<option value="" selected?={ f.MQTTMode == "" }>Not set</option>
-			<option value="broker" selected?={ f.MQTTMode == "broker" }>Same as TasmoFleet's broker password</option>
-			<option value="own" selected?={ f.MQTTMode == "own" }>Own password</option>
+			<option value="broker" selected?={ f.MQTTMode == "broker" }>TasmoFleet default</option>
+			<option value="own" selected?={ f.MQTTMode == "own" }>This device’s own</option>
 			<option value="empty" selected?={ f.MQTTMode == "empty" }>No password</option>
 		</select>
-		<span class="ufield-help">Needed only to back up or restore over MQTT (FileDownload, FileUpload). Sent only to this device's topic.</span>
+		<span class="ufield-help">File access over MQTT, for backups and restores, needs this password. “TasmoFleet default” is TasmoFleet’s own broker password. Sent only to this device’s topic.</span>
 		if f.ACL {
 			@aclHelp("Without a broker ACL, any client on the broker can read this password and the backups.")
 		}
@@ -440,7 +448,10 @@ templ mqttPasswordFields(f deviceForm) {
 	if f.MQTTRefused {
 		<div class="ufield-wide devform-checks">
 			@ui.Banner(ui.BannerData{Tone: ui.ToneWarn, Text: "The device refused the stored MQTT password, so transfers over MQTT are blocked. Change the password, or tick this if the device was fixed."})
-			@ui.Check("retry_mqtt_password", "Retry the stored password", "", false, false)
+			<label class="ucheck">
+				<input type="checkbox" name="retry_mqtt_password" value="1" checked?={ f.RetryMQTT }/>
+				<span>Retry the stored MQTT password</span>
+			</label>
 		</div>
 	}
 }

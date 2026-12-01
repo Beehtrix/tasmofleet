@@ -24,7 +24,8 @@ type replaceView struct {
 	Device      model.Device
 	OldLine     string // "192.168.20.22 · ESP32"
 	Error       string
-	Missing     bool // the acknowledgement was not ticked
+	Refusal     *ui.BannerData // the refusal as a banner above the card (Error words it), with its one action
+	Missing     bool           // the acknowledgement was not ticked
 	Targets     []ui.Option
 	Address     string // typed address (no candidate list, or "another address")
 	Port        string
@@ -67,9 +68,11 @@ func (h *handler) renderReplace(w http.ResponseWriter, r *http.Request, status i
 	if rv.Error == needConfirm {
 		rv.Error, rv.Missing = "", true
 	}
+	if rv.Error != "" {
+		rv.Refusal = h.replaceBanner(r, v.Base, d, p)
+	}
 	rv.Head = deviceHeader(h.tabsOf(r, v, d, "replace"))
-	rv.Checks = []string{"Copy name, topic and MQTT settings", "Copy rules, timers and PowerOnState", "Copy Wi-Fi credentials (the passwords come along, not shown)",
-		"Keep the entry: its name, tags, notes and history stand for the new device"}
+	rv.Checks = []string{"Copy name, topic and MQTT settings", "Copy rules and timers", "Copy Wi-Fi name and password", "Keep this device’s history"}
 	rv.OldLine = d.Address
 	if d.Identity.Family != "" {
 		rv.OldLine += " · " + string(d.Identity.Family)
@@ -158,7 +161,9 @@ func (h *handler) renderReplace(w http.ResponseWriter, r *http.Request, status i
 		rv.NotCopied = append(rv.NotCopied,
 			ui.KVRow{Key: "Firmware", Value: "The new device keeps Tasmota " + pv.New.Identity.Version},
 			ui.KVRow{Key: "Its factory configuration", Value: factoryText(pv.Files.Restores())})
-		rv.Warnings = append(rv.Warnings, "The old device must stay switched off from now on: the new one carries the same hostname, MQTT topic and (if static) IP address. The old credentials come back on the new device. The upload is plain HTTP on your device network.")
+		// The old-device rule is the page's one bold line (replaceOldRule), not a warning; what stays here is what the
+		// person agrees to by starting.
+		rv.Warnings = append(rv.Warnings, "The old credentials come back on the new device. The upload is plain HTTP on your device network.")
 		if pv.Detail != "" {
 			rv.Warnings = append(rv.Warnings, sentence(pv.Detail))
 		}
@@ -264,4 +269,52 @@ func factoryText(withFiles bool) string {
 		return "Backed up first, so it can be put back (files the board did not have before stay on it)"
 	}
 	return "Backed up first, so it can be put back"
+}
+
+// replaceBanner is the refusal above the card: its text, and the one action the kind of refusal has. The link to the
+// other device is display only: the request is never changed by it.
+func (h *handler) replaceBanner(r *http.Request, base string, d model.Device, p replacePage) *ui.BannerData {
+	b := &ui.BannerData{Tone: ui.ToneDanger, Text: p.Error, Alert: true}
+	switch p.Link {
+	case linkNone:
+	case linkBackups:
+		b.Action = &ui.Btn{Label: "Open Backups", Href: base + devPath(d.ID, "/backups")}
+	case linkOther:
+		if o, ok := h.otherDeviceAt(r, d, p.Address, p.Port); ok {
+			b.Text += " TasmoFleet has “" + o.Name + "” at this address."
+			b.Action = &ui.Btn{Label: "Open the entry at this address", Href: base + devPath(o.ID, "")}
+		}
+	}
+	return b
+}
+
+// otherDeviceAt finds the one inventory entry, other than old, that sits at exactly this address and port. restore
+// refuses by MAC first and tells the page nothing more, so the entry found here is the one stored at the address,
+// not necessarily the device that was refused (a known board that moved to this address is another entry). The
+// button therefore claims the address only. Two entries at the address, another stored address, a DNS name that
+// resolves to a stored IP or a failed read give no match and no link.
+func (h *handler) otherDeviceAt(r *http.Request, old model.Device, address, port string) (model.Device, bool) {
+	devs, err := h.d.Inventory.List(r.Context())
+	if err != nil {
+		h.log.WarnContext(r.Context(), "replace: inventory for the refusal link", "err", err)
+		return model.Device{}, false
+	}
+	want := atoiOr0(port)
+	if want == 0 {
+		want = 80
+	}
+	var found []model.Device
+	for _, o := range devs {
+		have := o.Port
+		if have == 0 {
+			have = 80
+		}
+		if o.ID != old.ID && o.Address == address && have == want {
+			found = append(found, o)
+		}
+	}
+	if len(found) != 1 {
+		return model.Device{}, false
+	}
+	return found[0], true
 }
