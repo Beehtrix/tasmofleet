@@ -286,3 +286,96 @@ func TestSetMQTTPasswordsWhereUnsetLeavesAStoredPasswordAlone(t *testing.T) {
 		t.Fatal("the own mode needs a secret: a bulk write must refuse it")
 	}
 }
+
+// Why (#1122): "Retry the stored MQTT password" takes back one refusal of one password. It clears the mark only while
+// the password facts are the ones the request read: each of mode, set time, mark and device decides on its own, because
+// a mark on anything else is a refusal nobody asked to retry. It writes no password fact: a new set time would make the
+// learner ignore the backups before it, and a written value could be one that was replaced meanwhile.
+func TestClearMQTTPasswordBadOnlyForTheRefusalThatWasRead(t *testing.T) {
+	t0 := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
+	refused := t0.Add(time.Minute)
+	for _, tc := range []struct {
+		name  string
+		mid   string // what another writer stores between the read and the clear; each changes one fact only
+		other bool   // clear another device
+		want  error
+	}{
+		{"nothing changed", "", false, nil},
+		{"another mode", "UPDATE devices SET mqtt_password_mode='broker'", false, ErrNotFound},
+		{"another set time", "UPDATE devices SET mqtt_password_set_at=mqtt_password_set_at+1", false, ErrNotFound},
+		{"another refusal", "UPDATE devices SET mqtt_password_bad_at=mqtt_password_bad_at+1", false, ErrNotFound},
+		{"the mark is gone", "UPDATE devices SET mqtt_password_bad_at=NULL", false, ErrNotFound},
+		{"another device", "", true, ErrNotFound},
+		{"a set time from before the column", "UPDATE devices SET mqtt_password_set_at=NULL", false, ErrNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, _ := newStore(t)
+			s.now = func() time.Time { return t0 }
+			id := mustDevice(t, s, "a", "10.0.0.1")
+			if err := s.SetMQTTPassword(ctx, id, model.MQTTPasswordOwn, "devicepw"); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.MarkMQTTPasswordBad(ctx, id, refused); err != nil {
+				t.Fatal(err)
+			}
+			read, err := s.GetDevice(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.mid != "" {
+				if _, err := s.db.ExecContext(ctx, tc.mid); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// ok_at is set too, so a partial write shows.
+			if _, err := s.db.ExecContext(ctx, "UPDATE devices SET mqtt_password_ok_at=5"); err != nil {
+				t.Fatal(err)
+			}
+			facts := func() (f [6]any) {
+				t.Helper()
+				if err := s.db.QueryRowContext(ctx, `SELECT mqtt_password, mqtt_password_mode, mqtt_password_source, mqtt_password_set_at,
+					mqtt_password_bad_at, mqtt_password_ok_at FROM devices WHERE id=?`, id).Scan(&f[0], &f[1], &f[2], &f[3], &f[4], &f[5]); err != nil {
+					t.Fatal(err)
+				}
+				return f
+			}
+			before := facts()
+			target := id
+			if tc.other {
+				target = id + 1
+			}
+			s.now = func() time.Time { return t0.Add(time.Hour) }
+			err = s.ClearMQTTPasswordBad(ctx, target, read.MQTTPasswordMode, read.MQTTPasswordSetAt, read.MQTTPasswordBadAt)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("error %v, want %v", err, tc.want)
+			}
+			want := before
+			if tc.want == nil {
+				want[4], want[5] = nil, nil // the mark and the test result, and nothing else
+			}
+			if got := facts(); got != want {
+				t.Fatalf("facts %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// Why (#1122): a device whose password was set before the set time existed (NULL) can be refused and retried like any
+// other; the zero time stands for NULL, as in MarkMQTTPasswordOK. A zero mark time never matches a device without one.
+func TestClearMQTTPasswordBadWithoutASetTime(t *testing.T) {
+	s, _, _ := newStore(t)
+	id := mustDevice(t, s, "a", "10.0.0.1")
+	if err := s.ClearMQTTPasswordBad(ctx, id, model.MQTTPasswordNone, time.Time{}, time.Time{}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("no mark to clear: %v", err)
+	}
+	refused := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
+	if err := s.MarkMQTTPasswordBad(ctx, id, refused); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClearMQTTPasswordBad(ctx, id, model.MQTTPasswordNone, time.Time{}, refused); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := s.GetDevice(ctx, id); !d.MQTTPasswordBadAt.IsZero() {
+		t.Fatalf("mark %v", d.MQTTPasswordBadAt)
+	}
+}

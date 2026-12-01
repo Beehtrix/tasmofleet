@@ -275,10 +275,34 @@ func (h *handler) deviceUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.saveMQTTPassword(r, d.ID, old, mq); err != nil {
+		if msg := mqttNotApplied(err, mq); msg != "" {
+			h.renderMQTTNotApplied(w, r, d.ID, msg)
+			return
+		}
+		if errors.Is(err, store.ErrNotFound) { // an explicit choice, and the device was deleted meanwhile
+			h.notFoundDevice(w, r)
+			return
+		}
 		h.fail(w, r, err) // the other fields are saved; the log has the cause
 		return
 	}
 	redirect(w, r, "/devices/"+strconv.FormatInt(int64(d.ID), 10)+"?ok=saved")
+}
+
+// renderMQTTNotApplied answers a save whose MQTT password part was not applied (409): the form of the fresh record, with
+// nothing left of the post, because its other fields are saved and its password part was about an older record.
+func (h *handler) renderMQTTNotApplied(w http.ResponseWriter, r *http.Request, id model.DeviceID, msg string) {
+	d, err := h.d.Inventory.Get(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		h.notFoundDevice(w, r)
+		return
+	}
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	h.renderForm(w, r, http.StatusConflict, deviceForm{Device: d, HasPassword: d.HTTPPassword != "", Stored: d.Name,
+		MQTTMode: d.MQTTPasswordMode, MQTTShown: d.MQTTPasswordMode, Error: msg})
 }
 
 // editTries bounds how often a save is applied again onto a record that changed under it.

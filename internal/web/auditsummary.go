@@ -410,6 +410,9 @@ func summaryOK(e model.AuditEvent, d map[string]any) (string, bool) {
 	case "device.mqtt_password_test":
 		return passwordTestText(dStr(d, "result")), true
 	case "device.mqtt_password":
+		if d["kept"] == true {
+			return "Refused mark cleared, password unchanged", true
+		}
 		mode := ""
 		switch dStr(d, "mode") {
 		case string(model.MQTTPasswordBroker):

@@ -932,4 +932,7 @@ func (s *memStore) SetMQTTPassword(context.Context, model.DeviceID, model.MQTTPa
 	return nil
 }
 func (s *memStore) MarkMQTTPasswordBad(context.Context, model.DeviceID, time.Time) error { return nil }
-func (s *memStore) SetFWReach(context.Context, model.DeviceID, model.FWReach) error      { return nil }
+func (s *memStore) ClearMQTTPasswordBad(context.Context, model.DeviceID, model.MQTTPasswordMode, time.Time, time.Time) error {
+	return nil
+}
+func (s *memStore) SetFWReach(context.Context, model.DeviceID, model.FWReach) error { return nil }

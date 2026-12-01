@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/hellwand/tasmofleet/internal/model"
+	"github.com/hellwand/tasmofleet/internal/store"
 )
 
 // fakeMQTTPW is store.SetMQTTPassword on the fake inventory: it records the calls and, like the
@@ -18,6 +19,15 @@ type fakeMQTTPW struct {
 	mu    sync.Mutex
 	inv   *fakeInv
 	calls []mqttCall
+	// clears are the ClearMQTTPasswordBad calls, clearErr what they answer instead.
+	clears   []mqttClear
+	clearErr error
+}
+
+type mqttClear struct {
+	id           model.DeviceID
+	mode         model.MQTTPasswordMode
+	setAt, badAt time.Time
 }
 
 type mqttCall struct {
@@ -39,6 +49,57 @@ func (f *fakeMQTTPW) SetMQTTPassword(_ context.Context, id model.DeviceID, mode 
 	}
 	f.inv.devs[id] = d
 	return nil
+}
+
+// ClearMQTTPasswordBad has the store's predicates and touches the mark and the test result only.
+func (f *fakeMQTTPW) ClearMQTTPasswordBad(_ context.Context, id model.DeviceID, mode model.MQTTPasswordMode, setAt, badAt time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.clears = append(f.clears, mqttClear{id, mode, setAt, badAt})
+	if f.clearErr != nil {
+		return f.clearErr
+	}
+	f.inv.mu.Lock()
+	defer f.inv.mu.Unlock()
+	d, ok := f.inv.devs[id]
+	if !ok || d.MQTTPasswordMode != mode || !d.MQTTPasswordSetAt.Equal(setAt) || d.MQTTPasswordBadAt.IsZero() || !d.MQTTPasswordBadAt.Equal(badAt) {
+		return store.ErrNotFound
+	}
+	d.MQTTPasswordBadAt, d.MQTTPasswordOKAt = time.Time{}, time.Time{}
+	f.inv.devs[id] = d
+	return nil
+}
+
+func (f *fakeMQTTPW) cleared() []mqttClear {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]mqttClear(nil), f.clears...)
+}
+
+// refusedOwnDevice is ownDevice, learned from a backup and then refused by the device.
+func refusedOwnDevice() model.Device {
+	d := ownDevice()
+	d.MQTTPasswordSource = model.MQTTPasswordFromBackup
+	d.MQTTPasswordSetAt = time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
+	d.MQTTPasswordBadAt = d.MQTTPasswordSetAt.Add(time.Hour)
+	return d
+}
+
+// wantRetried asserts what one Retry of d did: exactly one conditional clear of the mark that was read, no password
+// written, and mode, value, source and set time as they were.
+func wantRetried(t *testing.T, e *env, pw *fakeMQTTPW, d model.Device) {
+	t.Helper()
+	if c := pw.got(); len(c) != 0 {
+		t.Fatalf("a retry wrote a password: %+v", c)
+	}
+	if c := pw.cleared(); len(c) != 1 || c[0] != (mqttClear{d.ID, d.MQTTPasswordMode, d.MQTTPasswordSetAt, d.MQTTPasswordBadAt}) {
+		t.Fatalf("clear calls %+v, want one for the mark that was read", c)
+	}
+	got := e.inv.devs[d.ID]
+	if !got.MQTTPasswordBadAt.IsZero() || got.MQTTPasswordMode != d.MQTTPasswordMode || got.MQTTPassword != d.MQTTPassword ||
+		got.MQTTPasswordSource != d.MQTTPasswordSource || !got.MQTTPasswordSetAt.Equal(d.MQTTPasswordSetAt) {
+		t.Fatalf("stored %+v, want %+v with the mark cleared", got, d)
+	}
 }
 
 func (f *fakeMQTTPW) got() []mqttCall {
@@ -131,7 +192,7 @@ func TestEditFormStoresAnOwnPasswordAndAuditsWithoutIt(t *testing.T) {
 // the stored password; with nothing to change no write happens at all.
 func TestBlankKeepsTheStoredOwnPassword(t *testing.T) {
 	e, pw := mqttEnv(t, ownDevice())
-	res, _ := e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"notes": {"changed"}, "mqtt_password_mode": {"own"}, "mqtt_password": {""}}))
+	res, _ := e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"notes": {"changed"}, "mqtt_password_mode_shown": {"own"}, "mqtt_password_mode": {"own"}, "mqtt_password": {""}}))
 	if res.StatusCode != 303 || len(pw.got()) != 0 {
 		t.Fatalf("status %d, calls %+v", res.StatusCode, pw.got())
 	}
@@ -143,11 +204,10 @@ func TestBlankKeepsTheStoredOwnPassword(t *testing.T) {
 // Why: the refused mark is cleared only when the section was touched or "Retry the stored
 // MQTT password" is ticked; an unrelated save must not re-seal, audit or clear it.
 func TestRefusedMarkIsClearedOnlyByATouchedSection(t *testing.T) {
-	d := ownDevice()
-	d.MQTTPasswordBadAt = time.Now()
+	d := refusedOwnDevice()
 	e, pw := mqttEnv(t, d)
-	e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"notes": {"x"}, "mqtt_password_mode": {"own"}}))
-	if len(pw.got()) != 0 || e.inv.devs[7].MQTTPasswordBadAt.IsZero() {
+	e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"notes": {"x"}, "mqtt_password_mode_shown": {"own"}, "mqtt_password_mode": {"own"}}))
+	if len(pw.got()) != 0 || len(pw.cleared()) != 0 || e.inv.devs[7].MQTTPasswordBadAt.IsZero() {
 		t.Fatalf("an unrelated save touched the MQTT password: %+v", pw.got())
 	}
 	for _, ev := range e.aud.events {
@@ -156,13 +216,7 @@ func TestRefusedMarkIsClearedOnlyByATouchedSection(t *testing.T) {
 		}
 	}
 	e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {"own"}, "retry_mqtt_password": {"1"}}))
-	c := pw.got()
-	if len(c) != 1 || c[0].plain != storedOwnPW {
-		t.Fatalf("calls %+v", c)
-	}
-	if got := e.inv.devs[7]; !got.MQTTPasswordBadAt.IsZero() || got.MQTTPassword != storedOwnPW {
-		t.Fatalf("stored %+v", got)
-	}
+	wantRetried(t, e, pw, d)
 }
 
 // Why: when the page is shown again (unverified move, another field rejected) a typed password
@@ -177,7 +231,7 @@ func TestRerenderKeepsTheModeAndAsksForThePasswordAgain(t *testing.T) {
 	if !strings.Contains(body, `value="own" selected`) || !strings.Contains(body, "Enter the MQTT password again") || strings.Contains(body, "typed-409-pw") {
 		t.Fatal("409 re-render lost the mode, the hint, or leaks the password")
 	}
-	res, body = e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"port": {"abc"}, "mqtt_password_mode": {"broker"}}))
+	res, body = e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"port": {"abc"}, "mqtt_password_mode_shown": {""}, "mqtt_password_mode": {"broker"}}))
 	if res.StatusCode != 422 || !strings.Contains(body, `value="broker" selected`) {
 		t.Fatalf("status %d: mode lost on a rejected field", res.StatusCode)
 	}
@@ -187,7 +241,7 @@ func TestRerenderKeepsTheModeAndAsksForThePasswordAgain(t *testing.T) {
 // the rest of the form must not be saved half-way.
 func TestOwnModeWithoutAnyPasswordIsRejectedAndSavesNothing(t *testing.T) {
 	e, pw := mqttEnv(t, model.Device{ID: 7, Name: "porch", Address: "10.0.0.7"})
-	res, body := e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"name": {"renamed"}, "mqtt_password_mode": {"own"}}))
+	res, body := e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"name": {"renamed"}, "mqtt_password_mode_shown": {""}, "mqtt_password_mode": {"own"}}))
 	if res.StatusCode != 422 || !strings.Contains(body, "Enter the device") {
 		t.Fatalf("status %d", res.StatusCode)
 	}
@@ -216,7 +270,7 @@ func TestOwnPasswordWithQuoteIsRejected(t *testing.T) {
 func TestSwitchingToBrokerOrNotSetDropsTheOwnPassword(t *testing.T) {
 	for _, mode := range []string{"broker", ""} {
 		e, pw := mqttEnv(t, ownDevice())
-		res, _ := e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {mode}, "mqtt_password": {"ignored"}}))
+		res, _ := e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode_shown": {"own"}, "mqtt_password_mode": {mode}, "mqtt_password": {"ignored"}}))
 		c := pw.got()
 		if res.StatusCode != 303 || len(c) != 1 || c[0].plain != "" || string(c[0].mode) != mode {
 			t.Fatalf("mode %q: status %d, calls %+v", mode, res.StatusCode, c)
@@ -235,7 +289,7 @@ func TestPostWithoutModeLeavesTheMQTTPasswordAlone(t *testing.T) {
 	if len(pw.got()) != 0 || e.inv.devs[7].MQTTPassword != storedOwnPW {
 		t.Fatalf("calls %+v", pw.got())
 	}
-	res, _ := e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {"surprise"}}))
+	res, _ := e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode_shown": {"own"}, "mqtt_password_mode": {"surprise"}}))
 	if res.StatusCode != 422 || len(pw.got()) != 0 {
 		t.Fatalf("status %d, calls %+v", res.StatusCode, pw.got())
 	}
@@ -299,13 +353,13 @@ func TestAnUnrelatedSaveKeepsTheNoPasswordMode(t *testing.T) {
 	if mode != string(model.MQTTPasswordEmpty) {
 		t.Fatalf("the form shows mode %q for a device without a password", mode)
 	}
-	res, _ := e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {mode}, "notes": {"x"}}))
+	res, _ := e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {mode}, "mqtt_password_mode_shown": {shownMode(t, body)}, "notes": {"x"}}))
 	if res.StatusCode != 303 || len(pw.got()) != 0 || e.inv.devs[7].MQTTPasswordMode != model.MQTTPasswordEmpty {
 		t.Fatalf("status %d, calls %+v, mode %q", res.StatusCode, pw.got(), e.inv.devs[7].MQTTPasswordMode)
 	}
 	// Choosing it stores the mode without a password, like broker mode.
 	e, pw = mqttEnv(t, ownDevice())
-	res, _ = e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {"empty"}, "mqtt_password": {"ignored"}}))
+	res, _ = e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode_shown": {"own"}, "mqtt_password_mode": {"empty"}, "mqtt_password": {"ignored"}}))
 	if c := pw.got(); res.StatusCode != 303 || len(c) != 1 || c[0].mode != model.MQTTPasswordEmpty || c[0].plain != "" {
 		t.Fatalf("status %d, calls %+v", res.StatusCode, c)
 	}
@@ -373,8 +427,7 @@ func postedValue(body, name string) string {
 // was drawn without a value, so a browser posted "on" and the server, which reads "1", saved the form and did nothing
 // while transfers over MQTT stayed blocked. The test posts what the rendered box posts, not a hand-written "1".
 func TestRetryBoxPostsWhatTheServerReads(t *testing.T) {
-	d := ownDevice()
-	d.MQTTPasswordBadAt = time.Now()
+	d := refusedOwnDevice()
 	e, pw := mqttEnv(t, d)
 	_, body := e.do(t, "GET", "/devices/7/edit", "admin", nil)
 	v := postedValue(body, "retry_mqtt_password")
@@ -382,13 +435,10 @@ func TestRetryBoxPostsWhatTheServerReads(t *testing.T) {
 		t.Fatal("a device with a refused MQTT password offers no retry box")
 	}
 	e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {"own"}, "mqtt_password_mode_shown": {"own"}, "retry_mqtt_password": {v}}))
-	c := pw.got()
-	if len(c) != 1 || c[0].mode != model.MQTTPasswordOwn || c[0].plain != storedOwnPW {
-		t.Fatalf("the retry box posted %q and caused calls %+v", v, c)
+	if len(pw.cleared()) == 0 {
+		t.Fatalf("the retry box posted %q and nothing was retried", v)
 	}
-	if got := e.inv.devs[7]; !got.MQTTPasswordBadAt.IsZero() || got.MQTTPassword != storedOwnPW {
-		t.Fatalf("stored %+v", got)
-	}
+	wantRetried(t, e, pw, d)
 }
 
 // Why (#609): a select left alone is no change. The learner may have stored another mode after the form was drawn;
@@ -396,22 +446,15 @@ func TestRetryBoxPostsWhatTheServerReads(t *testing.T) {
 // the next transfer would publish TasmoFleet's broker password on the device's topic. Without the refused mark there
 // is nothing to retry, so nothing is written.
 func TestRetryNeverWritesTheModeTheFormShowed(t *testing.T) {
-	d := ownDevice()
-	d.MQTTPasswordBadAt = time.Now()
+	d := refusedOwnDevice()
 	e, pw := mqttEnv(t, d)
 	e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {"broker"}, "mqtt_password_mode_shown": {"broker"},
 		"mqtt_password": {"typed-beside-broker"}, "retry_mqtt_password": {"1"}}))
-	c := pw.got()
-	if len(c) != 1 || c[0].mode != model.MQTTPasswordOwn || c[0].plain != storedOwnPW {
-		t.Fatalf("calls %+v, want the stored mode and password retried", c)
-	}
-	if got := e.inv.devs[7]; got.MQTTPasswordMode != model.MQTTPasswordOwn || got.MQTTPassword != storedOwnPW || !got.MQTTPasswordBadAt.IsZero() {
-		t.Fatalf("stored %+v", got)
-	}
+	wantRetried(t, e, pw, d)
 
 	e, pw = mqttEnv(t, ownDevice()) // no refused mark
 	e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {"broker"}, "mqtt_password_mode_shown": {"broker"}, "retry_mqtt_password": {"1"}}))
-	if c := pw.got(); len(c) != 0 {
+	if c := pw.got(); len(c) != 0 || len(pw.cleared()) != 0 {
 		t.Fatalf("nothing to retry, yet %+v", c)
 	}
 	if got := e.inv.devs[7]; got.MQTTPasswordMode != model.MQTTPasswordOwn || got.MQTTPassword != storedOwnPW {
@@ -442,7 +485,7 @@ func TestRefusedRetryRedrawsTheStoredModeAsShown(t *testing.T) {
 	}
 	// Posting the redraw back with the retry box unticked changes nothing and keeps the mark.
 	e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {selectedMode(t, body)}, "mqtt_password_mode_shown": {shownMode(t, body)}}))
-	if c := pw.got(); len(c) != 0 {
+	if c := pw.got(); len(c) != 0 || len(pw.cleared()) != 0 {
 		t.Fatalf("an untouched redraw wrote %+v", c)
 	}
 	if got := e.inv.devs[7]; got.MQTTPasswordBadAt.IsZero() || got.MQTTPassword != storedOwnPW {
@@ -460,7 +503,7 @@ func TestRefusedRetryRedrawsTheStoredModeAsShown(t *testing.T) {
 	e.inv.devs[7] = stored
 	e.inv.mu.Unlock()
 	e.do(t, "POST", "/devices/7", "admin", editPost(url.Values{"mqtt_password_mode": {sel}, "mqtt_password_mode_shown": {shown}}))
-	if c := pw.got(); len(c) != 0 {
+	if c := pw.got(); len(c) != 0 || len(pw.cleared()) != 0 {
 		t.Fatalf("saving the redraw wrote %+v over the learned password", c)
 	}
 	if got := e.inv.devs[7]; got.MQTTPasswordMode != model.MQTTPasswordOwn || got.MQTTPassword != "learned-pw-1" {

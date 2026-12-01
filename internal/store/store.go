@@ -46,6 +46,9 @@ type DeviceStore interface {
 	SetMQTTPassword(ctx context.Context, id model.DeviceID, mode model.MQTTPasswordMode, plain string) error
 	// MarkMQTTPasswordBad records that the device refused the password at at; it ends a passed test.
 	MarkMQTTPasswordBad(ctx context.Context, id model.DeviceID, at time.Time) error
+	// ClearMQTTPasswordBad clears the refused mark (and a passed test) only while mode, set time and mark are the
+	// given ones, else ErrNotFound; it never writes the password or what is known about it.
+	ClearMQTTPasswordBad(ctx context.Context, id model.DeviceID, mode model.MQTTPasswordMode, setAt, badAt time.Time) error
 	// SetFWReach records whether the device reaches the firmware server (zero value: unknown).
 	SetFWReach(ctx context.Context, id model.DeviceID, r model.FWReach) error
 	// SetLastSeen persists the coarse health summary (written on state change only). A zero at keeps the stored last_seen_at.

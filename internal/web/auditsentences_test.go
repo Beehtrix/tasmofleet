@@ -106,6 +106,7 @@ func TestAuditSentencesAreBuiltFromTheDetails(t *testing.T) {
 		{"mqtt password test", ev("device.mqtt_password_test", "ok", `{"result":"accepted","run":"bulk"}`), "Password accepted"},
 		{"mqtt password test refused", ev("device.mqtt_password_test", "failed", `{"result":"refused","run":"device page"}`), "Password refused"},
 		{"mqtt password mode", ev("device.mqtt_password", "ok", `{"mode":"broker","was":"","source":"backup"}`), "Uses the broker password · from the backup"},
+		{"mqtt password retried", ev("device.mqtt_password", "ok", `{"mode":"own","was":"own","kept":true,"cleared_refused_mark":true}`), "Refused mark cleared, password unchanged"},
 		{"mqtt password bulk", ev("device.mqtt_password_bulk", "ok", `{"mode":"broker","applied":[1,2,3],"skipped":[4],"test":false}`), "3 devices · 1 skipped"},
 		{"failure that repeats the badge", ev("backup.create", "failed", ""), ""},
 		{"refusal that repeats the badge", ev("firmware.delete", "refused", ""), ""},

@@ -1242,7 +1242,10 @@ func (s *fakeStore) SetMQTTPassword(context.Context, model.DeviceID, model.MQTTP
 	return nil
 }
 func (s *fakeStore) MarkMQTTPasswordBad(context.Context, model.DeviceID, time.Time) error { return nil }
-func (s *fakeStore) SetFWReach(context.Context, model.DeviceID, model.FWReach) error      { return nil }
+func (s *fakeStore) ClearMQTTPasswordBad(context.Context, model.DeviceID, model.MQTTPasswordMode, time.Time, time.Time) error {
+	return nil
+}
+func (s *fakeStore) SetFWReach(context.Context, model.DeviceID, model.FWReach) error { return nil }
 
 // Why (#409): devices.last_seen_at is what "never answered" is decided from. A device that went
 // offline without ever having answered must not get the time of the verdict as "last seen": it

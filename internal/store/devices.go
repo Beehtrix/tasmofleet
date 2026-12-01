@@ -842,6 +842,16 @@ func (s *SQLite) MarkMQTTPasswordBadFor(ctx context.Context, id model.DeviceID, 
 		nullMS(at), toMS(s.now()), id, toMS(tested)))
 }
 
+// ClearMQTTPasswordBad takes back the device's refusal (bad mark) and the test result, so that the stored password is
+// tried again ("Retry the stored MQTT password", #1122). mode, setAt and badAt are the facts the caller read: when any
+// of them changed since, the refusal is about something else and nothing is written (store.ErrNotFound). It never
+// writes the mode, the password, its source or its set time: a retry chooses no value.
+func (s *SQLite) ClearMQTTPasswordBad(ctx context.Context, id model.DeviceID, mode model.MQTTPasswordMode, setAt, badAt time.Time) error {
+	return affected(s.db.ExecContext(ctx, `UPDATE devices SET mqtt_password_bad_at=NULL, mqtt_password_ok_at=NULL, updated_at=?
+		WHERE id=? AND mqtt_password_mode=? AND COALESCE(mqtt_password_set_at, 0)=? AND mqtt_password_bad_at=?`,
+		toMS(s.now()), id, string(mode), toMS(setAt), toMS(badAt)))
+}
+
 // MarkMQTTPasswordOK records that the device accepted the password in a test at at, and clears the bad
 // mark. tested is the set time of the password that was tested (Device.MQTTPasswordSetAt when the test
 // read the device): when the password changed since, the result is about the old one and nothing is
