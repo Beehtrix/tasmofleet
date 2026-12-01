@@ -24,20 +24,41 @@ type SettingsService interface {
 }
 
 type settingsRow struct {
-	Field        settings.Field
-	Label, Help  string // Label is short; a SetOption's description moves into the help
+	Field       settings.Field
+	Label, Help string // plain words (settingsWords); the policy catalogue's text is not used here
+	// Option is the Tasmota option a plain label stands for ("SetOption19"), shown after it as secondary mono text.
+	Option       string
 	Value, Orig  string
 	Err          string
 	NotReporting bool // the device did not report a value
 	Focus        bool // the first refused input of the form in page order: it takes the focus
 }
 
-// settingsGroup is one card of the form.
+// settingsGroup is one card of the form. The cards are listed in reading order, which is also the order of the
+// markup: Col only says which of the two column stacks a card is drawn in, so the page reads top to bottom in the
+// first stack and then in the second, and a phone reads the list as it is (#1120).
 type settingsGroup struct {
 	ID, Name, Note string
-	Col            int // 0..2: the column stack it sits in from 75rem
-	Phone          int // 1-based place on a phone: the cards read row by row across the columns
+	Col            int // 0 or 1: the column stack it sits in
 	Rows           []settingsRow
+	// FoldTitle and FoldRows are the settings kept in a closed fold at the end of the card (the names beyond the
+	// device's relays, the Tasmota options). FoldOnly: the card is nothing but that fold and its summary is the title.
+	FoldTitle string
+	FoldRows  []settingsRow
+	FoldOnly  bool
+}
+
+// foldOpen says whether the fold must be drawn open: neither a message nor a pending change may sit in a closed fold,
+// so it opens while a row in it holds an error, deviates from a policy rule (want is empty in Simple mode, which shows
+// no rule) or shows a value that differs from the device's (a refused save puts the posted values back: a change the
+// person made there must stay in sight, or a later save would write it unseen; on a GET Value equals Orig).
+func (g settingsGroup) foldOpen(want map[string]string) bool {
+	for _, r := range g.FoldRows {
+		if r.Err != "" || want[r.Field.Key] != "" || r.Value != r.Orig {
+			return true
+		}
+	}
+	return false
 }
 
 type settingsPage struct {
@@ -113,49 +134,137 @@ func (h *handler) backgroundFailOf(id model.DeviceID, snapAt time.Time) *backgro
 	return b
 }
 
-// settingsCard says which fields a card of the form holds, in this order, and in which of the
-// three column stacks it sits (#367). A field that no card names is not shown, so
-// TestSettingsCardsCoverEveryField keeps this list complete.
+// settingsCard says which fields a card of the form holds, in this order, and in which of the two column
+// stacks it sits (#367, #1120). The list is the reading order and the order of the markup. A field that no card
+// names is not shown, so TestSettingsCardsCoverEveryField keeps this list complete. Fold: the card ends in a closed
+// fold with this title that holds the keys of FoldKeys; a card with no Keys is only that fold.
 type settingsCard struct {
 	ID, Name, Note string
 	Col            int
 	Keys           []string
+	Fold           string
+	FoldKeys       []string
 }
+
+const (
+	namesCardID  = "names"
+	friendlyKeys = 4 // FriendlyName1..4: the form has no more
+)
 
 var settingsCards = []settingsCard{
-	{"names", "Names", "One per relay or channel.", 0, []string{"FriendlyName1", "FriendlyName2", "FriendlyName3", "FriendlyName4"}},
-	{"options", "Options", "SetOptions for MQTT replies and Tasmota discovery.", 0, []string{"SetOption3", "SetOption4", "SetOption19"}},
-	{"network", "Network & telemetry", "How the device is named on the network and how often it reports.", 1, []string{"Hostname", "TelePeriod"}},
-	{"mqtt", "MQTT", "Broker connection and topics.", 1, []string{"Topic", "FullTopic", "MqttHost", "MqttPort", "MqttUser", "MqttPassword"}},
-	{"power", "Power & flash", "What the relay does after power loss, and how often settings are written to flash.", 2, []string{"PowerOnState", "SaveData", "SetOption0"}},
-	{"time", "Time", "NTP servers and time zone rules.", 2, []string{"NtpServer1", "NtpServer2", "NtpServer3", "Timezone", "TimeDst", "TimeStd"}},
+	{ID: namesCardID, Name: "Names", Note: "One name per relay or channel, shown in Tasmota, Home Assistant and the device overview.", Col: 0,
+		Keys: []string{"FriendlyName1", "FriendlyName2", "FriendlyName3", "FriendlyName4"}, Fold: "Add a name"},
+	{ID: "mqtt", Name: "MQTT", Note: "Broker connection and topics.", Col: 0,
+		Keys: []string{"Topic", "FullTopic", "MqttHost", "MqttPort", "MqttUser", "MqttPassword"}},
+	{ID: "network", Name: "Network", Note: "How the device is named on the network and how often it reports.", Col: 0,
+		Keys: []string{"Hostname", "TelePeriod"}},
+	{ID: "time", Name: "Time", Note: "Time servers and time zone rules.", Col: 1,
+		Keys: []string{"NtpServer1", "NtpServer2", "NtpServer3", "Timezone", "TimeDst", "TimeStd"}},
+	{ID: "power", Name: "Power", Note: "What the relay does after power loss, and how often settings are written to flash.", Col: 1,
+		Keys: []string{"PowerOnState", "SaveData"}},
+	{ID: "advanced", Name: "Advanced Tasmota options", Col: 1,
+		Fold: "Advanced Tasmota options", FoldKeys: []string{"SetOption3", "SetOption4", "SetOption19", "SetOption0"}},
 }
 
-// buildGroups lays out the form. orig are the values read from the device,
-// cur what the form shows (the posted values on a re-render). Secret fields
-// never carry a value.
-func buildGroups(orig, cur map[string]string, errs map[string]string) []settingsGroup {
+// settingWords are the plain words of one setting: what the person reads instead of the policy catalogue's
+// "SetOption3 (mqtt_enabled): enable MQTT" (internal/settings, which the policy pages show unchanged). Help is one
+// sentence that says what the setting does and keeps the consequence the form has no confirmation step for
+// (TestSettingsEveryFieldHasPlainWords: no field is left without words).
+type settingWords struct{ Label, Help string }
+
+var settingsWords = map[string]settingWords{
+	"FriendlyName1": {"Friendly name 1", "Shown in the Tasmota page and in Home Assistant."},
+	"FriendlyName2": {"Friendly name 2", "The name of the second relay or channel."},
+	"FriendlyName3": {"Friendly name 3", "The name of the third relay or channel."},
+	"FriendlyName4": {"Friendly name 4", "The name of the fourth relay or channel."},
+	"Hostname":      {"Hostname", "The device's name on your network: letters, digits and '-'."},
+	"Topic":         {"MQTT topic", "The device's own MQTT name (letters, digits, '.', '_' and '-'); changing it moves the device to other MQTT topics."},
+	"FullTopic":     {"MQTT topic pattern", "How the topics are built, with %topic% or %hostname% and ending in '/'."},
+	"TelePeriod":    {"Telemetry interval (seconds)", "How often the device reports its state: 0 turns it off, otherwise 10 to 3600 seconds."},
+	"PowerOnState":  {"Relay state after power loss", "What the relay does when the power returns; 3 restores the last saved state and only works while \"Remember relay state\" is on."},
+	"SaveData":      {"Save settings every (seconds)", "How often changed settings are written to flash: 0 writes only when you save, otherwise every 1 to 3600 seconds."},
+	"MqttHost":      {"MQTT broker", "Host name or IP address of the broker."},
+	"MqttPort":      {"MQTT port", "The broker's port, 1 to 65535."},
+	"MqttUser":      {"MQTT user", "The login for the broker: no blanks, at most 64 characters."},
+	"MqttPassword":  {"MQTT password", "Write-only: leave it empty to keep the stored password."},
+	"NtpServer1":    {"Time server 1", "Host name or IP address of an NTP server."},
+	"NtpServer2":    {"Time server 2", "Host name or IP address of an NTP server."},
+	"NtpServer3":    {"Time server 3", "Host name or IP address of an NTP server."},
+	"Timezone":      {"Time zone", "99 uses the daylight saving and standard time rules below; otherwise -13 to 13 or +HH:MM."},
+	"TimeDst":       {"Daylight saving rule", "Hemisphere, week, month, day, hour and offset in minutes, separated by commas, e.g. 0,0,3,1,2,120."},
+	"TimeStd":       {"Standard time rule", "Hemisphere, week, month, day, hour and offset in minutes, separated by commas, e.g. 0,0,10,1,3,60."},
+	"SetOption3":    {"MQTT", "Turning MQTT off means TasmoFleet can no longer reach the device over MQTT."},
+	"SetOption4":    {"Reply topic", "On answers a command on a topic named after the command instead of RESULT, which rules and integrations that read replies over MQTT must expect."},
+	"SetOption19":   {"Home Assistant discovery", "On (1) stops the announcement to Home Assistant's Tasmota integration; off (0) keeps it."},
+	"SetOption0":    {"Remember relay state", "On saves the relay state and uses it after a restart; off saves nothing, so relay state 3 after power loss has no state to use."},
+}
+
+// relayCount is how many friendly-name fields the form shows as fields of the card: one per relay the device
+// reports, at least one and at most the four the form has (#1120). The count comes from facts already stored: the
+// names of the last probe and the relays of the last health reading, whichever knows more, because the probe is
+// nil until it has run and health is empty while the device is offline. Nothing is sent to the device.
+func relayCount(d model.Device, hl model.Health) int {
+	n := len(d.RelayNames)
+	for _, r := range relayStates(hl) {
+		if r.N > n {
+			n = r.N
+		}
+	}
+	return min(max(n, 1), friendlyKeys)
+}
+
+// relaysOf is relayCount for a device with whatever health the handler has.
+func (h *handler) relaysOf(d model.Device) int {
+	var hl model.Health
+	if h.d.Health != nil {
+		hl = h.d.Health.Get(d.ID)
+	}
+	return relayCount(d, hl)
+}
+
+// buildGroups lays out the form. orig are the values read from the device, cur what the form shows (the posted
+// values on a re-render), relays the number of friendly-name fields that sit in the Names card (the rest are in its
+// "Add a name" fold). Secret fields never carry a value.
+func buildGroups(orig, cur map[string]string, errs map[string]string, relays int) []settingsGroup {
 	var out []settingsGroup
-	depth := map[int]int{} // cards already placed in each column
+	rowOf := func(k string) (settingsRow, bool) {
+		f, ok := settings.Lookup(k)
+		if !ok {
+			return settingsRow{}, false
+		}
+		w := settingsWords[k]
+		row := settingsRow{Field: f, Err: errs[f.Key], Label: w.Label, Help: w.Help}
+		if strings.HasPrefix(k, "SetOption") {
+			row.Option = k
+		}
+		if k == "FriendlyName1" && relays == 1 {
+			row.Label = "Friendly name"
+		}
+		if !f.Secret {
+			row.Orig = orig[f.Key]
+			row.Value = cur[f.Key]
+			_, reported := orig[f.Key]
+			row.NotReporting = !reported
+		}
+		return row, true
+	}
 	for _, c := range settingsCards {
-		grp := settingsGroup{ID: c.ID, Name: c.Name, Note: c.Note, Col: c.Col, Phone: depth[c.Col]*3 + c.Col + 1}
-		depth[c.Col]++
-		for _, k := range c.Keys {
-			f, ok := settings.Lookup(k)
+		grp := settingsGroup{ID: c.ID, Name: c.Name, Note: c.Note, Col: c.Col, FoldTitle: c.Fold, FoldOnly: len(c.Keys) == 0}
+		for i, k := range c.Keys {
+			row, ok := rowOf(k)
 			if !ok {
 				continue
 			}
-			row := settingsRow{Field: f, Err: errs[f.Key], Label: f.Label, Help: f.Help}
-			if name, desc, ok := strings.Cut(f.Label, ": "); ok { // "SetOption0 (save_state): restore relay state..."
-				row.Label, row.Help = name, strings.ToUpper(desc[:1])+desc[1:]+". "+f.Help
-			}
-			if !f.Secret {
-				row.Orig = orig[f.Key]
-				row.Value = cur[f.Key]
-				_, reported := orig[f.Key]
-				row.NotReporting = !reported
+			if c.ID == namesCardID && i >= relays {
+				grp.FoldRows = append(grp.FoldRows, row)
+				continue
 			}
 			grp.Rows = append(grp.Rows, row)
+		}
+		for _, k := range c.FoldKeys {
+			if row, ok := rowOf(k); ok {
+				grp.FoldRows = append(grp.FoldRows, row)
+			}
 		}
 		out = append(out, grp)
 	}
@@ -164,18 +273,20 @@ func buildGroups(orig, cur map[string]string, errs map[string]string) []settings
 }
 
 // focusFirstRefused gives the focus to the first refused input in page order, so the browser scrolls it into view
-// after the refusal (a full page render). The form draws the cards column by column (devicetabs.templ), so that is
-// the order searched, not the order of the list.
+// after the refusal (a full page render). The form draws the first stack and then the second, each from top to
+// bottom, and inside a card the fields before its fold.
 func focusFirstRefused(groups []settingsGroup) {
-	for col := 0; col < 3; col++ {
+	for col := 0; col < 2; col++ {
 		for gi := range groups {
 			if groups[gi].Col != col {
 				continue
 			}
-			for ri := range groups[gi].Rows {
-				if groups[gi].Rows[ri].Err != "" {
-					groups[gi].Rows[ri].Focus = true
-					return
+			for _, rows := range [][]settingsRow{groups[gi].Rows, groups[gi].FoldRows} {
+				for ri := range rows {
+					if rows[ri].Err != "" {
+						rows[ri].Focus = true
+						return
+					}
 				}
 			}
 		}
@@ -187,9 +298,11 @@ func focusFirstRefused(groups []settingsGroup) {
 func settingsErrorCount(groups []settingsGroup) int {
 	n := 0
 	for _, g := range groups {
-		for _, r := range g.Rows {
-			if r.Err != "" {
-				n++
+		for _, rows := range [][]settingsRow{g.Rows, g.FoldRows} {
+			for _, r := range rows {
+				if r.Err != "" {
+					n++
+				}
 			}
 		}
 	}
@@ -299,7 +412,7 @@ func (h *handler) settingsTabPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := h.view(r, "", "", nil)
-	p := settingsPage{Device: d, Groups: buildGroups(snap.Values, snap.Values, nil)}
+	p := settingsPage{Device: d, Groups: buildGroups(snap.Values, snap.Values, nil, h.relaysOf(d))}
 	p.Age = &settingsAge{readAge: newReadAge(h.d.Clock.Now(), snap.At), Refreshing: true, RefreshHref: v.Base + devPath(d.ID, "/settings/form"), Background: h.backgroundFailOf(d.ID, snap.At)}
 	h.renderSettings(w, r, http.StatusOK, p)
 }
@@ -321,7 +434,7 @@ func (h *handler) settingsForm(w http.ResponseWriter, r *http.Request) {
 	now := h.d.Clock.Now()
 	switch snap, known := h.d.Settings.Last(d.ID); {
 	case err == nil:
-		p.Groups = buildGroups(cur, cur, nil)
+		p.Groups = buildGroups(cur, cur, nil, h.relaysOf(d))
 		p.PolicyWant = h.policyWants(r, d.ID)
 		at := now
 		if known {
@@ -329,7 +442,7 @@ func (h *handler) settingsForm(w http.ResponseWriter, r *http.Request) {
 		}
 		p.Age = &settingsAge{readAge: newReadAge(now, at)}
 	case known:
-		p.Groups = buildGroups(snap.Values, snap.Values, nil)
+		p.Groups = buildGroups(snap.Values, snap.Values, nil, h.relaysOf(d))
 		p.PolicyWant = h.policyWants(r, d.ID)
 		p.Age = &settingsAge{readAge: newReadAge(now, snap.At), Failed: readErrorText(err), Background: h.backgroundFailOf(d.ID, snap.At)}
 	default:
@@ -397,7 +510,7 @@ func (h *handler) settingsApply(w http.ResponseWriter, r *http.Request) {
 				cur2 = dev
 			}
 		}
-		page.Groups = buildGroups(base, cur2, errs)
+		page.Groups = buildGroups(base, cur2, errs, h.relaysOf(d))
 		h.renderSettings(w, r, status, page)
 	}
 	switch {

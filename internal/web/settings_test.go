@@ -3,8 +3,10 @@ package web
 import (
 	"context"
 	"fmt"
+	"html"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -114,8 +116,9 @@ func TestSettingsRoles(t *testing.T) {
 	}
 }
 
-// Why: the form shows SetOption names (plan rule 6), warns about flash writes
-// and never pre-fills the MQTT password.
+// Why (#1120): the form is in plain words. The policy catalogue's "SetOption0 (save_state): ..." text is for the
+// policy pages; here the option is only a secondary mono name after the plain label, inside the closed fold. The
+// form still warns about flash writes and never pre-fills the MQTT password.
 func TestSettingsFormContent(t *testing.T) {
 	fs := &fakeSettings{values: map[string]string{"TelePeriod": "300", "SetOption0": "0", "MqttUser": "tasmota", "MqttPassword": "must-not-appear"}}
 	e := withSettings(t, fs)
@@ -123,9 +126,14 @@ func TestSettingsFormContent(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
-	for _, want := range []string{">SetOption0 (save_state)</label>", "Restore relay state after power loss", "flash", `name="orig.TelePeriod" value="300"`, "saved to the device once", `type="password"`, `name="csrf"`} {
+	for _, want := range []string{">Remember relay state</label>", `<span class="lbl-term mono">SetOption0</span>`, "uses it after a restart", "flash", `name="orig.TelePeriod" value="300"`, "Saved to the device when you press Save.", `type="password"`, `name="csrf"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
+		}
+	}
+	for _, gone := range []string{"save_state", "mqtt_enabled", "hass_discovery", "Applied immediately", "saved to the device once", "tasmofleet's"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("the form still carries %q", gone)
 		}
 	}
 	if strings.Contains(body, `name="confirm"`) || strings.Contains(body, `name="save"`) {
@@ -134,6 +142,130 @@ func TestSettingsFormContent(t *testing.T) {
 	if strings.Contains(body, "must-not-appear") || strings.Contains(body, `name="orig.MqttPassword"`) {
 		t.Fatal("the secret field leaked into the form")
 	}
+}
+
+var (
+	labelRe   = regexp.MustCompile(`<label class="ufield-label"[^>]*>([^<]*)</label>`)
+	detailsRe = regexp.MustCompile(`(?s)<details.*?</details>`)
+	// a full stop followed by a capital letter ends a sentence ("e.g. 0,0,3" does not)
+	sentenceEnd = regexp.MustCompile(`\.\s+[A-Z]`)
+)
+
+// withoutFolds is the form with every closed or open fold taken out: what a person sees before opening anything.
+func withoutFolds(body string) string { return detailsRe.ReplaceAllString(body, "") }
+
+func labelsOf(body string) []string {
+	var out []string
+	for _, m := range labelRe.FindAllStringSubmatch(body, -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+// Why (#1120, A2-020/A2-021): a one-relay plug used to show four friendly-name fields (three empty) and
+// SetOption labels in the open. It shows one name and no SetOption outside the closed "Advanced Tasmota options" fold,
+// and the other three names wait in the closed "Add a name" fold, where they can still be filled in.
+func TestSettingsOneRelayDeviceShowsOneNameAndNoSetOptionOutsideTheFold(t *testing.T) {
+	fs := &fakeSettings{values: map[string]string{"TelePeriod": "300", "FriendlyName1": "Lamp", "SetOption3": "1", "SetOption4": "0", "SetOption19": "0", "SetOption0": "1"}}
+	e := withSettings(t, fs)
+	_, body := e.do(t, "GET", "/devices/1/settings/form", "admin", nil)
+	open := withoutFolds(body)
+	if n := strings.Count(open, `name="FriendlyName`); n != 1 || !strings.Contains(open, `name="FriendlyName1"`) {
+		t.Errorf("%d friendly-name fields outside the folds, want exactly FriendlyName1", n)
+	}
+	for _, l := range labelsOf(open) {
+		if strings.HasPrefix(l, "SetOption") {
+			t.Errorf("label %q starts with SetOption outside the fold", l)
+		}
+	}
+	if strings.Contains(open, "SetOption") {
+		t.Error("a SetOption name is shown outside the Advanced fold")
+	}
+	for _, k := range []string{"SetOption0", "SetOption3", "SetOption4", "SetOption19"} {
+		if !strings.Contains(body, `name="`+k+`"`) || !strings.Contains(body, `name="orig.`+k+`"`) {
+			t.Errorf("%s is not in the form: posted keys must stay as they were", k)
+		}
+	}
+	// all four names are still posted: the fold only hides rows, it does not drop them
+	for _, k := range []string{"FriendlyName2", "FriendlyName3", "FriendlyName4"} {
+		if !strings.Contains(body, `name="`+k+`"`) || !strings.Contains(body, `name="orig.`+k+`"`) {
+			t.Errorf("%s is not in the form", k)
+		}
+	}
+	if !strings.Contains(body, `<summary>Add a name</summary>`) || !strings.Contains(body, `<summary>Advanced Tasmota options</summary>`) {
+		t.Error("the two folds have no summary")
+	}
+	if strings.Contains(body, `<details class="fold gfold" id="fold-advanced" open`) || strings.Contains(body, `<details class="fold gfold" id="fold-names" open`) {
+		t.Error("a fold with nothing to say is drawn open")
+	}
+}
+
+// Why (#1120): the number of name fields comes from facts the app already stores, never from a guess about
+// default names, and never from a request to the device. The three-state rule is in one place, so one table.
+func TestRelayCount(t *testing.T) {
+	power := func(keys ...string) model.Health {
+		m := map[string]string{}
+		for _, k := range keys {
+			m[k] = "OFF"
+		}
+		return model.Health{Power: m}
+	}
+	for _, c := range []struct {
+		name  string
+		names []string
+		hl    model.Health
+		want  int
+	}{
+		{"never probed, no health: one field", nil, model.Health{}, 1},
+		{"probe knows two names, health empty (offline)", []string{"a", "b"}, model.Health{}, 2},
+		{"no probe yet, health shows POWER1 and POWER2", nil, power("POWER1", "POWER2"), 2},
+		{"a lone POWER is relay 1", nil, power("POWER"), 1},
+		{"health knows a higher relay than the names", []string{"a"}, power("POWER1", "POWER3"), 3},
+		{"names know more than health", []string{"a", "b", "c"}, power("POWER1"), 3},
+		{"more than the form has: clamped to four", []string{"a", "b", "c", "d", "e", "f"}, power("POWER1", "POWER8"), 4},
+	} {
+		if got := relayCount(model.Device{RelayNames: c.names}, c.hl); got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+// Why (#1120): a two-relay device needs both of its names in the open, from either source: its stored names or the
+// relays its health reports. Counting from one source would show one field while the overview shows POWER2.
+func TestSettingsShowsOneNameFieldPerRelay(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		mutate func(e *env)
+	}{
+		{"stored names", func(e *env) {
+			d := e.inv.devs[1]
+			d.RelayNames = []string{"Left", "Right"}
+			e.inv.devs[1] = d
+		}},
+		{"health only", func(e *env) {
+			e.health[1] = model.Health{DeviceID: 1, State: model.HealthOnline, Power: map[string]string{"POWER1": "ON", "POWER2": "OFF"}}
+		}},
+	} {
+		e := withSettings(t, &fakeSettings{values: map[string]string{"TelePeriod": "300"}})
+		c.mutate(e)
+		_, body := e.do(t, "GET", "/devices/1/settings/form", "admin", nil)
+		open := withoutFolds(body)
+		if n := strings.Count(open, `name="FriendlyName`); n != 2 {
+			t.Errorf("%s: %d name fields in the open, want 2", c.name, n)
+		}
+		if got := labelsOf(open); !slicesContain(got, "Friendly name 1") || !slicesContain(got, "Friendly name 2") {
+			t.Errorf("%s: labels %v", c.name, got)
+		}
+	}
+}
+
+func slicesContain(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
 }
 
 // Why: a form built from a failed read would make every field look changed.
@@ -400,7 +532,7 @@ func TestSettingsFormPartHasNoHeaderAndKeepsTheReadError(t *testing.T) {
 func TestSettingsCardsCoverEveryField(t *testing.T) {
 	seen := map[string]int{}
 	for _, c := range settingsCards {
-		for _, k := range c.Keys {
+		for _, k := range append(append([]string{}, c.Keys...), c.FoldKeys...) {
 			seen[k]++
 		}
 	}
@@ -422,15 +554,215 @@ func TestSettingsCardsCoverEveryField(t *testing.T) {
 	}
 }
 
-// SetOption0 belongs with the other flash-write settings (Power & flash), not with the MQTT
-// SetOptions (#367).
-func TestSettingsSetOption0SitsInPowerCard(t *testing.T) {
-	for _, g := range buildGroups(map[string]string{}, map[string]string{}, nil) {
-		for _, r := range g.Rows {
-			if r.Field.Key == "SetOption0" && g.ID != "power" {
-				t.Errorf("SetOption0 is in card %q, want power", g.ID)
+// Why (#1120): the plain words live in this package, not in internal/settings (the policy pages read those). A field
+// added there without an entry here would show an empty label, so every field of the device form has a plain label
+// (no catalogue name, no internal "save_state") and one sentence of help in the markup, and the policy-only field is not there.
+func TestSettingsEveryFieldHasPlainWords(t *testing.T) {
+	_, body := withSettings(t, &fakeSettings{values: map[string]string{"TelePeriod": "300"}}).do(t, "GET", "/devices/1/settings/form", "admin", nil)
+	body = html.UnescapeString(body)
+	labels := labelsOf(body)
+	helps := regexp.MustCompile(`<span class="ufield-help">([^<]*)</span>`).FindAllStringSubmatch(body, -1)
+	shown := 0
+	for _, f := range settings.Fields {
+		if f.PolicyOnly {
+			if strings.Contains(body, `name="`+f.Key+`"`) {
+				t.Errorf("policy-only %s is in the device form", f.Key)
 			}
+			continue
 		}
+		shown++
+		if n := strings.Count(body, `name="`+f.Key+`"`); n != 1 {
+			t.Errorf("%s is in the form %d times, want 1", f.Key, n)
+		}
+	}
+	if len(labels) != shown || len(helps) != shown {
+		t.Fatalf("%d labels and %d helps for %d fields", len(labels), len(helps), shown)
+	}
+	for _, l := range labels {
+		if l == "" || strings.HasPrefix(l, "SetOption") || strings.Contains(l, "_") {
+			t.Errorf("label %q is empty or the catalogue's, not plain words", l)
+		}
+	}
+	for _, h := range helps {
+		if sentenceEnd.MatchString(h[1]) || !strings.HasSuffix(h[1], ".") {
+			t.Errorf("help %q is not one sentence", h[1])
+		}
+	}
+}
+
+// Why (#1120, reverses #367): all four SetOptions sit in the closed Advanced card at the end of the second stack,
+// SetOption0 too: the options are what people rarely change, and a card of its own keeps them out of the way.
+func TestSettingsSetOptionsSitInTheAdvancedCard(t *testing.T) {
+	_, body := withSettings(t, &fakeSettings{values: map[string]string{"TelePeriod": "300"}}).do(t, "GET", "/devices/1/settings/form", "admin", nil)
+	i := strings.Index(body, `id="card-advanced"`)
+	if i < 0 {
+		t.Fatal("no Advanced card")
+	}
+	card := body[i:]
+	if j := strings.Index(card, "</section>"); j > 0 {
+		card = card[:j]
+	}
+	for _, k := range []string{"SetOption0", "SetOption3", "SetOption4", "SetOption19"} {
+		if !strings.Contains(card, `name="`+k+`"`) || strings.Index(body, `name="`+k+`"`) < i {
+			t.Errorf("%s is not in the Advanced card", k)
+		}
+	}
+	if !strings.Contains(card, "<details") || strings.Contains(card, "<h2") {
+		t.Error("the Advanced card is only its fold: the summary is the title")
+	}
+}
+
+// Why (#1120, A2-025): the cards are in the order a person reads them (Names, MQTT, Network, Time, Power, then the
+// Advanced fold), and that is the order of the markup: the first stack holds the first three, the second the rest,
+// so the DOM order, the desktop order and the phone order are one order (a phone rank is what made the phone differ).
+func TestSettingsCardsAreInReadingOrderAndTheMarkupFollowsIt(t *testing.T) {
+	_, body := withSettings(t, &fakeSettings{values: map[string]string{"TelePeriod": "300"}}).do(t, "GET", "/devices/1/settings/form", "admin", nil)
+	var ids []string
+	for _, m := range regexp.MustCompile(`<section class="[^"]*gcard[^"]*" id="card-([a-z]+)"`).FindAllStringSubmatch(body, -1) {
+		ids = append(ids, m[1])
+	}
+	if got := strings.Join(ids, ","); got != "names,mqtt,network,time,power,advanced" {
+		t.Fatalf("card order in the markup: %s", got)
+	}
+	stacks := strings.Split(body, `class="cstack"`)
+	if len(stacks) != 3 || !strings.Contains(stacks[1], `id="card-network"`) || strings.Contains(stacks[1], `id="card-time"`) || !strings.Contains(stacks[2], `id="card-advanced"`) {
+		t.Errorf("want two stacks, Names, MQTT and Network in the first")
+	}
+	if regexp.MustCompile(`class="[^"]*\br[1-8]\b`).MatchString(body) {
+		t.Error("a phone rank would make the phone order differ from the markup")
+	}
+}
+
+// Why (#1120): a message must never sit in a closed fold. A refused value in the fold opens it, a policy deviation
+// in it opens it (Full mode), and a clean form leaves it closed.
+func TestSettingsFoldOpensForAnErrorOrAPolicyDeviation(t *testing.T) {
+	fs := &fakeSettings{applyEr: &settings.ValidationError{Fields: map[string]string{"SetOption3": "must be 0 or 1"}},
+		values: map[string]string{"TelePeriod": "300", "SetOption0": "1"}}
+	e := withSettings(t, fs)
+	_, body := e.do(t, "POST", "/devices/1/settings", "admin", baseForm("SetOption3", "7", "orig.SetOption3", "1"))
+	if !strings.Contains(body, `id="fold-advanced" open`) || !strings.Contains(body, "must be 0 or 1") {
+		t.Errorf("a refused value in the fold must open it:\n%s", shortDump(body))
+	}
+	if strings.Contains(body, `id="fold-names" open`) {
+		t.Error("the names fold has no message and stays closed")
+	}
+
+	rule := policy.Rule{ID: "r1", Command: "SetOption0", Want: "0", Note: "flash wear", Families: []model.ChipFamily{model.ChipESP8266}}
+	fp := &fakePolicy{rep: PolicyReport{Rules: []policy.Rule{rule}, Findings: []policy.Finding{{DeviceID: 1, Rule: rule, Have: "1"}}}}
+	pe := setupWith(t, func(d *Deps) {
+		d.Settings = &fakeSettings{values: map[string]string{"TelePeriod": "300", "SetOption0": "1"}}
+		d.Policy = fp
+	})
+	_, body = pe.do(t, "GET", "/devices/1/settings/form", "admin", nil)
+	if !strings.Contains(body, `id="fold-advanced" open`) || !strings.Contains(body, "Policy expects 0.") {
+		t.Errorf("a policy deviation in the fold must open it:\n%s", shortDump(body))
+	}
+
+	_, body = e.do(t, "GET", "/devices/1/settings/form", "admin", nil)
+	if strings.Contains(body, `id="fold-advanced" open`) {
+		t.Error("a clean form draws the fold closed")
+	}
+}
+
+// Why (#1120): the form has no confirmation step, so a change the person made in a fold must stay in sight after a
+// refused save. Otherwise a second save, once the other field is fixed, would switch MQTT off or add a name from
+// a control nobody can see.
+func TestSettingsFoldOpensForAPendingChangeAfterARefusedSave(t *testing.T) {
+	fs := &fakeSettings{applyEr: &settings.ValidationError{Fields: map[string]string{"TelePeriod": "must be 0 or 10 to 3600"}},
+		values: map[string]string{"TelePeriod": "300", "SetOption3": "1", "FriendlyName1": "Lamp"}}
+	e := withSettings(t, fs)
+	for _, c := range []struct{ fold, key, val, orig, other string }{
+		{"fold-advanced", "SetOption3", "0", "1", "fold-names"},
+		{"fold-names", "FriendlyName2", "Second", "", "fold-advanced"},
+	} {
+		_, body := e.do(t, "POST", "/devices/1/settings", "admin",
+			baseForm("TelePeriod", "5", "SetOption3", "1", "orig.SetOption3", "1", "FriendlyName1", "Lamp", "orig.FriendlyName1", "Lamp",
+				c.key, c.val, "orig."+c.key, c.orig))
+		if !strings.Contains(body, `id="`+c.fold+`" open`) {
+			t.Errorf("%s: a changed value in the fold must open it:\n%s", c.key, shortDump(body))
+		}
+		if strings.Contains(body, `id="`+c.other+`" open`) {
+			t.Errorf("%s: the other fold has no change and stays closed", c.key)
+		}
+	}
+}
+
+// Why (#1120, A2-024): the failed read says what happened and what to do, not why the form is withheld, and the way
+// out ("Back to the overview") is the primary button: for a device whose HTTP API refuses TasmoFleet, "Try again" changes
+// nothing until the person has done the fix. The API-off cause and fix are the one wording of the rest of the app
+// (reasonAPIOff, from tasmota.APIOffName/APIOffFix); the other causes keep their class sentence.
+func TestSettingsReadFailureSaysWhatToDoAndLeadsBack(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"API off", fmt.Errorf("%w", tasmota.ErrHTTPAPIRefused), reasonAPIOff},
+		{"unreachable", tasmota.ErrUnreachable, "The device is unreachable."},
+	} {
+		resp, body := withSettings(t, &fakeSettings{readErr: c.err}).do(t, "GET", "/devices/1/settings/form", "admin", nil)
+		if resp.StatusCode != 502 || !strings.Contains(body, html.EscapeString(c.want)) {
+			t.Errorf("%s: status %d, want %q in %s", c.name, resp.StatusCode, c.want, shortDump(body))
+		}
+		if strings.Contains(body, "partial read") || strings.Contains(body, "Nothing is shown to edit") {
+			t.Errorf("%s: the page explains a design decision instead of the next step", c.name)
+		}
+		back := strings.Index(body, `class="btn btn-primary"`)
+		if back < 0 || !strings.Contains(body[back:min(back+300, len(body))], ">Back to the overview<") {
+			t.Errorf("%s: Back to the overview is not the primary button:\n%s", c.name, shortDump(body))
+		}
+		if !strings.Contains(body, ">Try again</a>") {
+			t.Errorf("%s: Try again is gone", c.name)
+		}
+	}
+}
+
+// Why (#1120): the form has no confirmation step, so shorter help must not lose the consequence that makes a setting
+// risky: MQTT off cuts TasmoFleet's own way to the device, Topic moves the device, an empty password keeps the stored
+// one, state 3 needs the saved state, and SetOption19 is inverted (1 stops the announcement to Home Assistant).
+func TestSettingsHelpKeepsTheConsequences(t *testing.T) {
+	_, body := withSettings(t, &fakeSettings{values: map[string]string{"TelePeriod": "300"}}).do(t, "GET", "/devices/1/settings/form", "admin", nil)
+	body = html.UnescapeString(body)
+	for _, want := range []string{
+		"no longer reach the device over MQTT",       // SetOption3
+		"moves the device to other MQTT topics",      // Topic
+		"leave it empty to keep the stored password", // MqttPassword
+		"3 restores the last saved state",            // PowerOnState
+		"written to flash",                           // SaveData
+		"relay state 3 after power loss",             // SetOption0
+		"stops the announcement to Home Assistant",   // SetOption19
+		"named after the command",                    // SetOption4
+		"10 to 3600",                                 // TelePeriod
+		"0,0,3,1,2,120",                              // TimeDst
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the form lost %q", want)
+		}
+	}
+}
+
+// Why (#1120, #1051): Simple mode shows no policy at all, so a deviating SetOption0 must not open the fold (the
+// fold would be the one trace of a rule the person never wrote) and the summary carries no count or badge.
+func TestSettingsSimpleModeKeepsTheFoldClosedForAPolicyDeviation(t *testing.T) {
+	var simple atomic.Bool
+	rule := policy.Rule{ID: "r1", Command: "SetOption0", Want: "0", Families: []model.ChipFamily{model.ChipESP8266}}
+	fp := &fakePolicy{rep: PolicyReport{Rules: []policy.Rule{rule}, Findings: []policy.Finding{{DeviceID: 1, Rule: rule, Have: "1"}}}}
+	e := setupWith(t, func(d *Deps) {
+		simpleSwitch(d, &simple)
+		d.Settings = &fakeSettings{values: map[string]string{"TelePeriod": "300", "SetOption0": "1"}}
+		d.Policy = fp
+	})
+	_, full := e.do(t, "GET", "/devices/1/settings/form", "admin", nil)
+	if !strings.Contains(full, `id="fold-advanced" open`) {
+		t.Fatal("Full mode did not open the fold for the deviation (the test would prove nothing)")
+	}
+	simple.Store(true)
+	_, got := e.do(t, "GET", "/devices/1/settings/form", "admin", nil)
+	if strings.Contains(got, `id="fold-advanced" open`) || strings.Contains(got, "Policy expects") {
+		t.Errorf("Simple mode leaks the policy through the fold:\n%s", shortDump(got))
+	}
+	if !strings.Contains(got, "<summary>Advanced Tasmota options</summary>") {
+		t.Error("the summary is a bare title: no count, no badge")
 	}
 }
 

@@ -9271,6 +9271,25 @@ nav.crumbs a {
 .gcard .ufield {
   min-width: 0;
 }
+/* a setting's label with its Tasmota option after it as secondary mono text (#1120) */
+.ufield-lrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-8);
+}
+/* the fold at the end of a settings card ("Add a name", the Tasmota options) ends the card; a card that is only
+   that fold has the summary as its title */
+.gcard > details.gfold {
+  margin: var(--sp-14) 0 calc(-1 * var(--sp-4));
+}
+.gcard > details.gfold:only-child {
+  margin: calc(-1 * var(--sp-4)) 0;
+  border-top: 0;
+}
+.gcard > details.gfold[open] > .gbody {
+  padding-bottom: var(--sp-4);
+}
 .devform-cards .devform-foot {
   margin: 0;
   padding: var(--sp-14) var(--sp-18);
@@ -9305,19 +9324,24 @@ nav.crumbs a {
 /* The GPIO templates page refreshes itself and a read changes how tall a card is (pin table, Why lines,
    diffs). Between phone and desktop width the other pages let the browser flow the stacks into two
    columns by real height; here the two stacks stay two real columns, so no card changes sides when a
-   verdict does (#549). Stacks per column, no row gaps. */
+   verdict does (#549). Stacks per column, no row gaps. The device Settings form refreshes itself the same way
+   (a Policy expects line or a message changes a card's height) and its two stacks are read top to bottom, the
+   first and then the second (#1120), so it takes the same rule. */
 @media (min-width: 45rem) and (max-width: 74.99rem) {
-  #gt-page .cstacks-2 {
+  #gt-page .cstacks-2,
+  .devform-cards .cstacks-2 {
     display: grid;
     columns: auto;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  #gt-page .cstack {
+  #gt-page .cstack,
+  .devform-cards .cstack {
     display: flex;
     flex-direction: column;
     gap: var(--card-gap);
   }
-  #gt-page .cstack > * {
+  #gt-page .cstack > *,
+  .devform-cards .cstack > * {
     margin: 0;
   }
   /* Settings, Advanced: the container list follows the firmware cards, so the stacks stay two real columns as at

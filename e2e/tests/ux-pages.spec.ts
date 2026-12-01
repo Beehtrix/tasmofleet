@@ -64,9 +64,9 @@ async function pages(page: import("@playwright/test").Page): Promise<Record<stri
   };
 }
 
-// Device settings (#367): grouped cards in three independent column stacks at 1280, two balanced
-// columns at 1024, one at 375; the Save bar spans the full width and stays in view while scrolling.
-test("device settings: three card columns at 1280, two at 1024, one at 375, sticky Save bar", async ({ page }) => {
+// Device settings (#367, #1120): grouped cards in two column stacks from 45rem (1280 and 1024 alike), one column at
+// 375, in the same order everywhere; the Save bar spans the full width and stays in view while scrolling.
+test("device settings: two card columns at 1280 and 1024, one at 375, sticky Save bar", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
   await page.setViewportSize({ width: 1280, height: 800 });
   const p = (await pages(page))["device settings"];
@@ -84,13 +84,14 @@ test("device settings: three card columns at 1280, two at 1024, one at 375, stic
   };
   await open();
   await expect(page.getByRole("button", { name: "Save to device" })).toBeVisible();
-  await expect(page.getByText("Applied immediately and saved to the device once.")).toBeVisible();
+  await expect(page.getByText("Saved to the device when you press Save.")).toBeVisible();
   const cards = page.locator("form.devform-cards section.gcard");
   await expect(cards).toHaveCount(6);
   await expect(page.locator("#card-power input[name=SaveData]")).toBeVisible();
-  await expect(page.locator("#card-power select[name=SetOption0]")).toBeVisible();
+  await expect(page.locator("#card-advanced select[name=SetOption0]")).toBeAttached(); // in the closed fold (#1120)
+  await expect(page.locator("#card-advanced select[name=SetOption0]")).toBeHidden();
   const lefts = () => cards.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)));
-  expect(new Set(await lefts()).size, "three card columns at 1280").toBe(3);
+  expect(new Set(await lefts()).size, "two card columns at 1280").toBe(2);
   await expect(page.locator("nav.utabs a[aria-current=page]")).toHaveText("Settings");
   await expect(page.locator(".jumpnav")).toHaveCount(0);
   const bar = await page.locator(".devform-foot").boundingBox();
@@ -107,7 +108,7 @@ test("device settings: three card columns at 1280, two at 1024, one at 375, stic
   await expect(cards.first()).toBeVisible();
   expect(new Set(await lefts()).size, "one column at 375").toBe(1);
   const ids = await cards.evaluateAll((els) => els.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((e) => e.id));
-  expect(ids, "phone order").toEqual(["card-names", "card-network", "card-power", "card-options", "card-mqtt", "card-time"]);
+  expect(ids, "phone order").toEqual(["card-names", "card-mqtt", "card-network", "card-time", "card-power", "card-advanced"]);
   await expectNoOverflow(page, "device settings 375");
 });
 

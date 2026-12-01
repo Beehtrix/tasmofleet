@@ -549,7 +549,7 @@ test(
         page.locator("input[name=confirm], input[name=save]"),
       ).toHaveCount(0);
       await expect(
-        page.getByText("Applied immediately and saved to the device once."),
+        page.getByText("Saved to the device when you press Save."),
       ).toBeVisible();
       await expectNoOverflow(page, `device settings at ${width}`);
       await shot(page, `device-settings-${width}`);

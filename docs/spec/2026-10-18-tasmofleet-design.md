@@ -2169,7 +2169,9 @@ with one notification. The skip is the snapshot failure event `snapshot.failed` 
   leaves the policy values out too. The refresh buttons that remain (Refresh identity, Check now,
   Read again) force a read and show the #538 busy state. There are no new settings and no table.
 - SetOption numbers are always displayed with their internal name and a one-line
-  description (e.g. "SetOption0 (`save_state`): restore relay state after power loss").
+  description (e.g. "SetOption0 (`save_state`): restore relay state after power loss") on the policy pages. The device
+  Settings form (#1120) shows them in plain words ("Remember relay state") in a closed "Advanced Tasmota options" fold,
+  with the option as secondary mono text after the label; the words live in `internal/web/settings.go`.
 
 ---
 

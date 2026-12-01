@@ -365,7 +365,7 @@ func buildFields() []Field {
 		},
 		ranged(numberField("SaveData", "Save data (s)", "0 writes flash only on explicit changes; otherwise seconds between saves (up to 3600).", GroupGeneral, intRange(0, 3600)), 0, 3600),
 		toggle(0, "On: the last relay state is saved and used after a restart. Off: nothing is saved, so PowerOnState 3 has no state to use."),
-		toggle(3, "Turning MQTT off makes the device invisible to tasmofleet's MQTT health."),
+		toggle(3, "Turning MQTT off makes the device invisible to TasmoFleet's MQTT health."),
 		toggle(4, "Rules and integrations that read command replies over MQTT see the other topic."),
 		toggle(19, "Off (default): the device announces itself for Home Assistant's Tasmota integration. On: that announcement stops and its retained message is removed; only builds with USE_HOME_ASSISTANT then use Home Assistant's legacy MQTT discovery."),
 		textField("MqttHost", "MQTT host", "Host name or IP address of the broker.", GroupMQTT, hostV),
@@ -388,7 +388,7 @@ func buildFields() []Field {
 		textField("TimeStd", "Standard time rule", "Hemisphere, Week, Month, Day, Hour, Offset (minutes), separated by commas, e.g. 0,0,10,1,3,60.", GroupTime, ruleV),
 		{
 			Key: "OtaUrl", Label: "OTA URL", Kind: KindText, Group: GroupFirmware, PolicyOnly: true,
-			Help:     "Where the device fetches firmware from, e.g. after importing devices from a decommissioned update host. Only a policy rule sets it; tasmofleet's own updates set and restore it themselves.",
+			Help:     "Where the device fetches firmware from, e.g. after importing devices from a decommissioned update host. Only a policy rule sets it; TasmoFleet's own updates set and restore it themselves.",
 			Validate: otaUrlV, Command: plain("OtaUrl"),
 		},
 	}

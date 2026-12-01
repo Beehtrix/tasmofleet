@@ -1,6 +1,9 @@
-// Marks the fields of a form[data-track-changes] that differ from the value the
-// device reported (the hidden orig.<name> field next to each), and counts them.
-// Without this file the form works the same; nothing is marked.
+// A form[data-track-changes] (the device Settings form) counts the fields that differ from the value the device
+// reported (the hidden orig.<name> field next to each; the MQTT password has none and counts while it is not empty),
+// says so in its [data-changed-count], and keeps Reset and Save disabled while nothing differs (#1120). One rule
+// decides "changed": the same state is the one the refresh guard reads (data-dirty on its box), so the bar and the
+// line "you have unsaved changes" cannot disagree. A value typed back to the original is no change. Without this file
+// the form works the same: both buttons are drawn enabled and the server answers "Nothing changed.".
 (function () {
   "use strict";
 
@@ -12,52 +15,168 @@
           f.name.indexOf("orig.") !== 0 &&
           f.type !== "hidden" &&
           f.type !== "checkbox" &&
-          form.elements["orig." + f.name]
+          (f.type === "password" || form.elements["orig." + f.name])
         );
       });
   }
-  function sync(form) {
-    var n = 0;
-    fields(form).forEach(function (f) {
-      var changed =
-        f.type === "password"
-          ? f.value !== ""
-          : f.value !== form.elements["orig." + f.name].value;
-      var label = f.closest("label") || f.closest(".kv-row");
-      if (label) {
-        label.classList.toggle("is-changed", changed);
-      }
-      if (changed) {
-        n++;
-      }
-    });
+  function changed(form, f) {
+    // a password is write-only: empty keeps the stored one, anything else is a change; only emptiness is read
+    return f.type === "password"
+      ? f.value !== ""
+      : f.value !== form.elements["orig." + f.name].value;
+  }
+  function count(form) {
+    return fields(form).filter(function (f) {
+      return changed(form, f);
+    }).length;
+  }
+  function footButton(form, type) {
+    return form.querySelector(".devform-foot button[type=" + type + "]");
+  }
+  // sync draws the count and the buttons. byPerson: the person typed or chose (an input or change event), which is
+  // the only thing that arms the refresh guard; a load, a swap or a restored page only draw what the fields say.
+  function sync(form, byPerson) {
+    var n = count(form);
+    var text =
+      n === 0
+        ? "No changes"
+        : n + (n === 1 ? " setting changed" : " settings changed");
     form.querySelectorAll("[data-changed-count]").forEach(function (c) {
-      c.textContent =
-        n === 0
-          ? "No changes yet"
-          : n + (n === 1 ? " setting changed" : " settings changed");
+      c.textContent = text;
+    });
+    // a form that is being sent keeps the buttons the busy code set
+    if (!form.hasAttribute("data-busy")) {
+      ["reset", "submit"].forEach(function (type) {
+        var b = footButton(form, type);
+        if (!b) {
+          return;
+        }
+        if (n === 0 && document.activeElement === b) {
+          // a disabled button loses the focus: keep it on the status text instead, without scrolling
+          var c = form.querySelector("[data-changed-count]");
+          if (c) {
+            c.focus({ preventScroll: true });
+          }
+        }
+        b.disabled = n === 0;
+      });
+    }
+    var box = form.closest("[data-guard-swap]");
+    if (box) {
+      if (n === 0) {
+        box.removeAttribute("data-dirty");
+      } else if (byPerson) {
+        box.setAttribute("data-dirty", "");
+      }
+    }
+  }
+  function all(root) {
+    var forms = [];
+    if (root instanceof Element) {
+      if (root.matches("form[data-track-changes]")) {
+        forms.push(root);
+      }
+      forms = forms.concat(
+        Array.prototype.slice.call(
+          root.querySelectorAll("form[data-track-changes]"),
+        ),
+      );
+    }
+    forms.forEach(function (f) {
+      sync(f, false);
     });
   }
-  function all() {
-    document.querySelectorAll("form[data-track-changes]").forEach(sync);
+  function formOf(e) {
+    return e.target instanceof Element
+      ? e.target.closest("form[data-track-changes]")
+      : null;
   }
   document.addEventListener("input", function (e) {
-    var form =
-      e.target instanceof Element
-        ? e.target.closest("form[data-track-changes]")
-        : null;
+    var form = formOf(e);
     if (form) {
-      sync(form);
+      sync(form, true);
     }
   });
   document.addEventListener("change", function (e) {
-    var form =
-      e.target instanceof Element
-        ? e.target.closest("form[data-track-changes]")
-        : null;
+    var form = formOf(e);
     if (form) {
-      sync(form);
+      sync(form, true);
     }
+  });
+  // Reset puts the values the device reported back. The browser's own reset restores what the page was drawn with,
+  // which after a refused save is what was typed, so the fields are set from their orig partners (a select only
+  // when that option exists: a select left with no option would post nothing and read as a change).
+  document.addEventListener("reset", function (e) {
+    var form = e.target;
+    if (
+      !(form instanceof HTMLFormElement) ||
+      !form.matches("[data-track-changes]")
+    ) {
+      return;
+    }
+    window.setTimeout(function () {
+      fields(form).forEach(function (f) {
+        if (f.type === "password") {
+          f.value = "";
+          return;
+        }
+        var want = form.elements["orig." + f.name].value;
+        if (f.tagName === "SELECT") {
+          var has = Array.prototype.some.call(f.options, function (o) {
+            return o.value === want;
+          });
+          if (has) {
+            f.value = want;
+          }
+        } else {
+          f.value = want;
+        }
+      });
+      sync(form, false);
+    }, 0);
+  });
+  // A form that arrives by htmx (the first visit, every refresh) is drawn by the server with both buttons enabled;
+  // only the swapped element is looked at, never the whole document (what #726 and #1059 removed elsewhere).
+  document.addEventListener("htmx:afterSettle", function (e) {
+    if (e.target instanceof Element) {
+      all(e.target);
+    }
+  });
+  // A fold the person opened stays open across a refresh of the form (the refresh replaces the whole box). The ids
+  // are remembered at the swap and applied to the element that comes in; the state ends there, nothing is stored.
+  var openFolds = [];
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var t = e.detail && e.detail.target;
+    // Only the swap of the settings form sets or clears the memory: a live swap of another element between this
+    // form's beforeSwap and its afterSettle must not empty it.
+    if (t instanceof Element && t.querySelector("form[data-track-changes]")) {
+      openFolds = Array.prototype.map.call(
+        t.querySelectorAll("details[id][open]"),
+        function (d) {
+          return d.id;
+        },
+      );
+    }
+  });
+  document.addEventListener("htmx:afterSettle", function (e) {
+    var el = e.target;
+    if (
+      !openFolds.length ||
+      !(el instanceof Element) ||
+      !(
+        el.querySelector("form[data-track-changes]") ||
+        el.matches("form[data-track-changes]")
+      )
+    ) {
+      return;
+    }
+    openFolds.forEach(function (id) {
+      var d = document.getElementById(id);
+      if (d && d.tagName === "DETAILS" && el.contains(d)) {
+        d.open = true;
+      }
+    });
+    openFolds = [];
   });
   // Typed values survive a step-up. A form[data-keep-draft] saves its plain
   // fields to sessionStorage when it is submitted (passwords are never kept)
@@ -180,7 +299,9 @@
     // where it was, and the default "All" pill is current whenever only Chip or Tag is chosen, so
     // scrolling it into view would throw the row back to its start (#116, #428).
     var on =
-      row && !kept && row.querySelectorAll('.chip[aria-current]:not([aria-current="false"])');
+      row &&
+      !kept &&
+      row.querySelectorAll('.chip[aria-current]:not([aria-current="false"])');
     if (on && on.length) {
       var chip = on[on.length - 1].getBoundingClientRect();
       var box = row.getBoundingClientRect();
@@ -242,7 +363,9 @@
       return [];
     }
     var names =
-      key === "MQTT_URL" ? ["mqtt.host", "mqtt.port", "mqtt.tls"] : ["v." + key];
+      key === "MQTT_URL"
+        ? ["mqtt.host", "mqtt.port", "mqtt.tls"]
+        : ["v." + key];
     return Array.prototype.slice.call(form.elements).filter(function (f) {
       return names.indexOf(f.name) >= 0 && f.type !== "hidden";
     });
@@ -254,7 +377,9 @@
     if (f.type === "checkbox") {
       return {
         checked:
-          f.value === "true" ? def === "true" : def.split(",").indexOf(f.value) >= 0,
+          f.value === "true"
+            ? def === "true"
+            : def.split(",").indexOf(f.value) >= 0,
       };
     }
     if (f.type === "radio") {
@@ -311,7 +436,11 @@
       return;
     }
     var key = /^v\.(.+)$/.exec(f.name);
-    key = key ? key[1] : /^mqtt\.(host|port|tls)$/.test(f.name) ? "MQTT_URL" : "";
+    key = key
+      ? key[1]
+      : /^mqtt\.(host|port|tls)$/.test(f.name)
+        ? "MQTT_URL"
+        : "";
     var box = key && f.form.elements["clear." + key];
     if (box && box.checked) {
       resetting = true; // the typed value stays; only the save bar and the switches follow
@@ -348,8 +477,16 @@
       });
   });
   document.addEventListener("DOMContentLoaded", draftRestore);
-  document.addEventListener("DOMContentLoaded", all);
-  window.addEventListener("pageshow", all);
+  document.addEventListener("DOMContentLoaded", function () {
+    all(document.documentElement);
+  });
+  // after the back/forward cache: the busy code (below) re-enables the buttons of a form that was being sent, so
+  // this runs after it
+  window.addEventListener("pageshow", function () {
+    window.setTimeout(function () {
+      all(document.documentElement);
+    }, 0);
+  });
 })();
 
 // The import drop zone (Add devices, Import from TasmoAdmin): files dropped on a
@@ -582,7 +719,11 @@
   // by the texts its aria-labelledby points at ("Attic Dimmer relay 1": the device and the relay, #1074); those
   // are not cut at a comma, and a device name too long for a message is shortened, never the relay. Any other name is cut at its first comma ("Save, and close").
   function nameOf(el) {
-    var parts = (el instanceof HTMLButtonElement ? el.getAttribute("aria-labelledby") || "" : "")
+    var parts = (
+      el instanceof HTMLButtonElement
+        ? el.getAttribute("aria-labelledby") || ""
+        : ""
+    )
       .split(/\s+/)
       .map(function (id) {
         var t = id && document.getElementById(id);
@@ -650,11 +791,14 @@
   // drift comparison (a live read when the cached one is stale), the replace page (it asks every
   // discovered device) and its preview. Every other GET reads the
   // database or the cache. Until the page arrives, the link or the form button that was used says so.
-  var DEVICE_PAGES = /\/(?:backups\/\d+\/restore|devices\/\d+\/(?:drift|replace(?:\/preview)?))$/;
+  var DEVICE_PAGES =
+    /\/(?:backups\/\d+\/restore|devices\/\d+\/(?:drift|replace(?:\/preview)?))$/;
   function devicePage(url) {
     try {
       var u = new URL(url);
-      return u.origin === window.location.origin && DEVICE_PAGES.test(u.pathname);
+      return (
+        u.origin === window.location.origin && DEVICE_PAGES.test(u.pathname)
+      );
     } catch (err) {
       return false; // not a URL: not ours
     }
@@ -701,7 +845,8 @@
   });
 
   // a section that loads by itself says it is still working too
-  var PLACEHOLDER = '[aria-busy=true][hx-trigger="load"]:not([data-busy-watch])';
+  var PLACEHOLDER =
+    '[aria-busy=true][hx-trigger="load"]:not([data-busy-watch])';
   function watch(s) {
     s.setAttribute("data-busy-watch", "");
     note(s, function () {
@@ -737,7 +882,14 @@
   }
   function mark(e) {
     var box = guarded(e.target);
-    if (box) {
+    // a form[data-track-changes] decides for itself (above): typing a value back to the original is no change
+    if (
+      box &&
+      !(
+        e.target instanceof Element &&
+        e.target.closest("form[data-track-changes]")
+      )
+    ) {
       box.setAttribute("data-dirty", "");
     }
   }

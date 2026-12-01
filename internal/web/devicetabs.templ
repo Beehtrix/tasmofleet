@@ -123,11 +123,11 @@ templ settingsAgeLine(p settingsPage, a settingsAge, base string) {
 templ settingsBodyInner(p settingsPage, base, csrf string) {
 	if p.ReadError != "" {
 		<section class="devform devform-msg" aria-labelledby="rd-h" role="alert">
-			<h2 id="rd-h">The settings could not be read.</h2>
-			<p>{ p.ReadError } Nothing is shown to edit, because a form built from a partial read would make every missing value look like a change.</p>
+			<h2 id="rd-h">Settings can&#39;t be read.</h2>
+			<p>{ p.ReadError }</p>
 			<div class="btn-row">
-				@ui.Button(ui.Btn{Label: "Try again", Kind: "primary", Href: base + devPath(p.Device.ID, "/settings")})
-				@ui.Button(ui.Btn{Label: "Back to the overview", Href: base + devPath(p.Device.ID, "")})
+				@ui.Button(ui.Btn{Label: "Back to the overview", Kind: "primary", Href: base + devPath(p.Device.ID, "")})
+				@ui.Button(ui.Btn{Label: "Try again", Href: base + devPath(p.Device.ID, "/settings")})
 			</div>
 		</section>
 	} else if p.Done {
@@ -177,23 +177,30 @@ templ settingsBodyInner(p settingsPage, base, csrf string) {
 		}
 		<form class="devform devform-cards" method="post" action={ templ.SafeURL(base + devPath(p.Device.ID, "/settings")) } data-track-changes>
 			<input type="hidden" name="csrf" value={ csrf }/>
-			@ui.CardStacks(3) {
-				for col := 0; col < 3; col++ {
+			@ui.CardStacks(2) {
+				for col := 0; col < 2; col++ {
 					@ui.CardStack(1) {
 						for _, g := range p.Groups {
 							if g.Col == col {
-								<section class={ "scard", "gcard", ui.StackRank(g.Phone) } id={ "card-" + g.ID }>
-									<div class="sch">
-										<div>
-											<h2>{ g.Name }</h2>
-											<p class="cnote">{ g.Note }</p>
+								<section class="scard gcard" id={ "card-" + g.ID }>
+									if g.FoldOnly {
+										@settingsFold(g, p.PolicyWant)
+									} else {
+										<div class="sch">
+											<div>
+												<h2>{ g.Name }</h2>
+												<p class="cnote">{ g.Note }</p>
+											</div>
 										</div>
-									</div>
-									<div class="gbody">
-										for _, row := range g.Rows {
-											@settingField(row, p.PolicyWant[row.Field.Key])
+										<div class="gbody">
+											for _, row := range g.Rows {
+												@settingField(row, p.PolicyWant[row.Field.Key])
+											}
+										</div>
+										if len(g.FoldRows) > 0 {
+											@settingsFold(g, p.PolicyWant)
 										}
-									</div>
+									}
 								</section>
 							}
 						}
@@ -201,7 +208,7 @@ templ settingsBodyInner(p settingsPage, base, csrf string) {
 				}
 			}
 			<div class="devform-foot">
-				<span class="devform-count">Applied immediately and saved to the device once. <span data-changed-count aria-live="polite"></span></span>
+				<span class="devform-count">Saved to the device when you press Save. <span data-changed-count aria-live="polite" tabindex="-1"></span></span>
 				@ui.Button(ui.Btn{Label: "Reset", Type: "reset"})
 				@ui.Button(ui.Btn{Label: "Save to device", Kind: "primary", Type: "submit"})
 			</div>
@@ -209,11 +216,30 @@ templ settingsBodyInner(p settingsPage, base, csrf string) {
 	}
 }
 
+// settingsFold is the closed fold at the end of a card: the names beyond the device's relays ("Add a name") or the
+// Tasmota options. It is drawn open while a row in it holds an error, a policy deviation or a value changed from the
+// device's (settingsGroup.foldOpen), so no message and no pending change sits in a closed fold; form.js keeps one the person opened open across a refresh (it has an id).
+templ settingsFold(g settingsGroup, want map[string]string) {
+	<details class="fold gfold" id={ "fold-" + g.ID } open?={ g.foldOpen(want) }>
+		<summary>{ g.FoldTitle }</summary>
+		<div class="gbody">
+			for _, row := range g.FoldRows {
+				@settingField(row, want[row.Field.Key])
+			}
+		</div>
+	</details>
+}
+
 // settingField is one setting: label above the control, the help (or the policy's expected
 // value when the device deviates from it) or the server's error below.
 templ settingField(row settingsRow, want string) {
 	<div class="ufield">
-		<label class="ufield-label" for={ "f-" + row.Field.Key }>{ row.Label }</label>
+		<div class="ufield-lrow">
+			<label class="ufield-label" for={ "f-" + row.Field.Key }>{ row.Label }</label>
+			if row.Option != "" {
+				<span class="lbl-term mono">{ row.Option }</span>
+			}
+		</div>
 		switch row.Field.Kind {
 			case settings.KindSelect:
 				<select id={ "f-" + row.Field.Key } name={ row.Field.Key } aria-invalid?={ row.Err != "" } autofocus?={ row.Focus }>

@@ -276,8 +276,8 @@ func TestOneRefusedSettingTakesTheFocusOnEveryMultiFieldForm(t *testing.T) {
 	fs := &fakeSettings{applyEr: &settings.ValidationError{Fields: map[string]string{"TelePeriod": "0 (off) or 10 to 3600 seconds", "SetOption3": "must be 0 or 1"}}}
 	d := withSettings(t, fs)
 	_, body = d.do(t, "POST", "/devices/1/settings", "admin", baseForm("TelePeriod", "5", "SetOption3", "7"))
-	if !strings.Contains(inputTag(t, body, "SetOption3"), "autofocus") || strings.Contains(inputTag(t, body, "TelePeriod"), "autofocus") {
-		t.Errorf("device settings: the focus belongs on the first refused input in page order (SetOption3, the first card), not the second")
+	if !strings.Contains(inputTag(t, body, "TelePeriod"), "autofocus") || strings.Contains(inputTag(t, body, "SetOption3"), "autofocus") {
+		t.Errorf("device settings: the focus belongs on the first refused input in page order (TelePeriod, in the Network card; SetOption3 sits in the closed fold at the end of the second stack), not the second")
 	}
 }
 
