@@ -10896,10 +10896,13 @@ html:has(dialog#dlg-txn:modal) body {
     animation: none;
   }
 }
-/* phone: the "Needed by" link is a touch target like every control (QA #13) */
+/* phone: the "Needed by" link and an older release's row are touch targets like every control (QA #13, #1136) */
 @media (max-width: 44.99rem) {
   .fw-needed {
     height: var(--ctl-sm);
+  }
+  .fw-rel-sm {
+    min-height: var(--ctl-sm);
   }
   .seg button {
     height: var(--ctl-sm);
