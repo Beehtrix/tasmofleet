@@ -435,27 +435,28 @@ const customSteps: Record<string, (page: Page, vars: StepVars) => Promise<void>>
       await feed(page, vars, "up");
     }
   },
-  // the release page (N6) has no cached-files list: the C3 file is made uncached on the firmware
-  // page, then the release page's own Prefetch for my fleet / Prefetch is used
+  // the release page (N6) lists no files (#1136): the C3 file is made uncached and its download started on the firmware
+  // page, then the release page is shown. Every reference of the prototype has an entry, so these two stay; they show the
+  // page the person returns to while the run goes on or after it failed.
   "release-prefetch-progress": async (page, vars) => {
     const url = page.url();
     await page.goto(firmwareOf(url));
     await freshIndex(page, vars);
     await c3Uncached(page);
+    if ((await page.getByText("Fetching…").count()) === 0) { // else the run of an earlier mode is still on
+      await feed(page, vars, "slow");
+      await page.getByRole("button", { name: "Prefetch for my fleet" }).click();
+      await page.waitForURL(/\/firmware\/prefetch\//);
+      await page.goto(firmwareOf(url));
+      await page.getByText("Fetching…").first().waitFor({ timeout: 10_000 });
+    }
     await page.goto(url);
-    if ((await page.getByText("Fetching…").count()) > 0) return; // the run of an earlier mode is still on
-    await feed(page, vars, "slow");
-    await page.getByRole("button", { name: "Prefetch for my fleet" }).click();
-    await page.waitForURL(/\/firmware\/prefetch\//);
-    await page.goto(url);
-    await page.getByText("Fetching…").first().waitFor({ timeout: 10_000 });
   },
   "release-prefetch-failed": async (page, vars) => {
     const url = page.url();
     await page.goto(firmwareOf(url));
     await freshIndex(page, vars);
     await c3Uncached(page);
-    await page.goto(url);
     await feed(page, vars, "dl-down");
     try {
       await page.getByRole("button", { name: "Prefetch tasmota32c3.bin", exact: true }).click();
@@ -463,6 +464,7 @@ const customSteps: Record<string, (page: Page, vars: StepVars) => Promise<void>>
     } finally {
       await feed(page, vars, "up");
     }
+    await page.goto(url);
   },
   // the Delete of the newest release's tasmota.bin.gz opens its confirmation dialog; clicked in the
   // page, so the list behind the dialog is not scrolled to the row (the prototype's capture is not)

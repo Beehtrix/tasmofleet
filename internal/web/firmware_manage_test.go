@@ -136,31 +136,43 @@ func TestFirmwarePageEscapesHostileReleaseNotes(t *testing.T) {
 		"[ok](https://github.com/arendst/Tasmota/pull/1)"
 	rels := baseRelease()
 	rels[0].Notes = payloads
-	e := fwEnv(t, &fakeMgrFW{releases: rels})
-	_, body := e.do(t, "GET", "/firmware", "operator", nil)
-	body = body[strings.Index(body, `<main id="main" tabindex="-1">`):] // the shell's own logo is an <svg>
-	body = strings.ReplaceAll(body, "<wbr>", "")                        // break points in notes text (#510): not part of what is escaped
+	feed := feedReleases()
+	feed[0].Notes = payloads
+	// The Firmware page shows an excerpt of the notes, the release page (the one place for the whole notes, #1136) all of them.
+	fwe, rele := fwEnv(t, &fakeMgrFW{releases: rels}), relEnv(t, newFeed(feed))
+	for _, pg := range []struct {
+		name string
+		e    *env
+		path string
+		full bool
+	}{{"firmware page", fwe, "/firmware", false}, {"release page", rele, "/firmware/releases/16.2.0", true}} {
+		_, body := pg.e.do(t, "GET", pg.path, "operator", nil)
+		body = body[strings.Index(body, `<main id="main" tabindex="-1">`):] // the shell's own logo is an <svg>
+		body = strings.ReplaceAll(body, "<wbr>", "")                        // break points in notes text (#510): not part of what is escaped
 
-	for _, bad := range []string{
-		"<script>alert", "<img src=x", "<svg", "<iframe", "<b onclick", "onerror=alert(5)>", "onload=alert(6)>",
-		`href="javascript`, `href="JaVaScRiPt`, `href="data:`, `href="https://example.org/"onmouseover`,
-	} {
-		if strings.Contains(body, bad) {
-			t.Errorf("page contains %q", bad)
+		for _, bad := range []string{
+			"<script>alert", "<img src=x", "<svg", "<iframe", "<b onclick", "onerror=alert(5)>", "onload=alert(6)>",
+			`href="javascript`, `href="JaVaScRiPt`, `href="data:`, `href="https://example.org/"onmouseover`,
+		} {
+			if strings.Contains(body, bad) {
+				t.Errorf("%s contains %q", pg.name, bad)
+			}
 		}
-	}
-	for _, want := range []string{"&lt;img src=x onerror=alert(5)&gt;", "&lt;/code&gt;&lt;/pre&gt;&lt;script&gt;alert(8)"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("escaped text %q missing", want)
+		if pg.full {
+			for _, want := range []string{"&lt;img src=x onerror=alert(5)&gt;", "&lt;/code&gt;&lt;/pre&gt;&lt;script&gt;alert(8)"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("%s: escaped text %q missing", pg.name, want)
+				}
+			}
+			if !strings.Contains(body, `<a href="https://github.com/arendst/Tasmota/pull/1" rel="noopener noreferrer nofollow" target="_blank">ok</a>`) {
+				t.Errorf("%s: the safe link was not rendered with rel=noopener", pg.name)
+			}
 		}
-	}
-	if !strings.Contains(body, `<a href="https://github.com/arendst/Tasmota/pull/1" rel="noopener noreferrer nofollow" target="_blank">ok</a>`) {
-		t.Error("the safe link was not rendered with rel=noopener")
-	}
-	// Every anchor on the page leaving the app must carry the safe rel.
-	for _, m := range regexp.MustCompile(`<a href="(https?://[^"]*)"([^>]*)>`).FindAllStringSubmatch(body, -1) {
-		if !strings.Contains(m[2], "noopener") {
-			t.Errorf("external link without rel=noopener: %s", m[0])
+		// Every anchor on the page leaving the app must carry the safe rel.
+		for _, m := range regexp.MustCompile(`<a href="(https?://[^"]*)"([^>]*)>`).FindAllStringSubmatch(body, -1) {
+			if !strings.Contains(m[2], "noopener") {
+				t.Errorf("%s: external link without rel=noopener: %s", pg.name, m[0])
+			}
 		}
 	}
 }
@@ -359,9 +371,58 @@ func TestFirmwarePrefetchShowsFailuresPerFile(t *testing.T) {
 	body := waitFinished(t, e, strings.TrimPrefix(r.Header.Get("Location"), "/tf"))
 	// the badge is short, so the state column of the row stays one width; the reason is visible text under the row, not
 	// a title a phone never shows (#1073, #1094)
-	if !strings.Contains(body, `>Failed</span>`) || !strings.Contains(body, `<span class="fw-file-why">firmware: SHA-256 differs between sources</span>`) || !strings.Contains(body, "3 of 4 files cached, 1 failed") {
+	if !strings.Contains(body, `>Download failed</span>`) || !strings.Contains(body, `<span class="fw-file-why">firmware: SHA-256 differs between sources</span>`) || !strings.Contains(body, "3 of 4 files cached, 1 failed") {
 		t.Errorf("page:\n%s", body)
 	}
+}
+
+// Why (#1136): the progress page was drawn in its own words and parts: a bare <progress> with no name and a 40 px gap,
+// "Fetching" and "Failed" where the Firmware page says "Fetching…" and "Download failed". A screen reader meets a
+// progress bar with no name and no value text, and a person who just saw "Download failed" on one page finds a different
+// word for the same state on the next. The bar is the app's MiniBar inside an element that names it and says how far it is.
+func TestFirmwarePrefetchPageSpeaksLikeTheFirmwarePage(t *testing.T) {
+	fw := &fakeMgrFW{releases: baseRelease(), failFile: "tasmota32.bin"}
+	e := fwEnv(t, fw)
+	r, _ := e.do(t, "POST", "/firmware/prefetch", "admin", url.Values{"release": {"16.1.0"}})
+	body := waitFinished(t, e, strings.TrimPrefix(r.Header.Get("Location"), "/tf"))
+	if strings.Contains(body, "<progress") {
+		t.Errorf("a bare progress element is back:\n%s", body)
+	}
+	bar := regexp.MustCompile(`<div class="fw-prefetch-bar" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" aria-valuetext="3 of 4 files cached, 1 failed"><span class="mini-bar">`)
+	if !bar.MatchString(body) {
+		t.Errorf("the progress must be a named progressbar around ui.MiniBar with its counts as text:\n%s", body)
+	}
+	if !strings.Contains(body, `>Download failed</span>`) || strings.Contains(body, `>Failed</span>`) {
+		t.Errorf("a failed file says 'Download failed' as on the Firmware page:\n%s", body)
+	}
+	if !strings.Contains(body, "Started by") || strings.Contains(body, "image header") {
+		t.Errorf("the subtitle says what the page does, not how the cache checks:\n%s", body)
+	}
+}
+
+// Why (#1136): the same words while the run is going: "Fetching…" for the file in flight, a capitalised "Waiting" for
+// the ones behind it, like every other badge of the app.
+func TestFirmwarePrefetchPageRunningWords(t *testing.T) {
+	fw := &fakeMgrFW{releases: baseRelease(), slow: make(chan struct{})}
+	e := fwEnv(t, fw)
+	r, _ := e.do(t, "POST", "/firmware/prefetch", "admin", url.Values{"release": {"16.1.0"}})
+	loc := strings.TrimPrefix(r.Header.Get("Location"), "/tf")
+	var body string
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, body = e.do(t, "GET", loc, "admin", nil); strings.Contains(body, ">Fetching…</span>") {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	close(fw.slow)
+	if !strings.Contains(body, ">Fetching…</span>") || !strings.Contains(body, ">Waiting</span>") || strings.Contains(body, ">Fetching</span>") {
+		t.Errorf("running run:\n%s", body)
+	}
+	if !strings.Contains(body, `aria-valuenow="0"`) || !strings.Contains(body, `aria-valuetext="0 of 4 files cached"`) {
+		t.Errorf("the bar must say where the run is:\n%s", body)
+	}
+	waitFinished(t, e, loc)
 }
 
 // Why: an override source URL can carry credentials, and a download error may quote that URL.
@@ -508,20 +569,55 @@ func TestCacheTitleFitsATooltipAndCountsWhatItLeavesOut(t *testing.T) {
 	}
 }
 
-// Why: the file detail page prints the devices as text, not as a tooltip. A cut there would hide
-// devices on a page whose job is to say who runs the file, next to the sentence that counts them.
-func TestUsedByTextNamesEveryDevice(t *testing.T) {
-	var ds []deviceRef
-	for i := range 60 {
-		ds = append(ds, deviceRef{Name: fmt.Sprintf("workshop-light-%02d", i)})
+// Why (#1136): the delete page printed every device that runs the file, 34 names in seven lines, between the question
+// and the buttons. What the person needs is how many devices are affected and a few names to recognise them by; the
+// count carries the consequence, the rest is a longer list than anyone reads. Five names, then "and N more".
+func TestFirmwareDeleteConfirmListsAtMostFiveNames(t *testing.T) {
+	var fleet []model.Device
+	for i := range 7 {
+		fleet = append(fleet, model.Device{ID: model.DeviceID(i + 1), Name: fmt.Sprintf("workshop-light-%02d", i), Address: fmt.Sprintf("10.0.0.%d", i+1),
+			Identity: model.Identity{LanguageKnown: true, Family: model.ChipESP32, Version: "16.0.0", Variant: "tasmota"}})
 	}
-	got := usedByText(artifactView{Devices: ds})
-	for _, d := range ds {
-		if !strings.Contains(got, d.Name) {
-			t.Fatalf("%s is missing from the list of devices: %q", d.Name, got)
+	fw := &fakeMgrFW{releases: baseRelease(), arts: []model.Artifact{{ID: 5, Release: "16.1.0", Filename: "tasmota32.bin", Size: 1024, SHA256: "def456"}}}
+	e := setupWith(t, func(d *Deps) {
+		d.Firmware, d.Artifacts = fw, fw
+		d.Inventory = newInv(fleet...)
+	})
+	_, body := e.do(t, "GET", "/firmware/artifacts/5/delete", "admin", nil)
+	page := visibleText(strings.ReplaceAll(body, "<wbr>", "")) // names carry soft break points
+	if n := strings.Count(page, "workshop-light-"); n != 5 {
+		t.Errorf("the page names %d devices, want 5:\n%s", n, page)
+	}
+	if !strings.Contains(page, "7 devices: ") || !strings.Contains(page, " and 2 more") {
+		t.Errorf("the page must count the devices and the names left out:\n%s", page)
+	}
+}
+
+// Why (#1136): the edges of the five-name rule. Exactly five names are all there is, so "and 0 more" must not appear;
+// six leave one out, and the sentence must say "1 more", not "1 others"; the breakdown of who still needs the file
+// stays after the names.
+func TestUsedByTextShowsFiveNamesAndCountsTheRest(t *testing.T) {
+	names := func(n int) []deviceRef {
+		var ds []deviceRef
+		for _, nm := range []string{"a", "b", "c", "d", "e", "f", "g"}[:n] {
+			ds = append(ds, deviceRef{Name: nm})
 		}
+		return ds
 	}
-	if strings.Contains(got, " more") {
-		t.Errorf("the page text must not cut the list: %q", got)
+	for _, tc := range []struct {
+		n       int
+		waiting int
+		want    string
+	}{
+		{0, 0, "none"},
+		{1, 0, "1 device: a"},
+		{5, 0, "5 devices: a, b, c, d, e"},
+		{6, 0, "6 devices: a, b, c, d, e and 1 more"},
+		{7, 0, "7 devices: a, b, c, d, e and 2 more"},
+		{7, 3, "7 devices: a, b, c, d, e and 2 more (3 devices still to update, 4 already up to date or not updatable)"},
+	} {
+		if got := usedByText(artifactView{Devices: names(tc.n), Waiting: tc.waiting}); got != tc.want {
+			t.Errorf("%d devices (%d waiting): got %q, want %q", tc.n, tc.waiting, got, tc.want)
+		}
 	}
 }

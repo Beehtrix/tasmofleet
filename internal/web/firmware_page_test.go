@@ -74,8 +74,9 @@ func fwSection(t *testing.T, body, id string) string {
 }
 
 // Why: the page opens on the newest release, the one an update would install. Its notes are an
-// excerpt with the whole notes one click away (a dialog, or in the page without JavaScript), and
-// "Update N devices" counts the devices that can actually take it.
+// excerpt, and the whole notes have one name and one place: "Release notes" is a link to the release page, never a
+// dialog beside a "Release page" link and an "Upstream release page" link (#1136). "Update N devices" counts the
+// devices that can actually take it.
 func TestFirmwarePageOpensOnTheNewestRelease(t *testing.T) {
 	rels := baseRelease()
 	rels[0].Notes, rels[1].Notes = "## Added\n- new thing\n- second thing", "- old thing"
@@ -83,7 +84,7 @@ func TestFirmwarePageOpensOnTheNewestRelease(t *testing.T) {
 	e := fwEnvWithUpdates(t, &fakeMgrFW{releases: rels}, mixedFleet())
 	_, body := e.do(t, "GET", "/firmware", "operator", nil)
 	card := fwSection(t, body, "release")
-	for _, want := range []string{"Tasmota 16.1.0", "Released <time", "6 Oct 2026", "<li>new thing</li>", "Update 1 device…", `href="/tf/updates/new?release=16.1.0"`, `data-dialog="dlg-notes"`} {
+	for _, want := range []string{"Tasmota 16.1.0", "Released <time", "6 Oct 2026", "<li>new thing</li>", "Update 1 device…", `href="/tf/updates/new?release=16.1.0"`} {
 		if !strings.Contains(card, want) {
 			t.Errorf("selected release card lacks %q:\n%s", want, card)
 		}
@@ -95,12 +96,25 @@ func TestFirmwarePageOpensOnTheNewestRelease(t *testing.T) {
 	if !strings.Contains(body, `<span class="bdg t-ok">Latest</span>`) {
 		t.Error("the newest stable release is not marked Latest")
 	}
-	// whole notes: in a closed dialog, and in the page for ?notes=1
-	if !strings.Contains(body, `<dialog id="dlg-notes"`) || strings.Contains(body, "<dialog open") || strings.Contains(body, `id="release-notes"`) {
-		t.Errorf("notes must sit in a closed dialog:\n%s", body)
+	// one name, one place: the date, a real space, a dot, and "Release notes" as a link to the release page
+	if want := regexp.MustCompile(`</time>\s+·\s+<span class="fw-rel-links"><a href="/tf/firmware/releases/16\.1\.0">Release notes</a>`); !want.MatchString(card) {
+		t.Errorf("the line under the title must read 'Released 6 Oct 2026 · Release notes' with a space on both sides of the dot (it touched the date), want %s in:\n%s", want, card)
 	}
-	if _, inline := e.do(t, "GET", "/firmware?notes=1", "operator", nil); !strings.Contains(fwSection(t, inline, "release"), `id="release-notes"`) {
-		t.Error("?notes=1 does not show the notes in the page (the no-JS Release notes)")
+	for _, gone := range []string{"dlg-notes", "Upstream release page", "Release page", `id="release-notes"`, "fw-fleet"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("%q is a second copy of the release notes; they live on the release page", gone)
+		}
+	}
+	// a card without a date still has no dot in front of its link
+	rels[0].Published = time.Time{}
+	nd := fwEnvWithUpdates(t, &fakeMgrFW{releases: rels}, mixedFleet())
+	_, undated := nd.do(t, "GET", "/firmware", "operator", nil)
+	if sub := visibleText(between(fwSection(t, undated, "release"), `class="fw-sel-sub">`, "</div>")); !strings.HasPrefix(sub, "Release notes") {
+		t.Errorf("an undated release starts its line with a dot: %q", sub)
+	}
+	// each card says how many devices run that version, in words that do not mean "an update is running"
+	if list := visibleText(fwSection(t, body, "fw-rels-h")); !strings.Contains(list, "1 device on this version") || strings.Contains(list, "running") {
+		t.Errorf("the cards must say 'N devices on this version', not 'N running':\n%s", list)
 	}
 	// another release is a link away and keeps its own figures
 	_, old := e.do(t, "GET", "/firmware?release=16.0.0", "operator", nil)
@@ -109,25 +123,33 @@ func TestFirmwarePageOpensOnTheNewestRelease(t *testing.T) {
 	}
 }
 
-// Why: with more releases than cards, the older ones are one toggle away and selecting one of
-// them keeps the list open (otherwise the selected release would not be visible on the left).
+// Why (#1136): the older releases were grey 12 px chips with only a version, easy to miss as links and with no date or
+// count to choose by. They are the same rows as the newest releases in a compact variant: version, date and how many
+// devices run it. With more releases than cards, the older ones are one toggle away and selecting one of them keeps the
+// list open (otherwise the selected release would not be visible on the left).
 func TestFirmwarePageOlderReleasesToggle(t *testing.T) {
 	var rels []firmware.Release
-	for _, v := range []string{"16.1.0", "16.0.0", "15.9.0", "15.8.0", "15.7.0"} {
-		rels = append(rels, firmware.Release{Version: v, Files: []string{"tasmota.bin.gz"}})
+	for i, v := range []string{"16.1.0", "16.0.0", "15.9.0", "15.8.0", "15.7.0"} {
+		rels = append(rels, firmware.Release{Version: v, Published: time.Date(2026, time.Month(10-i), 6, 12, 0, 0, 0, time.UTC), Files: []string{"tasmota.bin.gz"}})
 	}
-	e := fwEnv(t, &fakeMgrFW{releases: rels})
+	fleet := mixedFleet()
+	fleet[0].Identity.Version = "15.8.0" // one device runs an older release
+	e := fwEnvWithUpdates(t, &fakeMgrFW{releases: rels}, fleet)
 	_, body := e.do(t, "GET", "/firmware", "operator", nil)
-	if !strings.Contains(body, "Show 2 older releases") || strings.Contains(body, `class="fw-chip"`) {
+	if !strings.Contains(body, "Show 2 older releases") || strings.Contains(body, `class="fw-older"`) {
 		t.Errorf("older releases must be folded:\n%s", body)
 	}
 	_, open := e.do(t, "GET", "/firmware?older=1", "operator", nil)
-	if !strings.Contains(open, "Hide older releases") || strings.Count(open, `class="fw-chip"`) != 2 {
-		t.Errorf("?older=1 must list the two older releases:\n%s", open)
+	if !strings.Contains(open, "Hide older releases") || strings.Count(open, `class="fw-rel fw-rel-sm"`) != 2 || strings.Contains(open, "fw-chip") {
+		t.Errorf("?older=1 must list the two older releases as compact rows:\n%s", open)
+	}
+	row := visibleText(between(open, `id="release-15.8.0"`, "</a>"))
+	if !strings.Contains(row, "15.8.0") || !strings.Contains(row, "6 Jul 2026") || !strings.Contains(row, "1 device on this version") {
+		t.Errorf("an older release row lacks its version, date or device count: %q", row)
 	}
 	_, sel := e.do(t, "GET", "/firmware?release=15.7.0", "operator", nil)
-	if !strings.Contains(sel, "Hide older releases") || !strings.Contains(sel, "Tasmota 15.7.0") {
-		t.Errorf("an older selected release must keep the list open:\n%s", sel)
+	if !strings.Contains(sel, "Hide older releases") || !strings.Contains(sel, "Tasmota 15.7.0") || !regexp.MustCompile(`id="release-15\.7\.0"[^>]*aria-current="true"`).MatchString(sel) {
+		t.Errorf("an older selected release must keep the list open and be the current row:\n%s", sel)
 	}
 }
 
@@ -157,10 +179,6 @@ func TestFirmwarePageFilesThisFleetNeeds(t *testing.T) {
 	if strings.Contains(card, `aria-label="Prefetch tasmota32.bin"`) {
 		t.Error("a cached file is offered for download again")
 	}
-	// the fleet's position against the release is in the notes
-	if !strings.Contains(body, `Older than this release (1):`) || !strings.Contains(body, `<a href="/tf/devices/1" title="lamp-1m">lamp-1m</a>`) {
-		t.Errorf("the fleet lists of the release are missing:\n%s", body)
-	}
 	_, op := e.do(t, "GET", "/firmware", "operator", nil)
 	if card := fwSection(t, op, "release"); strings.Contains(card, "Prefetch") || !strings.Contains(card, "Not cached") {
 		t.Errorf("operators see the state, no downloads:\n%s", card)
@@ -180,10 +198,8 @@ func TestFirmwarePageCountsKnownDevicesOnly(t *testing.T) {
 	if !regexp.MustCompile(`No file needed for:[^<]*silent \(`).MatchString(card) {
 		t.Errorf("the device without a version is not named on the card:\n%s", card)
 	}
-	for _, want := range []string{"Update 1 device…", "Older than this release (2, 1 updatable)", "Version unknown (1)"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("missing %q", want)
-		}
+	if !strings.Contains(body, "Update 1 device…") {
+		t.Error(`the card does not offer "Update 1 device…"`)
 	}
 	if strings.Contains(body, "Update 2 devices") {
 		t.Error("unknown hardware counted as updatable")
@@ -645,9 +661,8 @@ func TestFirmwareBulkDeleteStandsInTheCardFooter(t *testing.T) {
 
 // Why (#1094): the state of a file (Cached, Prefetch, Download failed with Retry, ...) is the one cell of a row that
 // changes width. It has its own cell, fw-file-st, which the stylesheet gives a fixed column, so the other cells of the
-// row stay where they are; the Firmware page and the release page draw it from the same template, so a file cannot look
-// different on the two. The release page's Prefetch and Retry keep answering with the release page (from=release).
-func TestFileStateHasItsOwnCellOnBothPages(t *testing.T) {
+// row stay where they are. The release page no longer draws it (#1136): the files are on the Firmware page only.
+func TestFileStateHasItsOwnCell(t *testing.T) {
 	admin := view{IsAdmin: true, CSRF: "tok", Base: "/tf"}
 	for _, tc := range []struct {
 		name   string
@@ -664,47 +679,19 @@ func TestFileStateHasItsOwnCellOnBothPages(t *testing.T) {
 		{"operator", view{Base: "/tf"}, fileView{Name: "tasmota.bin"}, nil, "Not cached"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var fw, rel strings.Builder
+			var fw strings.Builder
 			p := firmwarePage{Failed: tc.failed}
 			if err := fwFileRow(tc.v, p, releaseView{Version: "16.1.0"}, tc.f).Render(context.Background(), &fw); err != nil {
 				t.Fatal(err)
 			}
-			rp := releasePage{firmwarePage: p, Version: "16.1.0", Rel: &releaseView{Version: "16.1.0", Files: []fileView{tc.f}}}
-			if err := relFiles(tc.v, rp).Render(context.Background(), &rel); err != nil {
-				t.Fatal(err)
+			html := fw.String()
+			cell := strings.Index(html, `<span class="fw-file-st">`)
+			if cell < 0 || strings.Index(html, tc.want) < cell {
+				t.Errorf("%q is not inside the state cell:\n%s", tc.want, html)
 			}
-			for page, html := range map[string]string{"Firmware page": fw.String(), "release page": rel.String()} {
-				cell := strings.Index(html, `<span class="fw-file-st">`)
-				if cell < 0 || strings.Index(html, tc.want) < cell {
-					t.Errorf("%s: %q is not inside the state cell:\n%s", page, tc.want, html)
-				}
-			}
-			if strings.Contains(fw.String(), `name="from"`) {
-				t.Errorf("the Firmware page's form must answer with the Firmware page:\n%s", fw.String())
-			}
-			if strings.Contains(rel.String(), `action="/tf/firmware/fetch"`) && !strings.Contains(rel.String(), `name="from" value="release"`) {
-				t.Errorf("the release page's form must answer with the release page:\n%s", rel.String())
+			if strings.Contains(html, `name="from"`) {
+				t.Errorf("the form must answer with the Firmware page, the only page that lists files:\n%s", html)
 			}
 		})
-	}
-}
-
-// The reason a download failed is a line of the whole row under the state (#1094), on the release page as on the
-// Firmware page: inside the name block it was squeezed beside the state column and sat above the state on a phone.
-func TestReleasePageFailureReasonFollowsTheStateCell(t *testing.T) {
-	v := view{IsAdmin: true, CSRF: "tok", Base: "/tf"}
-	rp := releasePage{
-		firmwarePage: firmwarePage{Failed: map[string]string{"16.1.0/tasmota.bin": "boom"}},
-		Version:      "16.1.0",
-		Rel:          &releaseView{Version: "16.1.0", Files: []fileView{{Name: "tasmota.bin"}}},
-	}
-	var b strings.Builder
-	if err := relFiles(v, rp).Render(context.Background(), &b); err != nil {
-		t.Fatal(err)
-	}
-	html := b.String()
-	st, why := strings.Index(html, `<span class="fw-file-st">`), strings.Index(html, `<span class="fw-file-why">boom</span>`)
-	if st < 0 || why < st {
-		t.Errorf("the reason must follow the state cell:\n%s", html)
 	}
 }

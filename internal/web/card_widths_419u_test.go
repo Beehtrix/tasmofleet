@@ -105,16 +105,17 @@ func TestFirmwareCachedRowIsTwoLines(t *testing.T) {
 	}
 }
 
-// Why (#419-U): the release page's notes are the wide stack, the file lists the narrow one.
+// Why (#419-U): the release page's notes are the wide stack, the versions still below the release the narrow one. The
+// files this fleet needs are not repeated here (#1136): they live on the Firmware page.
 func TestReleasePageUsesColumnStacks(t *testing.T) {
 	e := relEnv(t, newFeed(feedReleases()))
 	_, body := e.do(t, "GET", "/firmware/releases/16.2.0", "admin", nil)
-	for _, want := range []string{`class="cstacks cstacks-3"`, `class="cstack cstack-w2"`, `class="r1 ucard rel-notes"`, `class="r2 ulist rel-files"`} {
+	for _, want := range []string{`class="cstacks cstacks-3"`, `class="cstack cstack-w2"`, `class="r1 ucard rel-notes"`, `class="r3 ulist rel-older"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	for _, gone := range []string{"rel-grid", "rel-aside"} {
+	for _, gone := range []string{"rel-grid", "rel-aside", "rel-files"} {
 		if strings.Contains(body, gone) {
 			t.Errorf("%q is still there", gone)
 		}

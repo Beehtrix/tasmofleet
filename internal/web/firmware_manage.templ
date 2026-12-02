@@ -119,14 +119,21 @@ func prefetchCounts(pv prefetchView) string {
 	return s
 }
 
-// usedByText names the devices of a file, "none" without any. The devices that need no download
-// (already on the release, or not updatable) are counted apart, so the list agrees with the
-// "N devices still need this file" sentence above it.
+// usedByNames is how many device names the delete page lists; the rest is counted (#1136). The page asks one thing, and
+// the number of devices carries the consequence: a list of every name hides it.
+const usedByNames = 5
+
+// usedByText counts the devices of a file and names the first five, "7 devices: a, b, c, d, e and 2 more", "none"
+// without any. The devices that need no download (already on the release, or not updatable) are counted apart, so the
+// count agrees with the "N devices still need this file" sentence above it.
 func usedByText(a artifactView) string {
 	if len(a.Devices) == 0 {
 		return "none"
 	}
-	s := devNames(a.Devices, noLimit)
+	s := plural(len(a.Devices), "device") + ": " + devNames(a.Devices[:min(usedByNames, len(a.Devices))], noLimit)
+	if more := len(a.Devices) - usedByNames; more > 0 {
+		s += " and " + strconv.Itoa(more) + " more"
+	}
 	if rest := len(a.Devices) - a.Waiting; a.Waiting > 0 && rest > 0 {
 		s += " (" + plural(a.Waiting, "device") + " still to update, " + strconv.Itoa(rest) + " already up to date or not updatable)"
 	}
@@ -134,7 +141,7 @@ func usedByText(a artifactView) string {
 }
 
 templ fwPrefetchContent(pv prefetchView, who string) {
-	@ui.PageHeader("Prefetch "+pv.Run.Release, "Started by "+who+". Every file is checked against the upstream sources and its image header before it is cached.")
+	@ui.PageHeader("Prefetch "+pv.Run.Release, "Started by "+who+". Downloading the files this fleet needs.")
 	@fwPrefetchStatus(pv)
 }
 
@@ -143,7 +150,9 @@ templ fwPrefetchContent(pv prefetchView, who string) {
 templ fwPrefetchStatus(pv prefetchView) {
 	@ui.CardOf(ui.CardData{Tag: "div", ID: "prefetch", Class: "fw-prefetch", Attrs: pv.cardAttrs()}) {
 		<p>State: <strong>{ prefetchState(pv) }</strong>, { prefetchCounts(pv) }.</p>
-		<progress max={ strconv.Itoa(pv.Total) } value={ strconv.Itoa(pv.Done) }></progress>
+		<div class="fw-prefetch-bar" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={ strconv.Itoa(pv.Percent) } aria-valuetext={ prefetchCounts(pv) }>
+			@ui.MiniBar(pv.Percent)
+		</div>
 		for _, it := range pv.Run.Items {
 			<div class="fw-file fw-file-run">
 				<span class="fw-file-n">@ui.Soft(it.File)</span>
@@ -161,9 +170,9 @@ templ fwPrefetchStatus(pv prefetchView) {
 								@ui.Badge(ui.ToneOK, "Cached")
 							}
 						case firmware.PrefetchFailed:
-							@ui.Badge(ui.ToneDanger, "Failed")
+							@ui.Badge(ui.ToneDanger, "Download failed")
 						case firmware.PrefetchFetching:
-							@ui.Badge(ui.ToneAccent, "Fetching")
+							@ui.Badge(ui.ToneAccent, "Fetching…")
 						case firmware.PrefetchPending:
 							@ui.Badge(ui.ToneNeutral, label("waiting"))
 						default:

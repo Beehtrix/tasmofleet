@@ -176,19 +176,11 @@ test.describe("phone, long device name", () => {
     await page.goto(app.url + (await deviceEntry(page, LONG).locator("details.rowmenu a.danger").first().getAttribute("href")));
     await expectNoOverflow(page, "delete page");
     await page.goto(app.url + "/devices");
-    await page.goto(app.url + "/firmware");
-    await page.getByRole("link", { name: "Release notes" }).click();
-    await expect(page.locator("dialog[open]")).toBeVisible();
-    expect(await overflowProblem(page, "firmware release notes dialog")).toBeNull();
-    expect(await dialogOverflow(page)).toBeNull();
-    // names are wrapped, not cut with an ellipsis
-    const cut = await page.locator("dialog[open] .dev > a").evaluateAll((as) => as.filter((a) => a.scrollWidth > a.clientWidth + 1).map((a) => a.textContent));
-    expect(cut, "device names in the release notes dialog are cut").toEqual([]);
-    await page.keyboard.press("Escape");
-    await page.goto(app.url + "/firmware?notes=1&release=" + env.vars.DEVENV_FW_VERSION);
-    await expectNoOverflow(page, "firmware release notes in the page");
-    const cutPage = await page.locator("main .dev > a").evaluateAll((as) => as.filter((a) => a.scrollWidth > a.clientWidth + 1).map((a) => a.textContent));
-    expect(cutPage, "device names on the release page are cut").toEqual([]);
+    // the release notes have one place, the release page (#1136); neither page may reach past the screen
+    await page.goto(app.url + "/firmware?release=" + env.vars.DEVENV_FW_VERSION);
+    await expectNoOverflow(page, "firmware page");
+    await page.locator("#release").getByRole("link", { name: "Release notes", exact: true }).click();
+    await expectNoOverflow(page, "release page");
   });
 });
 
@@ -207,11 +199,6 @@ test.describe("desktop, long device name", () => {
       await expect(page.locator("dialog#dlg-row [data-close]").first()).toBeVisible();
       await page.keyboard.press("Escape");
     }
-    await page.goto(app.url + "/firmware");
-    await page.getByRole("link", { name: "Release notes" }).click();
-    await expect(page.locator("dialog[open]")).toBeVisible();
-    expect(await dialogOverflow(page)).toBeNull();
-    await expect(page.locator("dialog[open] .fw-dlg-head button")).toBeVisible();
   });
 
   test("device header and retry form", async ({ page }) => {

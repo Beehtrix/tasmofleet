@@ -46,9 +46,9 @@ var markupExemptions = []markupBlock{
 		"transactions.templ": {"btn": 16},
 	}},
 	{Name: "#1092 buttons: firmware", Files: map[string]map[string]int{
-		"firmware.templ":        {"btn": 8},
+		"firmware.templ":        {"btn": 6},
 		"firmware_manage.templ": {"btn": 6},
-		"release.templ":         {"btn": 2},
+		"release.templ":         {"btn": 1},
 	}},
 	{Name: "#1092 buttons: accounts", Files: map[string]map[string]int{
 		"messagepage.templ": {"btn": 2},

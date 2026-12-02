@@ -254,14 +254,9 @@ for (const m of modes) {
     // the three newest releases as cards, the rest behind "Show N older releases", every width
     await expect(page.locator("a.fw-rel:visible")).toHaveCount(3);
     await page.getByRole("link", { name: "Show 7 older releases" }).click();
-    await expect(page.locator("a.fw-chip:visible")).toHaveCount(7);
+    await expect(page.locator("a.fw-rel-sm:visible")).toHaveCount(7);
     await look("firmware-all-releases");
     await page.getByRole("link", { name: "Hide older releases" }).click();
-    await page.getByRole("link", { name: "Release notes" }).click();
-    await expect(page.locator("dialog[open]")).toBeVisible();
-    await look("firmware-dialog"); // the page behind it must not shift
-    await page.keyboard.press("Escape");
-    await expect(page.locator("dialog[open]")).toHaveCount(0);
     await page.goto(app.url + "/policy");
     await look("policy");
     // a live check, the rule menu and the Make compliant plan
@@ -319,7 +314,7 @@ for (const m of modes) {
       await page.goto(batchURL + "/retry");
       await look("transaction-retry");
     }
-    await page.goto(app.url + "/firmware?notes=1&release=" + env.vars.DEVENV_FW_VERSION);
+    await page.goto(app.url + "/firmware/releases/" + env.vars.DEVENV_FW_VERSION);
     await look("firmware-release");
     await page.goto(app.url + "/firmware");
     const deleteHref = await page.locator('a[href*="/firmware/artifacts/"][href$="/delete"]').first().getAttribute("href");

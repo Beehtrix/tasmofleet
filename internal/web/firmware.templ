@@ -12,8 +12,8 @@ import (
 
 // The firmware page (design v2 screen "firmware", WP P5): the releases as cards with the older
 // ones behind a toggle, the selected release with its notes and the files this fleet needs,
-// the cached files, and the drop zone for custom firmware in a card of its own. Selection, the older list, the full
-// notes and the upload form are query parameters, so every state works without JavaScript.
+// the cached files, and the drop zone for custom firmware in a card of its own. Selection, the older list and the upload form are
+// query parameters, so every state works without JavaScript.
 
 // fwURL is the firmware page with the given query values (empty ones left out).
 func fwURL(base string, kv ...string) string {
@@ -97,9 +97,6 @@ templ firmwareContent(v view, p firmwarePage) {
 					</section>
 				}
 			}
-		}
-		if sel := p.Selected(); sel != nil {
-			@fwNotesDialog(v, p, *sel)
 		}
 		if v.IsAdmin && p.CanUpload && !p.ShowUpload {
 			<dialog id="dlg-upload" class="udlg fw-upload-dlg" aria-labelledby="dlg-upload-h">
@@ -191,47 +188,45 @@ templ fwReleaseList(v view, p firmwarePage) {
 		</div>
 	}
 	for i, r := range p.Newest() {
-		<a
-			class="fw-rel"
-			id={ "release-" + r.Version }
-			href={ templ.SafeURL(fwURL(v.Base, "release", r.Version, "older", one(p.ShowOlder))) }
-			if i == p.selected {
-				aria-current="true"
-			}
-		>
-			<span class="fw-rel-t">
-				<span class="fw-rel-h">
-					<span class="fw-rel-v">{ r.Version }</span>
-					if r.Recommended {
-						@ui.Badge(ui.ToneOK, "Latest")
-					}
-				</span>
-				if !r.Published.IsZero() {
-					<span class="fw-rel-d"><time { ui.StampAttrs(r.Published, ui.StampDate)... }>{ ui.StampText(r.Published, ui.StampDate) }</time></span>
-				}
-			</span>
-			<span class="fw-rel-n">{ strconv.Itoa(len(r.At)) } running</span>
-		</a>
+		@fwRelRow(v, p, r, i, false)
 	}
 	if older := p.Older(); len(older) > 0 {
 		if p.ShowOlder {
 			<a class="fw-older-tg" href={ templ.SafeURL(fwURL(v.Base, "release", selectedIfNewest(p))) }>Hide older releases</a>
-			<div class="fw-older">
-				for i, r := range older {
-					<a
-						class="fw-chip"
-						id={ "release-" + r.Version }
-						href={ templ.SafeURL(fwURL(v.Base, "release", r.Version, "older", "1")) }
-						if i+releasesShown == p.selected {
-							aria-current="true"
-						}
-					>{ r.Version }</a>
-				}
-			</div>
+			for i, r := range older {
+				@fwRelRow(v, p, r, i+releasesShown, true)
+			}
 		} else {
 			<a class="fw-older-tg" href={ templ.SafeURL(fwURL(v.Base, "release", selectedVersion(p), "older", "1")) }>Show { strconv.Itoa(len(older)) } older releases</a>
 		}
 	}
+}
+
+// fwRelRow is one release of the left column: version, date and how many devices run it. The newest releases are the full
+// row, the older ones the compact variant (fw-rel-sm) of the same row, so an older release is a link with a date and a
+// count to choose by and not a tag (#1136). i is the release's index in the page's releases (the selected one is current).
+templ fwRelRow(v view, p firmwarePage, r releaseView, i int, older bool) {
+	<a
+		class={ "fw-rel", templ.KV("fw-rel-sm", older) }
+		id={ "release-" + r.Version }
+		href={ templ.SafeURL(fwURL(v.Base, "release", r.Version, "older", one(p.ShowOlder))) }
+		if i == p.selected {
+			aria-current="true"
+		}
+	>
+		<span class="fw-rel-t">
+			<span class="fw-rel-h">
+				<span class="fw-rel-v">{ r.Version }</span>
+				if r.Recommended {
+					@ui.Badge(ui.ToneOK, "Latest")
+				}
+			</span>
+			if !r.Published.IsZero() {
+				<span class="fw-rel-d"><time { ui.StampAttrs(r.Published, ui.StampDate)... }>{ ui.StampText(r.Published, ui.StampDate) }</time></span>
+			}
+		</span>
+		<span class="fw-rel-n">{ plural(len(r.At), "device") } on this version</span>
+	</a>
 }
 
 // selectedVersion is the selected release's version, "" for the newest (the default).
@@ -250,42 +245,35 @@ func selectedIfNewest(p firmwarePage) string {
 	return selectedVersion(p)
 }
 
-// fwReleaseCard is the selected release: notes, Update, and the files this fleet needs.
+// fwReleaseCard is the selected release: its notes in short, Update, and the files this fleet needs. The whole notes are
+// on the release page, which "Release notes" links to: one name and one place (#1136).
 templ fwReleaseCard(v view, p firmwarePage, r releaseView) {
 	@ui.CardOf(ui.CardData{Rank: 2, Class: "fw-sel", ID: "release", LabelledBy: "fw-sel-h"}) {
 		<div class="fw-sel-head">
 			<div>
 				<h2 id="fw-sel-h">Tasmota { r.Version }</h2>
-				if !r.Published.IsZero() {
-					<div class="fw-sel-sub">
+				<div class="fw-sel-sub">
+					if !r.Published.IsZero() {
 						Released <time { ui.StampAttrs(r.Published, ui.StampDate)... }>{ ui.StampText(r.Published, ui.StampDate) }</time>
-						@fwRelLinks(v, p, r)
-					</div>
-				} else {
-					<div class="fw-sel-sub">
-						@fwRelLinks(v, p, r)
-					</div>
-				}
+						{ " · " }
+					}
+					@fwRelLinks(v, p, r)
+				</div>
 			</div>
-			<div class="btn-row">
-				<a class="btn" href={ templ.SafeURL(fwURL(v.Base, "release", r.Version, "older", one(p.ShowOlder), "notes", "1") + "#release-notes") } data-dialog="dlg-notes">Release notes</a>
-				if v.Features.Updates {
+			if v.Features.Updates {
+				<div class="btn-row">
 					if r.Updatable > 0 {
 						@ui.Button(ui.Btn{Label: "Update " + plural(r.Updatable, "device") + "…", Kind: "primary", Href: v.Base + "/updates/new?release=" + url.QueryEscape(r.Version)})
 					} else {
 						@ui.Button(ui.Btn{Label: "Update 0 devices…", DisabledReason: noUpdateWhy, ReasonID: "fw-update-why", ReasonShared: true})
 					}
-				}
-			</div>
+				</div>
+			}
 		</div>
 		if v.Features.Updates && r.Updatable == 0 {
 			<p class="btn-why" id="fw-update-why">{ noUpdateWhy }</p>
 		}
-		if p.ShowNotes {
-			<div id="release-notes" class="fw-fullnotes">
-				@fwReleaseDetail(r)
-			</div>
-		} else if ex := excerpt(r.Notes); len(ex) > 0 {
+		if ex := excerpt(r.Notes); len(ex) > 0 {
 			<ul class="fw-excerpt">
 				for _, it := range ex {
 					<li>
@@ -328,12 +316,14 @@ templ fwReleaseCard(v view, p firmwarePage, r releaseView) {
 }
 
 // fwRelLinks leads to the release page (N6): its whole notes, and every release between the
-// oldest version in the fleet and this one.
+// oldest version in the fleet and this one. The parts are joined with " · " in the text, so the dot has its spaces and
+// a line without a date does not start with one.
 templ fwRelLinks(v view, p firmwarePage, r releaseView) {
 	<span class="fw-rel-links">
-		· <a href={ templ.SafeURL(relURL(v.Base, r.Version, false)) }>Release page</a>
+		<a href={ templ.SafeURL(relURL(v.Base, r.Version, false)) }>Release notes</a>
 		if p.Oldest != "" && compareVersions(p.Oldest, r.Version) < 0 {
-			· <a href={ templ.SafeURL(relURL(v.Base, r.Version, true)) }>Changes since { p.Oldest }</a>
+			{ " · " }
+			<a href={ templ.SafeURL(relURL(v.Base, r.Version, true)) }>Changes since { p.Oldest }</a>
 		}
 	</span>
 }
@@ -352,16 +342,14 @@ templ fwFileRow(v view, p firmwarePage, r releaseView, f fileView) {
 				{ sizeNoWrap(f.Size) }
 			}
 		</span>
-		@fwFileState(v, p, r.Version, f, why, "")
+		@fwFileState(v, p, r.Version, f, why)
 		@downloadWhy(why)
 	</div>
 }
 
 // fwFileState is the state cell of a file row, the one cell of the row that changes: not offered upstream, cached, being
-// fetched, download failed (with Retry), Prefetch, or Not cached. The Firmware page and the release page (from is
-// "release": the answer of Prefetch and Retry is that page) both draw it, so a file looks the same on both and the cell
-// has the one fixed width of its list.
-templ fwFileState(v view, p firmwarePage, release string, f fileView, why, from string) {
+// fetched, download failed (with Retry), Prefetch, or Not cached. It has the one fixed width of its list.
+templ fwFileState(v view, p firmwarePage, release string, f fileView, why string) {
 	<span class="fw-file-st">
 		switch {
 			case f.Missing:
@@ -374,11 +362,11 @@ templ fwFileState(v view, p firmwarePage, release string, f fileView, why, from 
 				<span class="fw-file-fail">
 					@ui.Badge(ui.ToneDanger, "Download failed")
 					if v.IsAdmin {
-						@fwFetchButton(v, release, f.Name, "Retry", from)
+						@fwFetchButton(v, release, f.Name, "Retry")
 					}
 				</span>
 			case v.IsAdmin:
-				@fwFetchButton(v, release, f.Name, "Prefetch", from)
+				@fwFetchButton(v, release, f.Name, "Prefetch")
 			default:
 				<span class="fw-file-nc">Not cached</span>
 		}
@@ -386,8 +374,7 @@ templ fwFileState(v view, p firmwarePage, release string, f fileView, why, from 
 }
 
 // failedWhy is the reason a file's download failed, "" when the file shows another state (not offered upstream, cached,
-// being fetched) or did not fail. The Firmware page and the release page ask this one function, so a file has the same
-// state on both.
+// being fetched) or did not fail.
 func failedWhy(failed map[string]string, fetching map[string]bool, key string, f fileView) string {
 	if f.Missing || f.Cached || fetching[key] {
 		return ""
@@ -431,97 +418,14 @@ func devNames(ds []deviceRef, limit int) string {
 	return b.String()
 }
 
-// fwFetchButton is Prefetch or Retry for one file; from "release" makes the answer the release page.
-templ fwFetchButton(v view, release, file, label, from string) {
+// fwFetchButton is Prefetch or Retry for one file.
+templ fwFetchButton(v view, release, file, label string) {
 	<form method="post" action={ templ.SafeURL(v.Base + "/firmware/fetch") } class="fw-fetch">
 		<input type="hidden" name="csrf" value={ v.CSRF }/>
 		<input type="hidden" name="release" value={ release }/>
 		<input type="hidden" name="filename" value={ file }/>
-		if from != "" {
-			<input type="hidden" name="from" value={ from }/>
-		}
 		<button type="submit" class="btn btn-sm" aria-label={ label + " " + file }>{ label }</button>
 	</form>
-}
-
-// fwNotesDialog is "Release notes": the whole notes and where the fleet stands.
-templ fwNotesDialog(v view, p firmwarePage, r releaseView) {
-	<dialog id="dlg-notes" class="udlg fw-notes-dlg" aria-labelledby="dlg-notes-h">
-		<div class="udlg-in">
-			<div class="fw-dlg-head">
-				<h2 id="dlg-notes-h">Tasmota { r.Version }</h2>
-				<button type="button" class="btn btn-sm" data-close>Close</button>
-			</div>
-			<div class="fw-dlg-body">
-				@fwReleaseDetail(r)
-			</div>
-		</div>
-	</dialog>
-}
-
-// fwReleaseDetail is the release page link, the fleet against the release and the notes.
-templ fwReleaseDetail(r releaseView) {
-	if r.URL != "" {
-		<p><a class="ext" href={ templ.SafeURL(r.URL) } rel="noopener noreferrer nofollow" target="_blank">Upstream release page<span class="sr-only"> (opens in a new tab)</span></a></p>
-	}
-	<h3>Fleet</h3>
-	<ul class="fw-fleet">
-		<li>
-			{ olderHead(r) }
-			@fwDevs(r.Below)
-		</li>
-		<li>
-			{ "Same version (" + strconv.Itoa(len(r.At)) + "):" }
-			@fwDevs(r.At)
-		</li>
-		<li>
-			{ "Newer than this release (" + strconv.Itoa(len(r.Above)) + "):" }
-			@fwDevs(r.Above)
-		</li>
-		if len(r.Unknown) > 0 {
-			<li>
-				{ "Version unknown (" + strconv.Itoa(len(r.Unknown)) + "):" }
-				@fwDevs(r.Unknown)
-			</li>
-		}
-	</ul>
-	<h3>Release notes</h3>
-	if len(r.Notes) > 0 {
-		<div class="notes">
-			@fwNotes(r.Notes)
-		</div>
-		if r.NotesCut {
-			<p class="fw-note">
-				The release notes were cut at 32 KiB.
-				if r.URL != "" {
-					The release page has the rest.
-				}
-			</p>
-		}
-	} else {
-		<p class="fw-note">No release notes from the configured sources.</p>
-	}
-}
-
-templ fwDevs(ds []deviceRef) {
-	if len(ds) == 0 {
-		<span class="muted"> none</span>
-	}
-	for i, d := range ds {
-		if i > 0 {
-			{ " " }
-		}
-		<span class="dev"><a href={ templ.SafeURL(d.Base + "/devices/" + strconv.FormatInt(int64(d.ID), 10)) } title={ d.Name }>{ d.Name }</a></span>
-	}
-}
-
-// olderHead heads the devices older than a release, with how many of them can take it.
-func olderHead(r releaseView) string {
-	s := "Older than this release (" + strconv.Itoa(len(r.Below))
-	if len(r.Below) != r.Updatable {
-		s += ", " + strconv.Itoa(r.Updatable) + " updatable"
-	}
-	return s + "):"
 }
 
 // fwNotes renders release notes blocks; every value is text (firmware/notes.go contract), links
@@ -694,7 +598,7 @@ func waitingText(a artifactView) string {
 // fwUploadForm is the custom firmware upload (htmx, multipart; the answer lands in #custom-result).
 templ fwUploadForm(v view, inDialog bool) {
 	<form class="fw-upload" hx-post={ v.Base + CustomUploadPath } hx-encoding="multipart/form-data" hx-target="#custom-result" hx-swap="innerHTML">
-		<p class="udlg-body">Your own Tasmota build, offered on the update page. It is never preselected and passes the same chip-family guard as upstream files; the chip is read from the image itself.</p>
+		<p class="udlg-body">Upload a .bin or .bin.gz you built yourself. TasmoFleet checks the chip family before it offers it to a device.</p>
 		<label class="ufield"><span class="ufield-label">Label</span><input name="label" maxlength="64" required placeholder="my build"/></label>
 		<label class="ufield"><span class="ufield-label">Version</span><input name="version" required pattern="[0-9]+(\.[0-9]+){1,4}" placeholder="16.0.0"/><span class="ufield-help">Dotted numbers, usually the version it was built from (for example 16.0.0).</span></label>
 		<label class="ufield"><span class="ufield-label">Build</span><input name="variant" placeholder="tasmota"/><span class="ufield-help">For example sensors or lite. It must match the variant of the devices you update, or you override the variant on the update page.</span></label>

@@ -31,18 +31,6 @@ func (p releasePage) sub() ui.Stamped {
 	return ui.Stamped{Lead: "Released ", At: p.Rel.Published, Stamp: ui.StampDate, Tail: from}
 }
 
-// fileMeta is a file row's second line: "ESP8266 · 11 devices · 658.0 KiB".
-func fileMeta(f fileView) string {
-	s := plural(len(f.UsedBy), "device")
-	if f.Chip != "" {
-		s = f.Chip + " · " + s
-	}
-	if f.Size > 0 {
-		s += " · " + humanBytes(f.Size)
-	}
-	return s
-}
-
 func breakingText(n int) string {
 	if n == 1 {
 		return "1 breaking change"
@@ -95,8 +83,7 @@ templ releaseContent(v view, p releasePage) {
 						}
 					}
 					@ui.CardStack(1) {
-						@relFiles(v, p)
-						@relOlder(v, p)
+						@relOlder(p)
 					}
 				}
 			}
@@ -150,38 +137,8 @@ templ relNotes(p releasePage) {
 	}
 }
 
-// relFiles is "Files this fleet needs" with each file's state and Prefetch / Retry.
-templ relFiles(v view, p releasePage) {
-	<section class={ ui.StackRank(2), "ulist", "rel-files" } aria-labelledby="rel-files-h">
-		<div class="ulist-head">
-			<h2 id="rel-files-h">Files this fleet needs</h2>
-			if r := p.Rel; v.IsAdmin && r.CanPrefetch && r.Cached < r.Needed && len(r.Below) > 0 && p.Run == "" {
-				<form method="post" action={ templ.SafeURL(v.Base + "/firmware/prefetch") }>
-					<input type="hidden" name="csrf" value={ v.CSRF }/>
-					<input type="hidden" name="release" value={ r.Version }/>
-					<button type="submit" class="btn btn-link">Prefetch for my fleet</button>
-				</form>
-			}
-		</div>
-		for _, f := range p.Rel.Files {
-			{{ why := failedWhy(p.Failed, p.Fetching, p.Version+"/"+f.Name, f) }}
-			<div class="rel-file">
-				<span class="rel-file-t">
-					<span class="rel-file-n">@ui.Soft(f.Name)</span>
-					<span class="rel-file-m" title={ devNames(f.UsedBy, tooltipMax) }>{ fileMeta(f) }</span>
-				</span>
-				@fwFileState(v, p.firmwarePage, p.Version, f, why, "release")
-				@downloadWhy(why)
-			</div>
-		}
-		if len(p.Rel.Files) == 0 {
-			<p class="rel-empty">No device in this fleet needs a file from this release.</p>
-		}
-	</section>
-}
-
-// relOlder is "Still on older versions" with the way to update them.
-templ relOlder(v view, p releasePage) {
+// relOlder is "Still on older versions": how many devices run each. The one way to update them is the header's Update.
+templ relOlder(p releasePage) {
 	<section class={ ui.StackRank(3), "ulist", "rel-older" } aria-labelledby="rel-older-h">
 		<div class="ulist-head">
 			<h2 id="rel-older-h">Still on older versions</h2>
@@ -194,11 +151,6 @@ templ relOlder(v view, p releasePage) {
 		}
 		if len(p.Older) == 0 {
 			<p class="rel-empty">No device runs an older version.</p>
-		}
-		if v.Features.Updates && p.Rel.Updatable > 0 {
-			<div class="rel-start">
-				@relUpdateButton(v, *p.Rel, "Start update with "+p.Version)
-			</div>
 		}
 	</section>
 }
@@ -226,14 +178,14 @@ templ relSince(v view, p releasePage) {
 					</div>
 					for _, row := range b.Rows {
 						<div class={ "rel-srow", templ.KV("rel-srow-brk", row.Breaking) }>
-							<span class="rel-slbl" title={ row.Label }>
+							<span class="rel-stxt">
 								if row.Breaking {
 									@ui.Badge(ui.ToneWarn, "Breaking")
+									{ " " }
 								} else if row.Label != "" {
 									@ui.Badge(ui.ToneNeutral, row.Label)
+									{ " " }
 								}
-							</span>
-							<span class="rel-stxt">
 								@fwInlines(row.Text)
 							</span>
 						</div>

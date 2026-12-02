@@ -105,8 +105,8 @@ test("Devices on a phone: the card says which update and what differs", async ({
 });
 
 // Why: a download that fails said why only in a title, so on a phone or by keyboard "Download failed" told nothing about
-// what to do. The reason is a line in the file's row, on the Firmware page and on the release page, with Retry.
-test("Firmware and the release page: a failed download says why in the file's row", async ({ page }) => {
+// what to do. The reason is a line in the file's row on the Firmware page (the only page that lists files), with Retry.
+test("Firmware: a failed download says why in the file's row", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setExtraHTTPHeaders(admin);
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -121,16 +121,6 @@ test("Firmware and the release page: a failed download says why in the file's ro
     await expect(failed.locator(".fw-file-why")).toBeVisible();
     expect((await failed.locator(".fw-file-why").innerText()).trim().length).toBeGreaterThan(5);
     await expect(failed.getByRole("button", { name: /^Retry / })).toBeVisible();
-
-    await page.goto(app.url + "/firmware");
-    await page.locator("#release").getByRole("link", { name: "Release page", exact: true }).click();
-    const rrow = page.locator(".rel-files .rel-file", { has: page.getByRole("button", { name: /^Prefetch / }) }).first();
-    await expect(rrow).toBeVisible();
-    await rrow.getByRole("button", { name: /^Prefetch / }).click();
-    const rfailed = page.locator(".rel-files .rel-file", { hasText: "Download failed" }).first();
-    await expect(rfailed).toBeVisible({ timeout: 30_000 });
-    await expect(rfailed.locator(".fw-file-why")).toBeVisible();
-    expect((await rfailed.locator(".fw-file-why").innerText()).trim().length).toBeGreaterThan(5);
   } finally {
     await feed("up");
   }

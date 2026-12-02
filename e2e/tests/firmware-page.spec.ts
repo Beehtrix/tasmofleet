@@ -94,31 +94,82 @@ test("prefetch for my fleet, then delete a cached file and all unused ones", asy
   await expect(page.locator("table.audittable").getByText("Download firmware").first()).toBeVisible();
 });
 
-// Why (N6): the release page is where an admin reads a release before updating. It is reached
-// from the firmware card, reads only the cached feed, lists "Changes since" the fleet's oldest
-// version (the devenv fleet runs 16.0.0: only 16.1.0 is new to it, 16.0.0 itself is left out),
-// and its Prefetch starts the same tracked prefetch run as the firmware page.
-test("release page from the firmware card: notes, changes since the oldest version, prefetch", async ({ page }) => {
+// Why (N6, #1136): the release page is where an admin reads a release before updating, and the one place for its notes.
+// It is reached from the firmware card, reads only the cached feed, and lists "Changes since" the fleet's oldest
+// version (the devenv fleet runs 16.0.0: only 16.1.0 is new to it, 16.0.0 itself is left out). It does not repeat the
+// files of the Firmware page: Prefetch lives there.
+test("release page from the firmware card: notes, changes since the oldest version", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setExtraHTTPHeaders(admin);
   await openFirmware(page);
-  await page.locator("#release").getByRole("link", { name: "Release page", exact: true }).click();
+  await page.locator("#release").getByRole("link", { name: "Release notes", exact: true }).click();
   await expect(page).toHaveURL(/\/firmware\/releases\/16\.1\.0$/);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Tasmota 16.1.0");
-  await expect(page.locator(".rel-files")).toContainText("tasmota.bin.gz");
   await expect(page.locator(".rel-older")).toContainText("16.0.0");
+  await expect(page.locator(".rel-files"), "the files are on the Firmware page only").toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Update \d+ devices?…$/ }), "one Update button").toHaveCount(1);
 
   await page.getByRole("link", { name: "Changes since 16.0.0" }).click();
   await expect(page).toHaveURL(/\?view=since$/);
   await expect(page.locator(".rel-sv")).toHaveText(["16.1.0"]);
   await page.getByRole("link", { name: "Release notes", exact: true }).click();
+  await expect(page).toHaveURL(/\/firmware\/releases\/16\.1\.0$/);
+});
 
-  await page.getByRole("button", { name: "Prefetch for my fleet" }).click();
-  await expect(page.getByRole("heading", { name: "Prefetch 16.1.0" })).toBeVisible();
-  await expect(page.getByText(/State: finished\b/)).toBeVisible({ timeout: 60_000 });
-  await page.goto(app.url + "/firmware/releases/16.1.0");
-  await expect(page.locator(".rel-files").getByRole("button", { name: /^Prefetch/ })).toHaveCount(0);
-  await expect(page.locator(".rel-files .bdg", { hasText: "Cached" }).first()).toBeVisible();
+// Why (#1136): a row of "Changes since" had a 68 px label column that cut "Changelog" to "Changel..." and left an empty
+// gap in the rows without a label. The chip now stands in front of the text in the row's own line: no chip is cut, and
+// every row starts at one x. The release notes come from the GitHub-style feed of the devenv (the default upstream above
+// has none); its notes sit under the heading "Changelog <version>", a label as long as the one that was cut.
+test.describe("release page, changes since", () => {
+  let ghApp: App;
+  test.beforeAll(async () => {
+    test.setTimeout(120_000);
+    const ghPort = await freePort();
+    ghApp = await startApp({
+      env: {
+        TASMOFLEET_FIRMWARE_LISTEN: `127.0.0.1:${ghPort}`,
+        TASMOFLEET_FIRMWARE_BASE_URL: `http://127.0.0.1:${ghPort}`,
+        TASMOFLEET_AUTH_MODE: "header",
+        TASMOFLEET_TRUSTED_PROXIES: "127.0.0.1/32",
+        TASMOFLEET_ADMIN_GROUPS: "adm",
+        TASMOFLEET_MQTT_URL: env.vars.TASMOFLEET_MQTT_URL,
+        TASMOFLEET_POLL_INTERVAL: "5s",
+        TASMOFLEET_FIRMWARE_UPSTREAM_OVERRIDE: env.vars.DEVENV_UPSTREAM_GITHUB_URL,
+      },
+    });
+    expect(ghApp.cli(["import", "tasmoadmin", writeTasmoAdminDir(env.devices)])).toContain("created: lamp-1m");
+  });
+  test.afterAll(async () => {
+    await ghApp?.stop();
+  });
+
+  for (const width of [1280, 375] as const) {
+    test(`at ${width} px every row starts at one x and no chip is cut`, async ({ page }) => {
+      test.setTimeout(120_000);
+      await page.setExtraHTTPHeaders(admin);
+      await page.setViewportSize({ width, height: 900 });
+      const rows = page.locator(".rel-srow");
+      await expect(async () => {
+        await page.goto(ghApp.url + "/firmware/releases/16.1.0?view=since"); // the first check of the feed runs after start
+        await expect(rows.first()).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 60_000 });
+      expect(await rows.count(), "rows").toBeGreaterThanOrEqual(3);
+      // the left edge of the first line of every row, chip or text
+      const starts = await page.locator(".rel-stxt").evaluateAll((els) =>
+        els.map((e) => {
+          const r = document.createRange();
+          r.selectNodeContents(e);
+          return r.getClientRects()[0].left;
+        }),
+      );
+      expect(Math.max(...starts) - Math.min(...starts), `rows start at ${starts.map(Math.round).join(", ")}`).toBeLessThanOrEqual(1);
+      const chips = page.locator(".rel-stxt .bdg");
+      await expect(chips.first()).toHaveText("Changelog 16.1.0");
+      const cut = await chips.evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+      expect(cut, "chips whose text is cut").toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways scroll").toBe(true);
+    });
+  }
 });
 
 test("operators see the page without management actions", async ({ page }) => {
@@ -127,11 +178,10 @@ test("operators see the page without management actions", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Prefetch for my fleet" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Check for new releases now" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /^Delete/ })).toHaveCount(0);
-  // the whole notes are not open by default: Release notes opens them and Escape closes them
+  // the whole notes have one place, the release page: "Release notes" is a link to it, not a dialog (#1136)
   await expect(page.locator("dialog[open]")).toHaveCount(0);
-  await page.getByRole("link", { name: "Release notes" }).click();
-  await expect(page.locator("dialog[open]")).toContainText("Release notes");
-  await page.keyboard.press("Escape");
+  await page.locator("#release").getByRole("link", { name: "Release notes", exact: true }).click();
+  await expect(page).toHaveURL(/\/firmware\/releases\/16\.1\.0$/);
   await expect(page.locator("dialog[open]")).toHaveCount(0);
 });
 
@@ -185,23 +235,14 @@ for (const [name, width] of [["desktop", 1280], ["phone", 375]] as const) {
   });
 }
 
-// QA v0.9.0: the page after a check is a POST answer; it must be the same page (the selected
-// release, the dialogs), and on a phone a device name in the notes dialog never breaks inside itself.
-test("after a check the page is whole; phone dialog names stay whole", async ({ page }) => {
+// QA v0.9.0: the page after a check is a POST answer; it must be the same page (the selected release, its links).
+test("after a check the page is whole", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
   await openFirmware(page);
   await page.getByRole("button", { name: "Check for new releases now" }).click();
   await expect(page.locator("#toasts")).toContainText(/No release newer than 16\.1\.0|New release/);
   await expect(page.locator("#release")).toContainText("Tasmota 16.1.0");
-
-  await page.setViewportSize({ width: 375, height: 800 });
-  await page.getByRole("link", { name: "Release notes" }).click();
-  const names = page.locator("dialog[open] .dev a");
-  await expect(names.first()).toBeVisible();
-  const broken = await names.evaluateAll((els) =>
-    els.filter((el) => el.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(el).lineHeight || "24")).map((el) => el.textContent),
-  );
-  expect(broken, "device names that wrap onto a second line").toEqual([]);
+  await expect(page.locator("#release").getByRole("link", { name: "Release notes", exact: true })).toBeVisible();
 });
 
 // Why (#1094): a file row's state (Cached, Prefetch, Download failed with Retry) has a different width, and the rows
@@ -279,39 +320,11 @@ test.describe("file rows keep their columns", () => {
     await expectOneColumn(page.locator("#release .fw-file-st > *"), "the states");
   });
 
-  test("release page: the state starts at one x whether a file is cached, failed or to prefetch", async ({ page }) => {
-    test.setTimeout(120_000);
-    await page.setExtraHTTPHeaders(admin);
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto(fxApp.url + "/firmware/releases/14.3.0");
-    const rows = page.locator(".rel-files .rel-file");
-    await expect(rows).toHaveCount(4, { timeout: 60_000 });
-    await expect(rows.nth(0).locator(".bdg", { hasText: "Cached" })).toBeVisible(); // by the test above
-    await feed("dl-down");
-    try {
-      await rows.nth(2).getByRole("button", { name: /^Prefetch / }).click();
-      await expect(rows.nth(2).locator(".bdg", { hasText: "Download failed" })).toBeVisible();
-      await expect(rows.nth(1).getByRole("button", { name: /^Prefetch / })).toBeVisible();
-    } finally {
-      await feed("up");
-    }
-    await expectOneColumn(page.locator(".rel-files .fw-file-st > *"), "the states");
-    // Why: between 800 and 1199 px the release card is narrow, but the state still sits beside the name (the page's
-    // rule that puts a Firmware-page state under its name must not reach this list), and the reason spans the row.
-    await page.setViewportSize({ width: 1024, height: 900 });
-    const failed = rows.nth(2);
-    const name = await failed.locator(".rel-file-n").boundingBox();
-    const state = await failed.locator(".fw-file-st").boundingBox();
-    const why = await failed.locator(".fw-file-why").boundingBox();
-    expect(state!.x, "the state is beside the name").toBeGreaterThan(name!.x + name!.width - 1);
-    expect(why!.y, "the reason is under the state").toBeGreaterThanOrEqual(state!.y + state!.height - 1);
-  });
-
   test("prefetch run page: the size and the state start at one x whether a file was cached or failed", async ({ page }) => {
     test.setTimeout(120_000);
     await page.setExtraHTTPHeaders(admin);
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto(fxApp.url + "/firmware/releases/14.3.0");
+    await page.goto(fxApp.url + "/firmware");
     await feed("dl-down");
     try {
       await page.getByRole("button", { name: "Prefetch for my fleet" }).click();
@@ -321,7 +334,11 @@ test.describe("file rows keep their columns", () => {
     }
     const rows = page.locator("#prefetch .fw-file");
     await expect(rows.locator(".bdg", { hasText: "Already cached" })).toHaveCount(1);
-    await expect(rows.locator(".bdg", { hasText: /^Failed$/ })).toHaveCount(3);
+    await expect(rows.locator(".bdg", { hasText: /^Download failed$/ })).toHaveCount(3);
+    // the bar is a named progressbar with its counts as text (#1136)
+    const bar = page.getByRole("progressbar", { name: "Download progress" });
+    await expect(bar).toHaveAttribute("aria-valuenow", "100");
+    await expect(bar).toHaveAttribute("aria-valuetext", /^1 of 4 files cached, 3 failed$/);
     // the reason of each failure is a line of its row, in words
     await expect(rows.locator(".fw-file-why")).toHaveCount(3);
     await expectOneColumn(page.locator("#prefetch .fw-file-st > *"), "the states");

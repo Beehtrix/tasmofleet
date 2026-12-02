@@ -12,8 +12,8 @@ import (
 // .pol-pill and its kin, .tag): different heights, radii, weights and an inverted selected look, one copy per page.
 // ui.Chip and ui.Tag draw one each now (docs/spec/design-system.md, "Chips and tags"). The old names must stay
 // gone from the stylesheet, the templates and the scripts that build pills, or a page grows a copy again and the
-// two drift apart. The strip wrappers (.dv-chips, .add-chips, .pol-pills, .chips), the release chip .fw-chip and
-// the status bar's .sbar-chip are other things and stay.
+// two drift apart. The strip wrappers (.dv-chips, .add-chips, .pol-pills, .chips) and the
+// status bar's .sbar-chip are other things and stay.
 var oldChipToken = regexp.MustCompile(`(?:^|[^\w-])(label\.chip|ucheck[ .]chip|dv-chip|dv-n|add-chip|add-chip-n|pol-pill|pol-pill-n|pol-tag|pol-exc|pol-chip|pol-chip-x|tag-except|chip-main)(?:$|[^\w-])`)
 
 // handChip finds a chip or tag written by hand in a template: the class belongs to ui.Chip and ui.Tag.
@@ -69,7 +69,7 @@ func TestOldChipNamesGuardSeesThem(t *testing.T) {
 		}
 	}
 	for _, fine := range []string{
-		`.dv-chips {`, `<div class="add-chips">`, `.pol-pills {`, `.pol-chips {`, `.fw-chip {`, `.sbar-chip {`, `.chips {`,
+		`.dv-chips {`, `<div class="add-chips">`, `.pol-pills {`, `.pol-chips {`, `.sbar-chip {`, `.chips {`,
 		`<select name="tag" aria-label="Tag">`, `<input type="hidden" name="chip"`, `.chip {`, `.chip-l`, `.chip-n`, `.chip-x`, `.tag {`,
 	} {
 		if got := oldChipNames(fine); len(got) > 0 {

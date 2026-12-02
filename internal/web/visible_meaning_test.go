@@ -162,7 +162,7 @@ func TestImportWordsAreThePersonsNotTheImporters(t *testing.T) {
 }
 
 // Why: a download that fails said why only in a title, so the failed state told a touch or keyboard user nothing
-// about what to do. The reason is a line under the file, on the Firmware page and on the release page, with Retry.
+// about what to do. The reason is a line under the file on the Firmware page (the only page that lists files), with Retry.
 func TestDownloadFailedSaysWhyAsText(t *testing.T) {
 	fw := &fakeMgrFW{releases: baseRelease(), failFile: "tasmota.bin.gz"}
 	e := fwEnv(t, fw)
@@ -170,15 +170,6 @@ func TestDownloadFailedSaysWhyAsText(t *testing.T) {
 	card := visibleText(fwSection(t, body, "release"))
 	if !strings.Contains(card, "Download failed") || !strings.Contains(card, "SHA-256 differs between sources") {
 		t.Errorf("Firmware page: the reason is not visible text: %s", card)
-	}
-
-	rfw := newFeed(feedReleases())
-	rfw.failFile = "tasmota32.bin"
-	re := relEnv(t, rfw)
-	_, page := re.do(t, "POST", "/firmware/fetch", "admin", map[string][]string{"release": {"16.2.0"}, "filename": {"tasmota32.bin"}, "from": {"release"}})
-	files := visibleText(between(page, `id="rel-files-h"`, "</section>"))
-	if !strings.Contains(files, "Download failed") || !strings.Contains(files, "SHA-256 differs between sources") {
-		t.Errorf("release page: the reason is not visible text: %s", files)
 	}
 }
 

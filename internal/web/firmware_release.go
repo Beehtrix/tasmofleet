@@ -12,13 +12,13 @@ import (
 )
 
 // The release page (design v2 screens "release" and "release-v-since", N6): the full notes of one
-// release with the files this fleet needs and the versions still below it, and "Changes since
-// <oldest>": every release between the oldest version in the fleet and this one. It reads only
-// the cached release feed: a page view never sends a request upstream.
+// release with the versions still below it (the one place for the notes, #1136; the files this fleet needs are on the
+// Firmware page), and "Changes since <oldest>": every release between the oldest version in the fleet and this one. It
+// reads only the cached release feed: a page view never sends a request upstream.
 
 // releasePage is the data of GET /firmware/releases/{version}.
 type releasePage struct {
-	firmwarePage // Failed, Fetching and Run of the selected release; CanManage, Error, Notice
+	firmwarePage // the fleet join (Releases, Oldest, Now, Source) and CanManage, Error, Notice
 
 	Version string
 	Loaded  bool         // the feed is in memory (false: the empty state, nothing was fetched)
@@ -83,9 +83,6 @@ func (h *handler) releaseData(r *http.Request, version string) (releasePage, boo
 	rv := &p.Releases[0]
 	rv.Recommended = rv.Version == p.Latest
 	p.Rel = rv
-	if p.CanManage {
-		h.markPrefetch(&p.firmwarePage, version)
-	}
 	p.Groups = groupNotes(rv.Notes)
 	p.Older = olderVersions(rv.Below, devs)
 	p.Oldest = firmware.OldestVersion(devs)
@@ -180,30 +177,7 @@ func (h *handler) firmwareRelease(w http.ResponseWriter, r *http.Request) {
 			ui.Btn{Label: "Firmware", Kind: "primary", Href: "/firmware"}, ui.Btn{Label: "Go to dashboard", Href: "/"})
 		return
 	}
-	h.showRelease(w, r, http.StatusOK, p)
-}
-
-// showRelease renders the release page; its notice becomes the toast.
-func (h *handler) showRelease(w http.ResponseWriter, r *http.Request, status int, p releasePage) {
 	v := h.view(r, "Release notes", "firmware", nil)
-	v.Flash = p.Notice
 	v.Crumbs = []ui.Crumb{{Label: "Tasmota " + p.Version}}
-	h.show(w, r, status, "release", v, releaseContent(v, p))
-}
-
-// releaseFetchAnswer answers a Prefetch or Retry sent from the release page with that page.
-func (h *handler) releaseFetchAnswer(w http.ResponseWriter, r *http.Request, status int, rel, file, notice string, err error) {
-	p, ok := h.releaseData(r, rel)
-	if !ok {
-		h.notFound(w, r)
-		return
-	}
-	if err != nil {
-		p.failed(rel+"/"+file, err.Error())
-		if !p.listsFile(rel, file) {
-			p.Error = "Download of " + rel + "/" + file + " failed: " + safeErr(err.Error())
-		}
-	}
-	p.Notice = notice
-	h.showRelease(w, r, status, p)
+	h.show(w, r, http.StatusOK, "release", v, releaseContent(v, p))
 }

@@ -35,7 +35,6 @@ type firmwarePage struct {
 	Oldest      string // the oldest version running in the fleet ("Changes since"; "" = none known)
 	Unknown     int    // devices that reported no version yet
 	ShowOlder   bool   // ?older=1: the older releases are listed
-	ShowNotes   bool   // ?notes=1: the full notes of the selected release in the page (no-JS "Release notes")
 	ShowUpload  bool   // ?upload=1: the upload form in the page (no-JS "Upload custom firmware")
 	CanManage   bool   // the cache can delete files
 	CanRefresh  bool   // the cache can refresh its index ("Check for new releases now")
@@ -176,8 +175,6 @@ type releaseView struct {
 	Cached      int // of those, already in the cache
 	Missing     []string
 	Below, At   []deviceRef
-	Above       []deviceRef
-	Unknown     []deviceRef
 	// Updatable is how many of Below can actually be updated: unknown hardware and devices
 	// excluded from OTA are older but need no file. Known counts the devices whose version
 	// is known, the base of every figure about this release.
@@ -303,7 +300,6 @@ func (h *handler) firmwareData(r *http.Request) firmwarePage {
 		}
 	}
 	p.ShowOlder = q.Get("older") == "1" || p.selected >= releasesShown
-	p.ShowNotes = q.Get("notes") == "1"
 	p.ShowUpload = q.Get("upload") == "1"
 	if sel := p.Selected(); sel != nil && p.CanManage {
 		h.markPrefetch(&p, sel.Version)
@@ -442,10 +438,7 @@ func (h *handler) fillFirmwarePage(base string, p *firmwarePage, rels []firmware
 				}
 			case firmware.PosAt:
 				v.At = append(v.At, ref)
-			case firmware.PosAbove:
-				v.Above = append(v.Above, ref)
-			case firmware.PosUnknown:
-				v.Unknown = append(v.Unknown, ref)
+			case firmware.PosAbove, firmware.PosUnknown: // no page lists these devices any more (the notes dialog's fleet lists are gone, #1136)
 			}
 			if d.Skip != "" {
 				v.Skipped = append(v.Skipped, skippedDevice{ref, d.Skip})
@@ -609,14 +602,6 @@ func (h *handler) firmwareFetch(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, firmware.ErrSourceNotAllowed) {
 			status = http.StatusForbidden
 		}
-	}
-	if r.PostFormValue("from") == "release" { // Prefetch or Retry on the release page answers with it
-		notice := ""
-		if err == nil {
-			notice = a.Filename + " " + a.Release + " cached"
-		}
-		h.releaseFetchAnswer(w, r, status, rel, file, notice, err)
-		return
 	}
 	p := h.firmwareData(r)
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/hellwand/tasmofleet/internal/firmware"
 	"github.com/hellwand/tasmofleet/internal/model"
+	"github.com/hellwand/tasmofleet/internal/ota"
 )
 
 // feedFW is a firmware cache whose in-memory feed is cached (nil = not loaded) and that counts
@@ -85,9 +86,9 @@ func TestReleasePageReadsOnlyTheCachedFeed(t *testing.T) {
 }
 
 // Why: the release page is what an admin reads before updating: the whole notes with the
-// breaking section in its box, the files the fleet needs with their cache state, and how many
-// devices are still on each older version.
-func TestReleasePageShowsNotesFilesAndOlderVersions(t *testing.T) {
+// breaking section in its box, and how many devices are still on each older version. The files the fleet needs are on
+// the Firmware page only (#1136).
+func TestReleasePageShowsNotesAndOlderVersions(t *testing.T) {
 	fw := newFeed(feedReleases())
 	fw.arts = []model.Artifact{{ID: 1, Release: "16.2.0", Filename: "tasmota.bin.gz", Size: 658 * 1024, Source: "github"}}
 	e := relEnv(t, fw)
@@ -95,7 +96,6 @@ func TestReleasePageShowsNotesFilesAndOlderVersions(t *testing.T) {
 	main := strings.ReplaceAll(body[strings.Index(body, `<main id="main" tabindex="-1">`):], "<wbr>", "") // file names carry soft break points
 	for _, want := range []string{"Tasmota 16.2.0", "Latest", `Released <time data-ts="date" datetime="2026-10-06T00:00:00Z">6 Oct 2026</time> · from GitHub releases`, "View on GitHub",
 		`class="unotes-breaking rel-breaking"`, "<code>SetOption65</code>", "Berry thing",
-		"Files this fleet needs", "tasmota.bin.gz", "ESP8266 · 2 devices · 658.0 KiB", "Cached", "Prefetch tasmota32.bin", `name="from" value="release"`,
 		"Still on older versions", "16.1.0", "15.0.0", "Changes since 15.0.0"} {
 		if !strings.Contains(main, want) {
 			t.Errorf("release page lacks %q", want)
@@ -134,6 +134,14 @@ func TestReleaseSinceView(t *testing.T) {
 	if !strings.Contains(main, `aria-current="page">Changes since 15.0.0`) {
 		t.Error("the since tab is not current")
 	}
+	// #1136: the chip of a row is the full word, in the row's own line, so every row starts at the same x whether it
+	// has a chip or not; a fixed 68 px column cut "Changelog" to "Changel..." and left the others an empty gap.
+	if strings.Contains(main, "rel-slbl") {
+		t.Error("the rows still have a fixed-width label column")
+	}
+	if !strings.Contains(main, `<span class="rel-stxt"><span class="bdg t-warn">Breaking</span> `) || !strings.Contains(main, `<span class="bdg t-neutral">Added</span> `) {
+		t.Errorf("a row's chip must stand in front of its text in the same cell:\n%s", main)
+	}
 }
 
 // Why: release notes are third-party text; on the release page as on the firmware page nothing
@@ -153,20 +161,47 @@ func TestReleasePageEscapesNotes(t *testing.T) {
 	}
 }
 
-// Why: Prefetch and Retry on the release page answer with the release page (the admin stays
-// where they were), with the failure on the file's row.
-func TestReleasePageFetchAnswersWithItself(t *testing.T) {
+// Why (#1136): the release page offers one way to start an update, the Update button in its header. A second
+// "Start update with <version>" button under the older versions was the same link under another name, and "Files this
+// fleet needs" repeated the card of the Firmware page with its Prefetch buttons; the two copies could drift apart. Both
+// are gone, and so is the form that answered a Prefetch from this page.
+func TestReleasePageHasOneUpdateButtonAndNoFilesCard(t *testing.T) {
+	fw := newFeed(feedReleases())
+	fw.arts = []model.Artifact{{ID: 1, Release: "16.2.0", Filename: "tasmota.bin.gz", Size: 658 * 1024, Source: "github"}}
+	e := setupWith(t, func(d *Deps) {
+		d.Firmware, d.Artifacts = fw, fw
+		d.Inventory = newInv(relFleet()...)
+		d.Jobs, d.OTA = &fakeJobs{}, &fakeOTA{items: map[model.DeviceID]ota.PreviewItem{}}
+		d.FirmwareSource = "GitHub releases"
+	})
+	_, body := e.do(t, "GET", "/firmware/releases/16.2.0", "admin", nil)
+	main := body[strings.Index(body, `<main id="main" tabindex="-1">`):]
+	if n := strings.Count(main, `href="/tf/updates/new?release=16.2.0"`); n != 1 {
+		t.Errorf("the page has %d links to the update form, want the one in the header", n)
+	}
+	if !strings.Contains(main, "Update 3 devices…") || strings.Contains(main, "Start update with") {
+		t.Errorf("the one button must be the header's 'Update 3 devices…':\n%s", visibleText(main))
+	}
+	for _, gone := range []string{"Files this fleet needs", "Prefetch", "rel-files", `name="from"`, "fw-file"} {
+		if strings.Contains(main, gone) {
+			t.Errorf("%q: the release page repeats the Firmware page's files", gone)
+		}
+	}
+	if !strings.Contains(main, "Still on older versions") {
+		t.Error("the versions still below the release are the page's other card")
+	}
+}
+
+// Why (#1136): a stale tab can still post Prefetch or Retry with the release page's old hidden field. The answer is
+// the Firmware page, which lists the files, not a page that no longer has them.
+func TestFetchWithAStaleReleasePageFieldAnswersWithFirmware(t *testing.T) {
 	fw := newFeed(feedReleases())
 	fw.failFile = "tasmota32.bin"
 	e := relEnv(t, fw)
 	form := map[string][]string{"release": {"16.2.0"}, "filename": {"tasmota32.bin"}, "from": {"release"}}
 	res, body := e.do(t, "POST", "/firmware/fetch", "admin", form)
-	if res.StatusCode != 502 || !strings.Contains(body, "Files this fleet needs") || !strings.Contains(body, "Download failed") || !strings.Contains(body, "Retry tasmota32.bin") {
-		t.Errorf("failed fetch from the release page: status %d, want 502 and the release page with Retry", res.StatusCode)
-	}
-	form["filename"] = []string{"tasmota.bin.gz"}
-	if res, body := e.do(t, "POST", "/firmware/fetch", "admin", form); res.StatusCode != 200 || !strings.Contains(body, "tasmota.bin.gz 16.2.0 cached") || !strings.Contains(body, "Still on older versions") {
-		t.Errorf("fetch from the release page: status %d, want the release page with the toast", res.StatusCode)
+	if res.StatusCode != 502 || !strings.Contains(body, `class="page-firmware"`) || strings.Contains(body, `class="page-release"`) || !strings.Contains(body, "Download failed") {
+		t.Errorf("failed fetch with from=release: status %d, want 502 and the Firmware page with the failed row", res.StatusCode)
 	}
 }
 

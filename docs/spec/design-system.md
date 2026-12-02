@@ -541,6 +541,14 @@ Headings, paragraphs, lists, code blocks and the breaking-change box in the warn
 
 Component: `ui.Notes(blocks)`.
 
+Release notes have one name and one place (#1136): the release page, where the whole notes are. The Firmware page shows
+an excerpt in the selected release's card and links to the page as "Release notes" (in the line "Released 6 Oct 2026 ·
+Release notes · Changes since 15.0.0"); there is no notes dialog. The link to the release on GitHub is always "View on
+GitHub". The release page has one Update button, in its header. The releases on the Firmware page are rows of version,
+date and "N devices on this version" (the count of devices running it, not of updates in progress); the older ones are
+the same row in a compact variant, never tags. In "Changes since" a row's chip (Breaking, Added, Fixed) stands in front
+of its text in full, so every row starts at one x.
+
 ![Release notes, desktop, light](../design/styleguide/notes-desktop-light.png)
 
 Also: [desktop, dark](../design/styleguide/notes-desktop-dark.png) · [phone, light](../design/styleguide/notes-phone-light.png) · [phone, dark](../design/styleguide/notes-phone-dark.png)
@@ -599,13 +607,13 @@ row's end. Where the card is a half column or narrower (below `75rem`) the devic
 and badge, then the words below them. A state change is worded by what caused it: a change seen on the device's
 LWT topic (Offline from the broker's last will, Online from the device itself) reads "MQTT LWT topic".
 
-The lists of firmware files (the Firmware page, the release page and the prefetch run) are no table either, but they
+The lists of firmware files (the Firmware page and the prefetch run) are no table either, but they
 keep their columns: each row is a grid, and the state of a file (Cached, Prefetch, Download failed with Retry, Not
 cached) has a column of its own with a fixed width, so the other cells start at one x in every row whatever the state
 says. The reason a download failed is a line that spans the row under it, never a longer badge. Where the card is a
-phone or a half column (below `75rem`) a file on the Firmware page or the prefetch run is three lines (name and chip,
-devices and size, the state); the release card keeps its two columns (name, state) down to `50rem` and puts the state
-under the name below that. On every page the reason spans the row under the state.
+phone or a half column (below `75rem`) a file is three lines (name and chip, devices and size, the state). On every
+page the reason spans the row under the state. The files are listed on the Firmware page only: the release page does not
+repeat them (#1136).
 
 Under the table: the pager (`ui.Pager(PagerData)`; `newPager` in `pager.go` builds the model and keeps the filters in
 every link): Previous, "Page 1 of 6, 139 events", Next, then the page sizes; all small buttons (`ui.Button`,
@@ -708,7 +716,10 @@ field's help line: a field has a help line or an info button. The copy button is
 
 A multi-step flow (setup, new update) numbers its steps ("5 · When") in reading order; the current step is
 accent, done steps carry ✓. Progress is `ui.SegBar` (done, failed, running; the segments differ by more than
-hue and reach 3:1 against the track) or a native `<progress>` (flat, full width, accent fill, radius 2). In a
+hue and reach 3:1 against the track), a native `<progress>` (flat, full width, accent fill, radius 2) or `ui.MiniBar`
+(one value, with its percentage; a bar that stands alone is wrapped in an element with `role="progressbar"`, an
+`aria-label`, `aria-valuemin`, `aria-valuemax`, `aria-valuenow` and the counts as `aria-valuetext`, like the prefetch
+run's). In a
 `ui.SegBar` done is one solid bar, running is vertical stripes with gaps and failed is a checker over two rows
 (`segRects` in `ui/components.go`; each cell is 10 of the bar's 1000 units, 3 px at the narrowest), filled with the
 tone's text colour (`--t-fg`), never dimmed. The fleet health bar and a rule's compliance bar fill with `--t-fg` too
