@@ -87,8 +87,10 @@ const exempt: Exempt[] = [
   use("transactions", "History", true), // 61 % today (#419 decision): a hair under the line must not fail the guard
 
   // New rule (#1141): the templates are one full-width card of links, by decision: a row of bordered template cards
-  // (name, what it does, the command), each stretched to its column. Their text is short, so the text reaches only
-  // a third of the card although the cards fill it edge to edge, and one row of cells is not read as a list in columns.
+  // (name, what it does, the command), each stretched to its column. The 31 % is the max-content width of an
+  // auto-fill grid (.pol-tpls, repeat(auto-fill, minmax(230px, 1fr))), which collapses to one 230 px track. The
+  // cards' text reaches 97 % at 1280 px, but each template group is a one-row grid, so the several-columns check
+  // does not apply.
   use("policy rule new", "From a template"),
   // "Other ways to start" is a card that is only a closed fold: one line until opened, like the rule history above
   use("policy rule new", "Other ways to start"),
