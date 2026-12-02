@@ -61,6 +61,23 @@ async function waitForVariant(page: Page, limited: boolean): Promise<void> {
     .toBe(limited ? 1 : 0);
 }
 
+/**
+ * watchForReboot polls the device's root page until a request finds the port closed (the simulated device closes it for
+ * the whole reboot gap, about 350 ms at this time scale) and true; false when none did within 20 s.
+ */
+async function watchForReboot(addr: string): Promise<boolean> {
+  const end = Date.now() + 20_000;
+  while (Date.now() < end) {
+    try {
+      await fetch(`http://${addr}/`, { signal: AbortSignal.timeout(1000) });
+    } catch {
+      return true;
+    }
+    await new Promise((ok) => setTimeout(ok, 25));
+  }
+  return false;
+}
+
 async function shoot(page: Page, label: string): Promise<void> {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
@@ -96,6 +113,19 @@ test("a device in safeboot says so, greys what cannot work and comes back with i
   await expect(page.locator(".utabs").getByRole("link", { name: "Replace device", exact: true })).toBeVisible(); // it never contacts the old device
   await expect(page.getByRole("link", { name: "Restart", exact: true })).toBeVisible();
   await shoot(page, "overview-safeboot");
+
+  // Restart is how a person brings the device back to its app, so it must reach the device (#1395): the stored identity
+  // is regular, Status 5 answers Unknown, and the MAC check once refused it ("could not be shown to be"). The device's
+  // port closes while it reboots: that is the proof it restarted, not only that the link is there.
+  const reboot = watchForReboot(env.devices[name].addr);
+  await page.getByRole("link", { name: "Restart", exact: true }).click();
+  await page.locator("dialog[open]").getByRole("button", { name: "Restart device", exact: true }).click();
+  await expect(page.getByText("Restart sent.")).toBeVisible();
+  expect(await reboot, "the device never restarted").toBe(true);
+  const addr = env.devices[name].addr;
+  await expect // a plain restart starts safeboot again
+    .poll(async () => (await fetch(`http://${addr}/`).then((r) => r.text()).catch(() => "")).includes("MINIMAL firmware"), { timeout: 30_000 })
+    .toBe(true);
 
   // the direct URL sends nothing to the device and says why
   const settings = await page.request.get(`${app.url}/devices/${id}/settings`, { headers: adam });

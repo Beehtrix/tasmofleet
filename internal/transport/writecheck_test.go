@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -342,8 +343,58 @@ func TestTheUpdateEnginesOwnWritesCarryNoMACCheck(t *testing.T) {
 	if got := h.cmnds(); strings.Join(got, "|") != "OtaUrl http://192.0.2.1/fw.bin.gz|Upgrade 1" {
 		t.Fatalf("the host received %v, want the two writes alone", got)
 	}
-	if _, err := r.Command(t.Context(), tasmota.TargetFor(d), "OtaUrl http://192.0.2.1/fw.bin.gz"); !errors.As(err, new(*WriteRefusedError)) {
-		t.Fatalf("an OtaUrl without the engine's mark: err=%v, want the MAC check", err)
+	before := len(h.cmnds())
+	if _, err := r.Command(t.Context(), tasmota.TargetFor(d), "OtaUrl http://192.0.2.1/fw.bin.gz"); err != nil {
+		t.Fatalf("an OtaUrl without the engine's mark: %v", err)
+	}
+	if got := h.cmnds()[before:]; strings.Join(got, "|") != "Status 5|OtaUrl http://192.0.2.1/fw.bin.gz" {
+		t.Fatalf("without the engine's mark the host received %v, want the MAC question first", got)
+	}
+}
+
+// Why (#1328, #1395): an identity read from minimal or safeboot firmware is never stored (#558), so a device of the
+// inventory that rebooted into safeboot (or runs minimal firmware half way through an update) is still stored as
+// regular. Its Status 5 answers Unknown, the sign of limited firmware. A person's recovery command (Restart from the
+// safeboot page, OtaUrl, Upgrade 1) must still reach it, the way it reaches a device stored as limited: unproven,
+// without the stored credentials first and with them only after a 401. Any other write stays refused, and nothing but
+// the question reaches the host: a foreign host that answers Unknown gets one recovery command at most, and the
+// credentials only when it asks for them.
+func TestARegularStoredDeviceThatAnswersUnknownGetsItsRecoveryCommandsUnproven(t *testing.T) {
+	for _, tc := range []struct {
+		cmd  string
+		sent bool
+	}{
+		{"Restart 1", true},
+		{"OtaUrl http://192.0.2.1/fw.bin.gz", true},
+		{"Upgrade 1", true},
+		{"MqttPassword x", false},
+		{"Backlog Restart 1; Power1 ON", false},
+		{"Restart 1\nWebPassword x", false},
+	} {
+		t.Run(tc.cmd, func(t *testing.T) {
+			d := storedPlug() // stored as regular firmware, web password stored
+			open := &macHost{unknown: true}
+			_, err := httpRouter(open, d).Command(t.Context(), tasmota.TargetFor(d), tc.cmd)
+			got := open.log()
+			if !tc.sent {
+				var refused *WriteRefusedError
+				if !errors.As(err, &refused) || len(got) != 1 || got[0].cmnd != "Status 5" {
+					t.Fatalf("err=%v, the host received %+v: want it refused after the question alone", err, got)
+				}
+				return
+			}
+			if err != nil || len(got) != 2 || got[0] != (hostCall{cmnd: "Status 5"}) || got[1] != (hostCall{cmnd: tc.cmd}) {
+				t.Fatalf("err=%v, a host that asks for no password received %+v: want Status 5, then %q, both without the credentials", err, got, tc.cmd)
+			}
+			device := &macHost{unknown: true, password: "stored-pw"}
+			if _, err := httpRouter(device, d).Command(t.Context(), tasmota.TargetFor(d), tc.cmd); err != nil {
+				t.Fatalf("the device that asks for its password: %v", err)
+			}
+			want := []hostCall{{cmnd: "Status 5"}, {cmnd: "Status 5", creds: true}, {cmnd: tc.cmd}, {cmnd: tc.cmd, creds: true}}
+			if got := device.log(); !slices.Equal(got, want) {
+				t.Fatalf("the device received %+v, want %+v", got, want)
+			}
+		})
 	}
 }
 

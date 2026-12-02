@@ -95,7 +95,8 @@ func refuseWrite(d model.Device, why string) error {
 // proveHTTPWrite runs right before a write leaves over HTTP to t. It reads the device fresh and asks the host at the
 // address for its MAC: without the stored credentials first, with them only after a 401 from that host. The write may
 // go when the answer is one of the stored MACs. Two kinds of write go without that proof: the update engine's own
-// (WithOTAEngine) and, to a device on minimal or safeboot firmware, which cannot give it, one recovery command. For
+// (WithOTAEngine) and, to a device on minimal or safeboot firmware, which cannot give it, one recovery command (a device
+// stored so, or one whose host answers the question with Unknown). For
 // those unproven is true: nothing showed that the host at the address is the device, so the caller sends the write
 // without the stored web credentials first (sendBareFirst) and a host that asks for no password never receives them.
 // Every other case refuses (*WriteRefusedError) or returns the error of the question (nothing of the write was sent
@@ -123,6 +124,14 @@ func (r *Router) proveHTTPWrite(ctx context.Context, t tasmota.Target, cmnd stri
 	}
 	mac, err := r.askMAC(ctx, bare, t)
 	switch {
+	case errors.Is(err, tasmota.ErrUnknownCommand) && recoveryOnly(cmnd):
+		// Unknown to Status 5 is the sign of minimal or safeboot firmware, and the stored variant does not show it for a
+		// device already in the inventory: an identity read from limited firmware is never stored (#558), so a regular
+		// device that rebooted into safeboot or minimal firmware is still stored as regular. Its recovery command goes
+		// the way it goes to a device stored as limited, unproven (#1328). A foreign host that answers Unknown can at
+		// most receive one recovery command, without the stored credentials; it receives them only when it asks for
+		// them with a 401 (sendBareFirst), the residual already accepted for #1409 (F4). Every other write is refused.
+		return true, nil
 	case errors.Is(err, tasmota.ErrBadResponse), errors.Is(err, tasmota.ErrUnknownCommand):
 		return false, refuseWrite(d, "it did not report a MAC address; if it now runs minimal or safeboot firmware, a firmware update reaches it")
 	case err != nil:

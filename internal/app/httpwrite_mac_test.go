@@ -57,20 +57,23 @@ func (s *macSim) received(before int) []string { return s.dev.Commands()[before:
 // Why (#1395, plan-83): the router now refuses a write over HTTP whose host cannot show the stored MAC, and minimal
 // firmware answers Status 5 with Unknown. During the ESP8266 two-step update the device runs minimal firmware while the
 // inventory still names the full one, so without the update engine's own mark the second step (the probe's bare
-// Upgrade, OtaUrl, Upgrade 1) would be refused and the device left on minimal firmware. The engine's device access,
-// as the app wires it, carries the mark: every call goes out, none after a Status 5. The same calls without the
-// wrapper are checked, which is what makes the mark the reason they go.
+// Upgrade, OtaUrl, Upgrade 1) would be asked for a MAC first. The engine's device access, as the app wires it, carries
+// the mark: every call goes out, none after a Status 5. The same calls without the wrapper get the question first.
 func TestTheSecondStepOfAnESP8266UpdateGoesToMinimalFirmwareOverHTTP(t *testing.T) {
 	s := newMACSim(t, simulator.DeviceSpec{Name: "mini", Profile: simulator.ProfileESP8266_4M, Variant: "minimal"}, "tasmota", "")
 	api := (&runtime{svc: &Services{Client: s.router}}).otaDeviceAPI()
 	const url = "http://127.0.0.1:1/tasmota.bin.gz"
 
 	bare := ota.NewDeviceAPI(s.router)
-	if err := bare.SetOtaURL(t.Context(), s.stored, url); !errors.As(err, new(*transport.WriteRefusedError)) {
-		t.Fatalf("OtaUrl without the engine's mark: err=%v, want the MAC check to refuse it on minimal firmware", err)
+	before := len(s.dev.Commands())
+	if err := bare.SetOtaURL(t.Context(), s.stored, url); err != nil {
+		t.Fatalf("OtaUrl without the engine's mark: %v", err)
+	}
+	if got := s.received(before); len(got) != 2 || got[0] != "Status 5" {
+		t.Fatalf("without the engine's mark the device received %v: want the MAC question before OtaUrl", got)
 	}
 
-	before := len(s.dev.Commands())
+	before = len(s.dev.Commands())
 	if _, _, err := api.Probe(t.Context(), s.stored, model.ChipESP8266); err != nil {
 		t.Fatalf("the engine's probe of the minimal firmware: %v", err)
 	}
@@ -104,6 +107,65 @@ func TestARestartOfASafebootDeviceGoesOutOverHTTP(t *testing.T) {
 	}
 	if got := s.received(before); len(got) != 1 || got[0] != "Restart 1" {
 		t.Fatalf("the device received %v, want Restart 1 alone", got)
+	}
+}
+
+// Why (#1328, #1395): an identity read from limited firmware is never stored (#558), so a device of the inventory that
+// rebooted into safeboot is still stored as regular firmware, and its Status 5 answers Unknown. The Restart its page
+// offers is how a person brings it back to its app; before the fix the MAC check refused it ("could not be shown to
+// be"), because only the stored variant counted as limited firmware. It now goes out after the question and the device
+// restarts; any other write is still refused and nothing but the question reaches the device.
+func TestARestartReachesARegularStoredDeviceNowInSafeboot(t *testing.T) {
+	s := newMACSim(t, simulator.DeviceSpec{Name: "safe", Profile: simulator.ProfileESP32, Variant: "minimal"}, "tasmota", "")
+	if s.ctl.Image() != "safeboot" {
+		t.Fatalf("the simulated device runs %q, want safeboot", s.ctl.Image())
+	}
+	before, boots := len(s.dev.Commands()), s.ctl.Boots()
+	if _, err := s.router.Command(t.Context(), tasmota.TargetFor(s.stored), "MqttPassword x"); !errors.As(err, new(*transport.WriteRefusedError)) ||
+		!strings.Contains(err.Error(), "could not be shown to be") {
+		t.Fatalf("MqttPassword x: err=%v, want it refused with the reason", err)
+	}
+	if got := s.received(before); len(got) != 1 || got[0] != "Status 5" {
+		t.Fatalf("the device received %v for a refused write, want the MAC question alone", got)
+	}
+	before = len(s.dev.Commands())
+	if _, err := s.router.Command(t.Context(), tasmota.TargetFor(s.stored), "Restart 1"); err != nil {
+		t.Fatalf("Restart 1: %v", err)
+	}
+	if got := s.received(before); len(got) != 2 || got[0] != "Status 5" || got[1] != "Restart 1" {
+		t.Fatalf("the device received %v, want the MAC question, then Restart 1", got)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := s.ctl.WaitFor(ctx, func(c simulator.Controller) bool { return c.Boots() > boots }); err != nil {
+		t.Fatalf("the device never restarted: %v", err)
+	}
+}
+
+// Why (#1328, #1395): the same for an ESP8266 on minimal firmware still stored as its full firmware: a person's OtaUrl
+// (the next step out of minimal firmware) reaches it and the device takes the URL.
+func TestAnOtaURLReachesARegularStoredDeviceNowOnMinimalFirmware(t *testing.T) {
+	s := newMACSim(t, simulator.DeviceSpec{Name: "mini", Profile: simulator.ProfileESP8266_4M, Variant: "minimal"}, "tasmota", "")
+	if s.ctl.Image() != "minimal" {
+		t.Fatalf("the simulated device runs %q, want minimal", s.ctl.Image())
+	}
+	const url = "http://127.0.0.1:1/tasmota.bin.gz"
+	before := len(s.dev.Commands())
+	if _, err := s.router.Command(t.Context(), tasmota.TargetFor(s.stored), "OtaUrl "+url); err != nil {
+		t.Fatalf("OtaUrl: %v", err)
+	}
+	if got := s.received(before); len(got) != 2 || got[0] != "Status 5" || got[1] != "OtaUrl "+url {
+		t.Fatalf("the device received %v, want the MAC question, then OtaUrl", got)
+	}
+	if s.ctl.OtaURL() != url {
+		t.Fatalf("the device holds OtaUrl %q, want %q", s.ctl.OtaURL(), url)
+	}
+	before = len(s.dev.Commands())
+	if _, err := s.router.Command(t.Context(), tasmota.TargetFor(s.stored), "MqttPassword x"); !errors.As(err, new(*transport.WriteRefusedError)) {
+		t.Fatalf("MqttPassword x: err=%v, want it refused", err)
+	}
+	if got := s.received(before); len(got) != 1 || got[0] != "Status 5" {
+		t.Fatalf("the device received %v for a refused write, want the MAC question alone", got)
 	}
 }
 
