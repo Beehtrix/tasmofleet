@@ -133,7 +133,7 @@ templ fleetLastRun(p sysPage, c sysCard) {
 
 func fleetLastNote(v fleetView) string {
 	if !v.Scheduled {
-		return "Choose the backup days under Schedule, next to this card."
+		return "Choose the backup days in the Schedule card."
 	}
 	return "The last scheduled run, " + v.Plan + ". Manual runs are on the Activity page."
 }
@@ -243,7 +243,7 @@ templ fleetDevices(p sysPage, c sysCard) {
 		<div class="sch">
 			<div>
 				<h2>{ c.Title }</h2>
-				<p class="cnote">Newest backup, files and the result of the last scheduled run, per device.</p>
+				<p class="cnote">Last backup, files and the result of the last scheduled run, per device.</p>
 			</div>
 			if v.Admin {
 				<div class="cbd">
@@ -269,42 +269,50 @@ templ fleetDevices(p sysPage, c sysCard) {
 					}
 				</p>
 			}
-			<div class="table-scroll">
-				<table class="dense bk-table">
-					<colgroup>
-						if v.Admin {
-							<col class="bk-c-sel"/>
-						}
-						<col class="bk-c-dev"/>
-						<col class="bk-c-new"/>
-						<col class="bk-c-runs"/>
-						<col class="bk-c-files"/>
-						<col class="bk-c-res"/>
-						<col class="bk-c-act"/>
-					</colgroup>
-					<thead>
-						<tr>
-							if v.Admin {
-								<th class="sel"><input type="checkbox" data-select-all aria-label="Select all listed devices"/><span class="sr-only">Select</span></th>
-							}
-							@fleetSortTh(*v, "device", "Device")
-							@fleetSortTh(*v, "newest", "Newest backup")
-							<th title="Backups stored for the device">Backups</th>
-							<th title="Whether the files on the device are in the backup too">Device files</th>
-							@fleetSortTh(*v, "result", "Last result")
-							<th><span class="sr-only">Actions</span></th>
-						</tr>
-					</thead>
-					<tbody>
-						for _, row := range v.Rows {
-							@fleetRowView(*v, row)
-						}
-					</tbody>
-				</table>
-			</div>
-			<p class="cnote bk-foot">{ v.FootNote() }</p>
+			if len(v.Rows) == 0 {
+				<p class="cnote bk-empty">{ v.EmptyText() }{ " " }<a href={ templ.SafeURL(v.AllHref()) }>Show all devices</a></p>
+			} else {
+				@fleetTable(*v)
+				@ui.Pager(v.Pager)
+			}
 		</div>
 	</section>
+}
+
+templ fleetTable(v fleetView) {
+	<div class="table-scroll">
+		<table class="dense bk-table">
+			<colgroup>
+				if v.Admin {
+					<col class="bk-c-sel"/>
+				}
+				<col class="bk-c-dev"/>
+				<col class="bk-c-new"/>
+				<col class="bk-c-runs"/>
+				<col class="bk-c-files"/>
+				<col class="bk-c-res"/>
+				<col class="bk-c-act"/>
+			</colgroup>
+			<thead>
+				<tr>
+					if v.Admin {
+						<th class="sel"><input type="checkbox" data-select-all aria-label="Select all devices on this page"/><span class="sr-only">Select</span></th>
+					}
+					@fleetSortTh(v, "device", "Device")
+					@fleetSortTh(v, "newest", "Last backup")
+					<th title="Backups stored for the device">Backups</th>
+					<th title="Whether the files on the device are in the backup too">Files</th>
+					@fleetSortTh(v, "result", "Result")
+					<th><span class="sr-only">Actions</span></th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, row := range v.Rows {
+					@fleetRowView(v, row)
+				}
+			</tbody>
+		</table>
+	</div>
 }
 
 templ fleetSortTh(v fleetView, col, label string) {
@@ -317,9 +325,9 @@ templ fleetRowView(v fleetView, r fleetRow) {
 			<td data-label="Select" class="sel"><label class="hit"><input type="checkbox" form="picker" name="id" value={ strconv.FormatInt(int64(r.ID), 10) } aria-label={ "Select " + r.Name }/></label></td>
 		}
 		<td data-label="Device" class="wrap p1 dv-name" title={ r.Name }><span class="bk-nm"><a href={ templ.SafeURL(r.DeviceHref) }>@ui.Soft(r.Name)</a><span class="muted nowrap bk-devid">{ "#" + strconv.FormatInt(int64(r.ID), 10) }</span></span></td>
-		<td data-label="Newest backup" class="bk-new s">
+		<td data-label="Last backup" class="bk-new s">
 			if r.Newest.IsZero() {
-				@ui.Badge(ui.ToneAccent, "No backup")
+				<span class="muted">No backup</span>
 			} else {
 				<time { ui.StampAttrs(r.Newest, ui.StampRelative)... } title={ ui.StampText(r.Newest, ui.StampTitle) }>{ ui.StampRelativeText(v.Now, r.Newest) }</time>
 				<span class="muted">{ " · " + r.Ago }</span>
@@ -332,17 +340,19 @@ templ fleetRowView(v fleetView, r fleetRow) {
 				<span class="mono">{ strconv.Itoa(r.Runs) }</span><span class="bk-u">{ " " + noun(r.Runs, "backup", "backups") }</span>
 			}
 		</td>
-		<td data-label="Device files" class="nowrap s">
+		<td data-label="Files" class="nowrap s">
 			switch {
 				case r.Files != "":
 					<span class="bk-files-ok" title="The files of the device are stored with the backup">{ r.Files }</span>
 				case r.FilesBadge != "":
-					@ui.BadgeOf(ui.BadgeData{Tone: r.FilesTone, Label: r.FilesBadge, Title: fleetSentence(r.FilesWhy)})
+					@ui.BadgeOf(ui.BadgeData{Tone: r.FilesTone, Label: r.FilesBadge, Title: fleetSentence(r.FilesWhy), Href: r.BackupsHref}) {
+						<span class="sr-only">{ ", open backups of " + r.Name }</span>
+					}
 				default:
 					<span class="muted">-</span>
 			}
 		</td>
-		<td data-label="Last result" class="wrap s" if r.ResultTitle() != "" { title={ r.ResultTitle() } }>
+		<td data-label="Result" class="wrap s" if r.ResultTitle() != "" { title={ r.ResultTitle() } }>
 			switch r.Outcome {
 				case model.BackupOutcomeOK:
 					@ui.Badge(ui.ToneOK, "Succeeded")
@@ -392,12 +402,12 @@ func fleetMenu(r fleetRow) []ui.MenuItem {
 templ fleetStorage(p sysPage, c sysCard) {
 	{{ v := p.Fleet }}
 	@ui.SettingsCard(ui.SettingsCardData{ID: "card-" + c.ID, Title: c.Title, Note: c.Note, Class: ui.StackRank(c.Phone), Plain: true}) {
-		<div class="sys-sums">
-			@sysSum("Backups", strconv.Itoa(v.Runs))
-			@sysSum("Total size", v.Size)
-			@sysSum("Kept (never pruned)", strconv.Itoa(v.Kept))
-			@sysSumLink("Devices without a backup", strconv.Itoa(v.Without), v.WithoutHref)
-		</div>
+		<p class="bk-totals">
+			{ v.TotalsLine() }
+			if v.Without > 0 {
+				{ " · " }<a class="bk-without" href={ templ.SafeURL(v.WithoutHref) }>{ plural(v.Without, "device") + " without a backup" }</a>
+			}
+		</p>
 		<h3 class="sys-subhead">{ "Pruned at the next run (" + strconv.Itoa(v.PruneRuns) + ")" }</h3>
 		if v.PruneRuns == 0 {
 			<p class="cnote">Nothing: no device is at its limit of { v.Keep } backups.</p>
@@ -411,7 +421,7 @@ templ fleetStorage(p sysPage, c sysCard) {
 				}
 			</div>
 			<details class="fold">
-				<summary>Devices <span class="meta">{ strconv.Itoa(len(v.Prune)) }</span></summary>
+				<summary>{ "Show affected devices (" + strconv.Itoa(len(v.Prune)) + ")" }</summary>
 				<div class="sys-orphans">
 					for _, pr := range v.Prune {
 						<div class="sys-orphan">

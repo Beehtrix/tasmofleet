@@ -42,20 +42,39 @@ test.afterAll(async () => {
 const admin = { "X-authentik-username": "adam", "X-authentik-groups": "adm" };
 const operator = { "X-authentik-username": "olga", "X-authentik-groups": "ops" };
 
-test("the Devices menu has Backups between Policy and Add, and the page lists every device", async ({ page }) => {
+test("the Devices menu has Backups between Policy and Add, the page opens on the devices that need attention and All lists every device", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
   await page.goto(app.url + "/devices");
   const total = await page.locator("table[data-table=devices] tbody tr").count();
   await page.getByRole("navigation", { name: "Devices" }).getByRole("link", { name: "Backups" }).click();
   await expect(page).toHaveURL(/\/devices\/backups$/);
   await expect(page.getByRole("heading", { name: "Backups", level: 1 })).toBeVisible();
-  await expect(page.locator(".bk-table tbody tr")).toHaveCount(total);
+  // Why (#1127): the page opens on what needs a look. Nothing is backed up yet at this point of the file, so every
+  // device needs attention (no backup); the chip says so and the list is those devices.
+  const current = page.locator(".dv-chips .chip[aria-current=page]");
+  await expect(current).toHaveCount(1);
+  await expect(current).toContainText("Needs attention");
+  await expect(current.locator(".chip-n")).toHaveText(String(total));
+  await expect(page.locator(".bk-table tbody tr")).toHaveCount(Math.min(total, 25));
+  // All is its own key and lists every device (paged at 25)
+  await page.locator(".dv-chips .chip", { hasText: "All" }).first().click();
+  await expect(page).toHaveURL(/\/devices\/backups\?filter=all$/);
   await expect(page.locator(".dv-chips .chip").first()).toContainText(String(total));
-  // the chips count what they show
-  for (const chip of await page.locator(".dv-chips .chip").all()) {
+  await expect(page.locator(".bk-table tbody tr")).toHaveCount(Math.min(total, 25));
+  // the chips count what they show (a page shows at most 25), and no chip but All and the current one says 0
+  const chips = await page.locator(".dv-chips .chip").all();
+  const hrefs = await Promise.all(chips.map((c) => c.getAttribute("href")));
+  for (const href of hrefs) {
+    await page.goto(app.url + href!.replace(/^\/tf/, ""));
+    const chip = page.locator(".dv-chips .chip[aria-current=page]");
     const n = Number((await chip.locator(".chip-n").textContent())!);
-    await chip.click();
-    await expect(page.locator(".bk-table tbody tr")).toHaveCount(n);
+    await expect(page.locator(".bk-table tbody tr")).toHaveCount(Math.min(n, 25));
+  }
+  for (const chip of await page.locator(".dv-chips .chip").all()) {
+    const label = (await chip.locator(".chip-l").textContent())!;
+    const n = Number((await chip.locator(".chip-n").textContent())!);
+    const on = (await chip.getAttribute("aria-current")) === "page";
+    if (label !== "All" && !on) expect(n, `the ${label} chip is hidden at 0`).toBeGreaterThan(0);
   }
 });
 
@@ -65,7 +84,7 @@ test("the page is as wide as the Dashboard's content and never scrolls sideways"
     await page.setViewportSize({ width, height: 900 });
     await page.goto(app.url + "/");
     const dash = (await page.locator("main").boundingBox())!.width;
-    await page.goto(app.url + "/devices/backups");
+    await page.goto(app.url + "/devices/backups?filter=all");
     const main = (await page.locator("main").boundingBox())!.width;
     expect(main, `main width at ${width}`).toBeCloseTo(dash, 0);
     const cards = await page.locator(".syspage .cstacks").boundingBox();
@@ -86,7 +105,7 @@ test("on a phone the filter chips scroll sideways inside their row", async ({ pa
 
 test("Back up all now leads to the bulk backup page with the devices it would try", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
-  await page.goto(app.url + "/devices/backups");
+  await page.goto(app.url + "/devices/backups?filter=all");
   await expect(page.getByRole("button", { name: /Back up selected/ })).toBeDisabled();
   await page.locator(".bk-table tbody input[type=checkbox]").first().check();
   await expect(page.getByRole("button", { name: /Back up selected \(1\)/ })).toBeEnabled();
@@ -96,7 +115,7 @@ test("Back up all now leads to the bulk backup page with the devices it would tr
 
 test("the schedule saves on this page and the row menu shows what the role may do", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
-  await page.goto(app.url + "/devices/backups");
+  await page.goto(app.url + "/devices/backups?filter=all");
   await openSchedule(page);
   await page.locator("input[name='v.BACKUP_KEEP']").fill("5");
   await page.getByRole("button", { name: "Save settings" }).click();
@@ -113,7 +132,7 @@ for (const width of [1280, 375]) {
   test(`the save bar shows only while the schedule has unsaved changes and covers nothing at ${width}px`, async ({ page }) => {
     await page.setExtraHTTPHeaders(admin);
     await page.setViewportSize({ width, height: 800 });
-    await page.goto(app.url + "/devices/backups");
+    await page.goto(app.url + "/devices/backups?filter=all");
     const bar = page.locator("form#sysform [data-sys-bar]");
     await expect(bar).toBeHidden();
     // Scroll the last device row to the bottom of the room above the status bar: that is where a sticky bar
@@ -154,7 +173,7 @@ for (const width of [1280, 375]) {
 test("on a phone every card ends above the device table", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
   await page.setViewportSize({ width: 375, height: 800 });
-  await page.goto(app.url + "/devices/backups");
+  await page.goto(app.url + "/devices/backups?filter=all");
   const table = (await page.locator("#card-devices").boundingBox())!;
   for (const id of ["lastrun", "storage", "orphans", "schedule"]) {
     const box = (await page.locator("#card-" + id).boundingBox())!;
@@ -167,7 +186,7 @@ test("on a phone every card ends above the device table", async ({ page }) => {
 test("a long device name keeps its row as high as the others and stays readable in its title", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(app.url + "/devices/backups");
+  await page.goto(app.url + "/devices/backups?filter=all");
   const rows = page.locator(".bk-table tbody tr");
   const normal = (await rows.nth(1).boundingBox())!.height;
   const long = "a-very-long-device-name-with-no-room-in-the-column-" + "x".repeat(60);
@@ -185,7 +204,7 @@ test("a long device name keeps its row as high as the others and stays readable 
 test("a long device name wraps on a tablet instead of being cut", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
   await page.setViewportSize({ width: 768, height: 1000 });
-  await page.goto(app.url + "/devices/backups");
+  await page.goto(app.url + "/devices/backups?filter=all");
   const rows = page.locator(".bk-table tbody tr");
   const normal = (await rows.nth(1).boundingBox())!.height;
   const long = "a-very-long-device-name-with-no-room-in-the-column-" + "x".repeat(60);
@@ -203,7 +222,7 @@ test("a long device name wraps on a tablet instead of being cut", async ({ page 
 // look dead: the browser cannot focus a hidden field, so the fold opens around it.
 test("the schedule fold opens around a restored draft and around an invalid field", async ({ page }) => {
   await page.setExtraHTTPHeaders(admin);
-  await page.goto(app.url + "/devices/backups");
+  await page.goto(app.url + "/devices/backups?filter=all");
   const fold = page.locator("#card-schedule details.fold");
   await expect(fold).not.toHaveAttribute("open", "");
   await page.evaluate(() => sessionStorage.setItem("tf-draft:backups", JSON.stringify({ "v.BACKUP_KEEP": "6" })));
@@ -213,7 +232,7 @@ test("the schedule fold opens around a restored draft and around an invalid fiel
   // a restored draft is an unsaved change (#949): the save bar is on screen for it
   await expect(page.locator("form#sysform [data-sys-bar]")).toBeVisible();
   // without ?restore=1 the draft is dropped and the fold stays closed
-  await page.goto(app.url + "/devices/backups");
+  await page.goto(app.url + "/devices/backups?filter=all");
   await expect(fold).not.toHaveAttribute("open", "");
   await expect(page.locator("form#sysform [data-sys-bar]")).toBeHidden();
   // an empty time of day is refused by the browser: close the fold, press Save, and it opens
@@ -223,12 +242,12 @@ test("the schedule fold opens around a restored draft and around an invalid fiel
   await expect(fold).not.toHaveAttribute("open", "");
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(fold).toHaveAttribute("open", "");
-  await expect(page).toHaveURL(/\/devices\/backups$/);
+  await expect(page).toHaveURL(/\/devices\/backups\?filter=all$/);
 });
 
 test("an operator sees the page read-only", async ({ page }) => {
   await page.setExtraHTTPHeaders(operator);
-  await page.goto(app.url + "/devices/backups");
+  await page.goto(app.url + "/devices/backups?filter=all");
   await expect(page.getByRole("heading", { name: "Backups", level: 1 })).toBeVisible();
   await expect(page.getByRole("button", { name: "Back up all now" })).toHaveCount(0);
   await expect(page.locator(".bk-table tbody input[type=checkbox]")).toHaveCount(0);
@@ -241,7 +260,7 @@ test("after a scheduled run the status bar links to the page and the last run is
   test.setTimeout(240_000);
   await page.setExtraHTTPHeaders(admin);
   // The page is loaded once: the run, started two minutes after the app, shows up on it by itself (#950)
-  await page.goto(app.url + "/devices/backups");
+  await page.goto(app.url + "/devices/backups?filter=all");
   await expect(page.locator("#card-lastrun")).toContainText("Backed up", { timeout: 200_000 });
   await page.goto(app.url + "/");
   const item = page.locator(".sb-wide a.sb-i, footer .sb-wide a.sb-i").filter({ hasText: "Backup" }).first();
@@ -257,11 +276,11 @@ test("after a scheduled run the status bar links to the page and the last run is
 function liveRow(page: Page, name: string) {
   return page.locator(`.bk-table tbody tr:has(td.dv-name[title="${name}"])`);
 }
-// The helper picks a device the scheduled run backed up: its Last result reads the user-facing word for a
+// The helper picks a device the scheduled run backed up: its Result reads the user-facing word for a
 // finished success, which the design system fixes as "Succeeded" (docs/spec/design-system.md, Wording; #1105
 // replaced "OK"). Match that word, not the badge's tone class: the word is what a reader sees.
 async function backedUp(page: Page, n: number): Promise<{ name: string; id: string }> {
-  const row = page.locator(".bk-table tbody tr").filter({ has: page.locator("td[data-label='Last result']", { hasText: /^\s*Succeeded\s*$/ }) }).nth(n);
+  const row = page.locator(".bk-table tbody tr").filter({ has: page.locator("td[data-label='Result']", { hasText: /^\s*Succeeded\s*$/ }) }).nth(n);
   const name = (await row.locator("td.dv-name").getAttribute("title"))!;
   const id = (await row.locator("input[name=id]").inputValue())!;
   return { name, id };
@@ -272,7 +291,9 @@ async function backUpElsewhere(page: Page, id: string) {
   expect(took.status(), "backup taken").toBe(303);
 }
 const runsOf = (row: Locator) => row.locator("td[data-label='Backups']");
-const storageBackups = (page: Page) => page.locator("#card-storage .sys-sum", { has: page.locator(".sys-sum-label", { hasText: /^Backups$/ }) }).locator(".sys-sum-value");
+// The Storage card's line of totals reads "N backups · size ..." (#1127).
+const storageBackups = (page: Page) => page.locator("#card-storage .bk-totals");
+const storageCount = async (page: Page) => Number((await storageBackups(page).innerText()).match(/^\s*(\d+) backups?/)![1]);
 const liveReload = (page: Page) => page.waitForResponse((r) => r.url().includes("/devices/backups") && r.request().method() === "GET" && r.request().headers()["hx-request"] === "true");
 // A mark inside the Devices card: a swap of the card's insides takes it away, whatever the new content is.
 const markCard = (page: Page) => page.evaluate(() => document.querySelector("#card-devices .sbody")!.insertAdjacentHTML("beforeend", '<i id="swap-mark" hidden></i>'));
@@ -280,7 +301,7 @@ const markCard = (page: Page) => page.evaluate(() => document.querySelector("#ca
 test("a backup taken elsewhere shows on the open page without a reload, the ticked row and the schedule stay (#950)", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setExtraHTTPHeaders(admin);
-  await page.goto(app.url + "/devices/backups");
+  await page.goto(app.url + "/devices/backups?filter=all");
   const consoleErrors: string[] = [];
   page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
   const navigations: string[] = [];
@@ -295,13 +316,13 @@ test("a backup taken elsewhere shows on the open page without a reload, the tick
   await other.locator("input[name=id]").check();
   const runs = async (name: string) => Number((await runsOf(liveRow(page, name)).locator(".mono").innerText()).trim());
   const before = [await runs(target.name), await runs(second.name)];
-  const totalBefore = Number(await storageBackups(page).innerText());
+  const totalBefore = await storageCount(page);
 
   await Promise.all([backUpElsewhere(page, target.id), backUpElsewhere(page, second.id)]);
 
   await expect(runsOf(liveRow(page, target.name)).locator(".mono")).toHaveText(String(before[0] + 1));
   await expect(runsOf(liveRow(page, second.name)).locator(".mono")).toHaveText(String(before[1] + 1));
-  await expect(storageBackups(page)).toHaveText(String(totalBefore + 2));
+  await expect(storageBackups(page)).toHaveText(new RegExp(`^\\s*${totalBefore + 2} backups? · `));
   // the tick survived the swap, and the button that acts on it still counts it
   await expect(page.locator(`.bk-table input[name=id][value="${otherID}"]`)).toBeChecked();
   await expect(page.getByRole("button", { name: "Back up selected (1)" })).toBeEnabled();
@@ -314,7 +335,7 @@ test("a backup taken elsewhere shows on the open page without a reload, the tick
 test("a row menu that is open holds the live update until it is closed (#950)", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setExtraHTTPHeaders(admin);
-  await page.goto(app.url + "/devices/backups");
+  await page.goto(app.url + "/devices/backups?filter=all");
   const target = await backedUp(page, 1);
   const row = liveRow(page, target.name);
   await row.locator("summary").click();
@@ -337,12 +358,13 @@ test("an open Storage fold holds the live update the same way (#950)", async ({ 
   await page.setExtraHTTPHeaders(admin);
   // one kept backup per device and none protected by its age: the first device has more, so the Storage card
   // lists it for pruning, in a fold
-  await page.goto(app.url + "/devices/backups");
+  await page.goto(app.url + "/devices/backups?filter=all");
   await openSchedule(page);
   await page.locator("input[name='v.BACKUP_KEEP']").fill("1");
   await page.locator("input[name='v.BACKUP_MAX_AGE']").fill("0h");
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page).toHaveURL(/\/devices\/backups\?ok=saved/);
+  await page.goto(app.url + "/devices/backups?filter=all"); // the save lands on Needs attention, where the devices that were backed up are not listed
   const fold = page.locator("#card-storage details.fold");
   await expect(fold).toHaveCount(1);
   const target = await backedUp(page, 2);
@@ -378,7 +400,7 @@ test("the Devices card is not redrawn when another device's notes change (#1153)
     db.close();
   }
   await page.setExtraHTTPHeaders(admin);
-  await page.goto(app.url + "/devices/backups");
+  await page.goto(app.url + "/devices/backups?filter=all");
   const answers: number[] = [];
   page.on("response", (r) => r.url().includes("/devices/backups") && r.request().method() === "GET" && r.request().headers()["hx-request"] === "true" && answers.push(r.status()));
   const box = page.locator(".bk-table tbody tr").first().locator("input[name=id]");

@@ -157,6 +157,8 @@ set the heading sizes, so a heading needs no size of its own unless the table gi
 | Badges, counters | `500 11.5px` (`--fs-badge`), also the smallest text: carets, avatar initials, key caps |
 | Mono values (addresses, MACs, versions, ids, commands) | `400 12.5px var(--font-mono)`; job ids `500 12px`; a version in a tile `600 14px`; an address that is a link in a table cell is `500` like every cell link. A device name, a date and a count are never mono: they are `500` in the page font (`--font-sans`) |
 
+On Devices → Device backups, explanations that govern a decision are `--fs-ui` 13 px in `text-2` (#1127), scoped to `.syspage.bk-page`; the device Backups tab keeps 12 px.
+
 ## Spacing, shape and layout
 
 [design-references.md](design-references.md) rates control heights, hit boxes, the checkbox, table header links and button spacing against HIG and WCAG (rows 3, 6 to 8 and 10 to 13).

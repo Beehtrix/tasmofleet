@@ -86,13 +86,16 @@ func onBackups(r *http.Request) bool {
 	return r.URL.Path == fleetPath || strings.HasPrefix(r.URL.Path, fleetPath+"/")
 }
 
-// The filter chips of the device table. The keys are what ?filter= takes.
+// The filter chips of the device table. The keys are what ?filter= takes. A request with no key, or one that is not
+// listed, shows Needs attention while a device needs it and All otherwise (fleetOf); All has its own key, so a link
+// that means every device says so (#1127).
 const (
-	fleetAll     = ""
-	fleetNone    = "none"
-	fleetOld     = "old"
-	fleetFailed  = "failed"
-	fleetSkipped = "skipped"
+	fleetAll       = "all"
+	fleetAttention = "attention"
+	fleetNone      = "none"
+	fleetOld       = "old"
+	fleetFailed    = "failed"
+	fleetSkipped   = "skipped"
 )
 
 // fleetMinOld is the least age that makes a backup "older than": max(this, 2 x the longest gap between runs).
@@ -158,9 +161,11 @@ type fleetView struct {
 	Missed      time.Time // when the newest skipped run was noticed, when that is newer than the last run; else zero
 	Chips       []fleetChip
 	Rows        []fleetRow
-	Total       int // devices, whatever the filter
-	Filter      string
+	Total       int    // devices, whatever the filter
+	Filter      string // the filter in effect: the requested key, or what an empty or unknown one resolves to
 	Sort, Dir   string
+	Pager       ui.PagerData     // the table is paged (#1127); Pager.Page is the page shown, Pager.Size the devices per page
+	PerDef      int              // the person's default page size, which a link needs no per= for
 	AllIDs      []model.DeviceID // the devices a run started now would try
 	ACL         bool             // a broker is configured, so a backup travels over MQTT: the broker ACL notice (#853)
 	SkippedIDs  []model.DeviceID // the ones it would leave out
@@ -402,10 +407,7 @@ func (h *handler) registerFleetBackups(route func(string, func(http.Handler) htt
 func (h *handler) fleetOf(r *http.Request, admin bool) (*fleetView, error) {
 	ctx := r.Context()
 	base := httpBase(r)
-	fv := &fleetView{Base: base, Admin: admin, ACL: h.brokerACLOpen(), Now: h.d.Clock.Now(), Filter: r.URL.Query().Get("filter"), WithoutHref: base + fleetPath + "?filter=" + fleetNone}
-	if !slices.Contains([]string{fleetNone, fleetOld, fleetFailed, fleetSkipped}, fv.Filter) {
-		fv.Filter = fleetAll
-	}
+	fv := &fleetView{Base: base, Admin: admin, ACL: h.brokerACLOpen(), Now: h.d.Clock.Now(), WithoutHref: base + fleetPath + "?filter=" + fleetNone}
 	sched := h.fleetSchedule()
 	fv.Scheduled = !sched.Off()
 	fv.Plan, fv.Next = schedulePlan(sched), sched.Next(fv.Now)
@@ -499,9 +501,12 @@ func (h *handler) fleetOf(r *http.Request, admin bool) (*fleetView, error) {
 		fv.PWHref = base + devicePasswordsPath
 	}
 	// chips and the filtered table
-	count := map[string]int{}
-	match := func(key string, o model.BackupDeviceRow) bool {
+	count := map[string]int{fleetAll: len(over)}
+	var match func(key string, o model.BackupDeviceRow) bool
+	match = func(key string, o model.BackupDeviceRow) bool {
 		switch key {
+		case fleetAttention: // the three reasons to look at a device, from the rules of their own filters
+			return match(fleetNone, o) || match(fleetOld, o) || match(fleetFailed, o)
 		case fleetNone:
 			return o.Runs == 0
 		case fleetOld:
@@ -513,12 +518,24 @@ func (h *handler) fleetOf(r *http.Request, admin bool) (*fleetView, error) {
 		}
 		return true
 	}
-	for i, o := range over {
-		for _, key := range []string{fleetNone, fleetOld, fleetFailed, fleetSkipped} {
+	keys := []string{fleetAttention, fleetNone, fleetOld, fleetFailed, fleetSkipped}
+	for _, o := range over {
+		for _, key := range keys {
 			if match(key, o) {
 				count[key]++
 			}
 		}
+	}
+	// The counts come first because the page opens on Needs attention only while a device needs it (#1127). A key that
+	// is asked for stays what it is, empty or not, so a bookmark or a notification link never shows another list.
+	fv.Filter = r.URL.Query().Get("filter")
+	if fv.Filter != fleetAll && !slices.Contains(keys, fv.Filter) {
+		fv.Filter = fleetAll
+		if count[fleetAttention] > 0 {
+			fv.Filter = fleetAttention
+		}
+	}
+	for i, o := range over {
 		if match(fv.Filter, o) {
 			fv.Rows = append(fv.Rows, all[i])
 		}
@@ -546,16 +563,27 @@ func (h *handler) fleetOf(r *http.Request, admin bool) (*fleetView, error) {
 		}
 		return c
 	})
-	chip := func(key, label string, n int) fleetChip {
-		href := base + fleetPath
-		if key != fleetAll {
-			href += "?filter=" + key
+	// paging, as the audit log does it: the page is cut after the sort, from the clamped page of the pager
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	fv.PerDef = savedPageSize(h.userPrefs(r))
+	size := pageSize(r.URL.Query(), fv.PerDef)
+	fv.Pager = newPager(base+fleetPath, url.Values{"filter": {fv.Filter}, "sort": {fv.Sort}, "dir": {fv.Dir}}, page, size, fv.PerDef, len(fv.Rows), "devices")
+	lo := (fv.Pager.Page - 1) * size
+	fv.Rows = fv.Rows[lo:min(lo+size, len(fv.Rows))]
+	chip := func(key, label string) fleetChip {
+		href := base + fleetPath + "?filter=" + key
+		if key == fleetAttention && count[key] > 0 {
+			href = base + fleetPath // the way in: what a bare address shows while a device needs it
 		}
-		return fleetChip{Key: key, Label: label, N: n, Href: href, Current: key == fv.Filter}
+		return fleetChip{Key: key, Label: label, N: count[key], Href: href, Current: key == fv.Filter}
 	}
-	fv.Chips = []fleetChip{chip(fleetAll, "All", len(all)), chip(fleetNone, "No backup", count[fleetNone]),
-		chip(fleetOld, "Older than "+plural(fv.OldDays, "day"), count[fleetOld]),
-		chip(fleetFailed, "Failed last run", count[fleetFailed]), chip(fleetSkipped, "Skipped", count[fleetSkipped])}
+	// A chip with nothing behind it is left out, except All and the one in effect (#1127).
+	for _, ch := range []fleetChip{chip(fleetAll, "All"), chip(fleetAttention, "Needs attention"), chip(fleetNone, "No backup"),
+		chip(fleetOld, "Older than "+plural(fv.OldDays, "day")), chip(fleetFailed, "Failed last run"), chip(fleetSkipped, "Skipped")} {
+		if ch.N > 0 || ch.Current || ch.Key == fleetAll {
+			fv.Chips = append(fv.Chips, ch)
+		}
+	}
 	_, bulk := h.d.Backups.(BackupBulk)
 	fv.CanBulk = admin && bulk
 	if err := h.fleetPrune(ctx, base, fv); err != nil {
@@ -791,20 +819,19 @@ func (v fleetView) SortHref(col string) string {
 	if v.Sort == col && v.Dir == "asc" {
 		dir = "desc"
 	}
-	q := url.Values{"sort": {col}, "dir": {dir}}
-	if v.Filter != fleetAll {
-		q.Set("filter", v.Filter)
+	q := url.Values{"filter": {v.Filter}, "sort": {col}, "dir": {dir}} // a new order starts at the first page
+	if v.Pager.Size != v.PerDef {
+		q.Set("per", strconv.Itoa(v.Pager.Size))
 	}
 	return v.Base + fleetPath + "?" + q.Encode()
 }
 
-// LiveHref is the address the Devices card reloads itself from (#950): this page with the filter and the sort
-// the reader chose. The notice of a save (ok=) is not kept, or every refresh would show it again.
+// LiveHref is the address the Devices card reloads itself from (#950): this page with the filter in effect, the sort
+// and the page the reader is on. The filter is always spelled out, so a refresh that finds nothing left to look at
+// stays on that list instead of falling to All. The notice of a save (ok=) is not kept, or every refresh would show
+// it again.
 func (v fleetView) LiveHref() string {
-	q := url.Values{"sort": {v.Sort}, "dir": {v.Dir}}
-	if v.Filter != fleetAll {
-		q.Set("filter", v.Filter)
-	}
+	q := url.Values{"filter": {v.Filter}, "sort": {v.Sort}, "dir": {v.Dir}, "page": {strconv.Itoa(v.Pager.Page)}, "per": {strconv.Itoa(v.Pager.Size)}}
 	return v.Base + fleetPath + "?" + q.Encode()
 }
 
@@ -843,9 +870,26 @@ func (v fleetView) AriaSort(col string) string {
 	return "descending"
 }
 
-// FootNote is the line under the table.
-func (v fleetView) FootNote() string {
-	return fmt.Sprintf("%d of %d devices. Device files: counted from the newest backup · Settings only (the device has no file access) · Partial (the files could not be taken; the device's Backups tab says why).", len(v.Rows), v.Total)
+// TotalsLine is the Storage card's line of totals: "38 backups · 80.0 KiB · 8 kept (never pruned)". The devices without
+// a backup follow it as a link (the template), so the one line says what the four tiles did (#1127).
+func (v fleetView) TotalsLine() string {
+	s := plural(v.Runs, "backup") + " · " + v.Size
+	if v.Kept > 0 {
+		s += fmt.Sprintf(" · %d kept (never pruned)", v.Kept)
+	}
+	return s
+}
+
+// AllHref is the table with every device, whatever the page is on.
+func (v fleetView) AllHref() string { return v.Base + fleetPath + "?filter=" + fleetAll }
+
+// EmptyText is the line under the chips of a list with no device in it: a filter that nothing matches any more
+// (a bookmark, the notification's link, a refresh after the last one was backed up) says so.
+func (v fleetView) EmptyText() string {
+	if v.Filter == fleetAttention {
+		return "No device needs attention."
+	}
+	return "No device matches this filter."
 }
 
 // AllTitle explains what "Back up all now" leaves out.

@@ -1,9 +1,9 @@
 import { test, expect } from "../support/fixtures";
 import { App, Devenv, freePort, startApp, startDevenv, writeTasmoAdminDir } from "../support/stack";
 
-// Why (#381, #409): the "Devices without a backup" tile on Devices -> Backups is a number nobody can
-// act on unless it opens the devices it counts. The click must land on exactly those devices,
-// and the tile must work from the keyboard like the dashboard tiles.
+// Why (#381, #409, #1127): the "N devices without a backup" link in the Storage line of Devices -> Backups is a number
+// nobody can act on unless it opens the devices it counts. The click must land on exactly those devices,
+// and the link must work from the keyboard like the dashboard tiles.
 let app: App;
 let env: Devenv;
 test.beforeAll(async () => {
@@ -30,7 +30,7 @@ test.afterAll(async () => {
 
 const admin = { "X-authentik-username": "adam", "X-authentik-groups": "adm" };
 
-test("the Devices without a backup tile opens exactly those devices", async ({ page }) => {
+test("the devices without a backup link opens exactly those devices", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setExtraHTTPHeaders(admin);
   await page.goto(app.url + "/devices");
@@ -43,8 +43,8 @@ test("the Devices without a backup tile opens exactly those devices", async ({ p
   expect(took.status(), "backup taken").toBe(303);
 
   await page.goto(app.url + "/devices/backups");
-  const tile = page.getByRole("link", { name: /Devices without a backup/ });
-  await expect(tile.locator(".sys-sum-value")).toHaveText(String(total - 1));
+  const tile = page.locator("#card-storage").getByRole("link", { name: /devices? without a backup/ });
+  await expect(tile).toHaveText(new RegExp(`^${total - 1} devices? without a backup$`));
   await tile.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/devices\/backups\?filter=none/);

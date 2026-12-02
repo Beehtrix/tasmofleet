@@ -247,7 +247,7 @@ test(
 const pages: { name: string; path: () => string }[] = [
   { name: "device page", path: () => `/devices/${deviceId}` },
   { name: "device backups", path: () => `/devices/${deviceId}/backups` },
-  { name: "fleet backups", path: () => "/devices/backups" },
+  { name: "fleet backups", path: () => "/devices/backups?filter=all" }, // All: the default list leaves out the one device that has a backup, and its time is what is probed
   { name: "audit log", path: () => "/audit" },
 ];
 for (const p of pages) {

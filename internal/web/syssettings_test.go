@@ -313,7 +313,7 @@ func storageEnv(t *testing.T) (*env, *storageBackups, *sysMem, *atomic.Bool) {
 }
 
 // Why (N9, #409): the Backups page answers "how much space do the backups take, and which devices
-// have none". The totals include the deleted devices' backups (they are on disk) and the tile that
+// have none". The totals include the deleted devices' backups (they are on disk) and the link that
 // counts the devices without a backup opens exactly those on the same page.
 func TestBackupsPageStorageSummary(t *testing.T) {
 	e, _, _, _ := storageEnv(t)
@@ -321,22 +321,21 @@ func TestBackupsPageStorageSummary(t *testing.T) {
 	if r.StatusCode != 200 {
 		t.Fatalf("status %d", r.StatusCode)
 	}
-	sums := regexp.MustCompile(`<(?:div|a)[^>]*class="sys-sum"[^>]*>\s*<div class="sys-sum-label">([^<]+)</div><div class="sys-sum-value">([^<]+)</div>`).FindAllStringSubmatch(body, -1)
-	got := map[string]string{}
-	for _, m := range sums {
-		got[m[1]] = m[2]
-	}
-	want := map[string]string{"Backups": "38", "Total size": "80.0 KiB", "Kept (never pruned)": "8", "Devices without a backup": "2"}
-	for k, v := range want {
-		if got[k] != v {
-			t.Errorf("total %q = %q, want %q (all: %v)", k, got[k], v, got)
+	// #1127: one line of totals replaced the four tiles; the same four numbers are in it
+	st := cardOf(t, body, "storage")
+	for _, want := range []string{"38 backups · 80.0 KiB · 8 kept (never pruned)", `>2 devices without a backup</a>`} {
+		if !strings.Contains(st, want) {
+			t.Errorf("the Storage line lacks %q: %s", want, st)
 		}
+	}
+	if strings.Contains(st, "sys-sum") {
+		t.Error("the Storage card still shows the four tiles")
 	}
 	if !strings.Contains(body, `href="/tf/devices/12/backups"`) {
 		t.Error("a row opens the device's Backups tab")
 	}
 	if !strings.Contains(body, `href="/tf/devices/backups?filter=none"`) {
-		t.Error("the tile opens the devices without a backup")
+		t.Error("the link opens the devices without a backup")
 	}
 	if strings.Index(body, "Storage</h2>") > strings.Index(body, `id="card-schedule"`) {
 		t.Error("the storage summary comes before the schedule, as in the mockup")
@@ -559,9 +558,9 @@ func TestSettingsBackupsListsUnreferencedFilesReadOnly(t *testing.T) {
 	}
 }
 
-// Why (#381, #409): the "Devices without a backup" tile on the Backups page must open exactly the
-// devices it counts. Tile, chip and table rows come from one predicate; if any of them drifts the
-// numbers stop agreeing and the click leads to a list that does not match the tile.
+// Why (#381, #409, #1127): the "N devices without a backup" link in the Storage line of the Backups page must open
+// exactly the devices it counts. Link, chip and table rows come from one predicate; if any of them drifts the
+// numbers stop agreeing and the click leads to a list that does not match the count.
 func TestBackupsTileOpensTheListOfDevicesWithoutABackup(t *testing.T) {
 	sb := &storageBackups{keepBackups: &keepBackups{adminBackups: &adminBackups{}, deviceOf: 1}}
 	sb.usage = []store.BackupUsage{
@@ -572,12 +571,12 @@ func TestBackupsTileOpensTheListOfDevicesWithoutABackup(t *testing.T) {
 	e, _, _, _ := sysEnvWithDeps(t, func(d *Deps) { d.Backups = sb; d.BackupFleet = usageFleet(sb.usage) })
 
 	_, page := e.do(t, "GET", "/devices/backups", "admin", nil)
-	m := regexp.MustCompile(`<a class="sys-sum" href="([^"]+)"><div class="sys-sum-label">Devices without a backup</div><div class="sys-sum-value">(\d+)</div></a>`).FindStringSubmatch(page)
+	m := regexp.MustCompile(`<a class="bk-without" href="([^"]+)">(\d+) devices? without a backup</a>`).FindStringSubmatch(page)
 	if m == nil {
-		t.Fatalf("the tile is not a link: %s", page)
+		t.Fatalf("the count is not a link: %s", page)
 	}
 	if m[1] != "/tf/devices/backups?filter=none" {
-		t.Errorf("tile href %q", m[1])
+		t.Errorf("link href %q", m[1])
 	}
 	_, list := e.do(t, "GET", strings.TrimPrefix(m[1], "/tf"), "admin", nil)
 	rows := regexp.MustCompile(`form="picker" name="id" value="(\d+)"`).FindAllStringSubmatch(list, -1)
@@ -585,11 +584,11 @@ func TestBackupsTileOpensTheListOfDevicesWithoutABackup(t *testing.T) {
 		t.Fatalf("list shows %v, want only device 2 (attic)", rows)
 	}
 	if strconv.Itoa(len(rows)) != m[2] {
-		t.Errorf("tile counts %s, list shows %d", m[2], len(rows))
+		t.Errorf("the link counts %s, list shows %d", m[2], len(rows))
 	}
 	chip := regexp.MustCompile(`<a class="chip"[^>]*aria-current="page"[^>]*><span class="chip-l">No backup</span><span class="chip-n">(\d+)</span>`).FindStringSubmatch(squash(list))
 	if chip == nil || chip[1] != m[2] {
-		t.Errorf("the active chip must say No backup with the tile's count %s, got %v", m[2], chip)
+		t.Errorf("the active chip must say No backup with the link's count %s, got %v", m[2], chip)
 	}
 }
 

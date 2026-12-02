@@ -13019,9 +13019,54 @@ a.sys-sum[aria-current] {
     display: none;
   }
 }
-/* Storage totals: two by two in the side column */
-#card-storage .sys-sums {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+/* Storage totals: one line, the devices without a backup as a link (#1127) */
+.bk-totals {
+  margin: 0 0 var(--sp-10);
+  font-size: var(--fs-ui);
+}
+.bk-without {
+  color: var(--color-accent-fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* a list that has run empty (a filter nothing matches any more) */
+.bk-empty {
+  margin: var(--sp-10) 0;
+}
+/* the small grey texts of this page govern a decision (what the next run prunes, what a restore takes, why a
+   button is off), so they read at the size of a table cell in the text colour that passes AA on every surface
+   (#1127). Scoped to the fleet page: the device's Backups tab keeps its look. */
+.syspage.bk-page .cnote,
+.syspage.bk-page .ufield-help,
+.syspage.bk-page .sys-sum-note,
+.syspage.bk-page .sys-status-text span {
+  font-size: var(--fs-ui);
+  color: var(--color-text-2);
+}
+/* The Partial and Settings only badges of the Files column link to the device's backups (#1127). A table cell link is
+   accent text with a 44 px phone box; the badge keeps its tone colour and its 20 px look, so the hover is a slightly darker badge and
+   the touch target is an ::after that grows the hit area to 28 px without changing the badge's box (more would
+   reach the next row's device link, 5 px below) */
+.syspage.bk-page .bk-table td a.bdg {
+  color: var(--t-fg);
+  font-weight: 500;
+  text-decoration: none;
+  min-height: 0;
+  position: relative;
+  z-index: 1;
+}
+.syspage.bk-page .bk-table td a.bdg:hover,
+.syspage.bk-page .bk-table td a.bdg.is-hover {
+  text-decoration: none;
+  filter: brightness(0.94);
+}
+.syspage.bk-page .bk-table td a.bdg::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+.syspage.bk-page .bk-table td[data-label="Files"] {
+  overflow: visible;
 }
 /* a fold inside a card takes the card's whole width and ends it: no extra space below */
 .sbody > details.fold {

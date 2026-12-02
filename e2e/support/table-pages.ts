@@ -260,7 +260,7 @@ export function tablePages(ctx: TableContext): TablePage[] {
       },
     },
     { name: "system settings: advanced", stack: "fleet", path: () => "/settings/system?tab=advanced", sites: [site("syssettings.templ", "sysContainer")] },
-    { name: "devices backups", stack: "fleet", path: () => "/devices/backups", sites: [site("fleetbackups.templ", "fleetDevices")] },
+    { name: "devices backups", stack: "fleet", path: () => "/devices/backups", sites: [site("fleetbackups.templ", "fleetTable")] },
     {
       name: "audit",
       stack: "fleet",

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"html"
 	"net/netip"
 	"net/url"
@@ -106,7 +107,7 @@ var rowCount = regexp.MustCompile(`<tr[ >]`)
 func TestFleetBackupsPageAdmin(t *testing.T) {
 	now := time.Now()
 	e := fleetEnv(t, fleetFixture(now))
-	r, body := e.do(t, "GET", "/devices/backups", "admin", nil)
+	r, body := e.do(t, "GET", "/devices/backups?filter=all", "admin", nil) // every device; the bare address lists those that need attention
 	if r.StatusCode != 200 {
 		t.Fatalf("status %d", r.StatusCode)
 	}
@@ -139,7 +140,7 @@ func TestFleetBackupsPageAdmin(t *testing.T) {
 	}
 	// the Storage card totals what the table lists
 	st := cardOf(t, body, "storage")
-	for _, want := range []string{"Total size", humanBytes(9216), "Devices without a backup", "Pruned at the next run"} {
+	for _, want := range []string{"30 backups · " + humanBytes(9216), "2 devices without a backup", "Pruned at the next run"} {
 		if !strings.Contains(st, want) {
 			t.Errorf("Storage lacks %q: %s", want, st)
 		}
@@ -152,25 +153,34 @@ func TestFleetBackupsPageAdmin(t *testing.T) {
 func TestFleetBackupsFilterCountsAreTheRows(t *testing.T) {
 	now := time.Now()
 	e := fleetEnv(t, fleetFixture(now))
-	_, all := e.do(t, "GET", "/devices/backups", "admin", nil)
-	chip := regexp.MustCompile(`<a class="chip"[^>]*href="[^"]*filter=([a-z]*)"[^>]*><span class="chip-l">([^<]*)</span><span class="chip-n">(\d+)</span>`)
-	counts := map[string]string{}
-	for _, m := range chip.FindAllStringSubmatch(squash(all), -1) {
-		counts[m[1]] = m[3]
+	_, bare := e.do(t, "GET", "/devices/backups", "admin", nil)
+	chip := regexp.MustCompile(`<a class="chip" href="([^"]*)"[^>]*><span class="chip-l">([^<]*)</span><span class="chip-n">(\d+)</span>`)
+	counts := map[string]string{} // by label
+	for _, m := range chip.FindAllStringSubmatch(squash(bare), -1) {
+		counts[m[2]] = m[3]
 	}
-	// "All" has no filter parameter; "old" is older than max(7 days, 2 x interval): balcony only;
-	// "none" has garage and porch.
-	want := map[string]int{"none": 2, "old": 1, "failed": 1, "skipped": 2}
-	for key, n := range want {
-		if counts[key] != itoa(n) {
-			t.Errorf("chip %s says %q, want %d", key, counts[key], n)
+	// "old" is older than max(7 days, 2 x interval): balcony only; "none" has garage and porch; Needs attention is
+	// those three and the failed one (cellar): four devices, each once.
+	for _, c := range []struct {
+		key, label, href string
+		n                int
+	}{
+		{fleetAll, "All", "/tf/devices/backups?filter=all", 6},
+		{fleetAttention, "Needs attention", "/tf/devices/backups", 4},
+		{fleetNone, "No backup", "/tf/devices/backups?filter=none", 2},
+		{fleetOld, "Older than 7 days", "/tf/devices/backups?filter=old", 1},
+		{fleetFailed, "Failed last run", "/tf/devices/backups?filter=failed", 1},
+		{fleetSkipped, "Skipped", "/tf/devices/backups?filter=skipped", 2},
+	} {
+		if counts[c.label] != itoa(c.n) {
+			t.Errorf("chip %s says %q, want %d", c.label, counts[c.label], c.n)
 		}
-		_, body := e.do(t, "GET", "/devices/backups?filter="+key, "admin", nil)
-		if got := len(rowCount.FindAllString(cardOf(t, body, "devices"), -1)) - 1; got != n {
-			t.Errorf("filter=%s lists %d rows, its chip says %d", key, got, n)
+		_, body := e.do(t, "GET", "/devices/backups?filter="+c.key, "admin", nil)
+		if got := len(rowCount.FindAllString(cardOf(t, body, "devices"), -1)) - 1; got != c.n {
+			t.Errorf("filter=%s lists %d rows, its chip says %d", c.key, got, c.n)
 		}
-		if !strings.Contains(body, `class="chip" href="/tf/devices/backups?filter=`+key+`" aria-current="page"`) {
-			t.Errorf("filter=%s: its chip is not the current one", key)
+		if !strings.Contains(body, `class="chip" href="`+c.href+`" aria-current="page"`) {
+			t.Errorf("filter=%s: its chip is not the current one", c.key)
 		}
 	}
 	_, none := e.do(t, "GET", "/devices/backups?filter=none", "admin", nil)
@@ -480,8 +490,8 @@ func TestOperatorSeesNoDownloadOrDeleteOnDeletedDevicesBackups(t *testing.T) {
 // shows it when the restore service can replace a device.
 func TestRowMenuShowsReplaceToAdminsOnly(t *testing.T) {
 	e, _, _, _ := sysEnvFull(t, true, func(d *Deps) { d.BackupFleet = fleetFixture(time.Now()); d.Restore = &replRestore{} })
-	_, adm := e.do(t, "GET", "/devices/backups", "admin", nil)
-	_, op := e.do(t, "GET", "/devices/backups", "operator", nil)
+	_, adm := e.do(t, "GET", "/devices/backups?filter=all", "admin", nil)
+	_, op := e.do(t, "GET", "/devices/backups?filter=all", "operator", nil)
 	if !strings.Contains(adm, `href="/tf/devices/1/replace"`) {
 		t.Error("admin row menu lacks Replace")
 	}
@@ -497,7 +507,7 @@ func TestFleetBackupsDeviceNamesBreakAtTheirLabels(t *testing.T) {
 	fleet := fleetFixture(time.Now())
 	fleet.rows[0].Name = "livingroom-readinglamp.example.internal"
 	e := fleetEnv(t, fleet)
-	_, body := e.do(t, "GET", "/devices/backups", "admin", nil)
+	_, body := e.do(t, "GET", "/devices/backups?filter=all", "admin", nil)
 	if want := ">livingroom-<wbr>readinglamp.<wbr>example.<wbr>internal</a>"; !strings.Contains(cardOf(t, body, "devices"), want) {
 		t.Errorf("the device name has no break points after its dots and dash, want %q", want)
 	}
@@ -513,13 +523,13 @@ func TestTableCellsCarryATitleForCutOffText(t *testing.T) {
 	}
 	// the times carry a title on their own <time>, which time.js writes in the reader's zone (a title
 	// in the server's zone would disagree with the text next to it)
-	if !regexp.MustCompile(`<td data-label="Newest backup"[^>]*><time [^>]*data-ts="relative"[^>]* title="`).MatchString(devs) {
+	if !regexp.MustCompile(`<td data-label="Last backup"[^>]*><time [^>]*data-ts="relative"[^>]* title="`).MatchString(devs) {
 		t.Error("the newest backup's time has no title for time.js")
 	}
 	if !regexp.MustCompile(`Offline since <time [^>]*data-ts="relative"[^>]* title="`).MatchString(devs) {
 		t.Error("the offline time has no title for time.js")
 	}
-	if strings.Contains(devs, `<td data-label="Newest backup" class="nowrap s" title=`) {
+	if strings.Contains(devs, `<td data-label="Last backup" class="nowrap s" title=`) {
 		t.Error("a title on the cell would show the server's zone")
 	}
 }
@@ -789,7 +799,7 @@ func TestTableNameAndReasonCellsCarryTheirFullTextAsTitle(t *testing.T) {
 	if !strings.Contains(devs, `class="wrap p1 dv-name" title="a-device-name-that-is-longer-than-its-column"`) {
 		t.Errorf("the name cell has no title with the full name: %s", devs)
 	}
-	if !strings.Contains(devs, `<td data-label="Last result" class="wrap s" title="No answer within 30 s">`) {
+	if !strings.Contains(devs, `<td data-label="Result" class="wrap s" title="No answer within 30 s">`) {
 		t.Error("the result cell of a failed device has no title with its reason")
 	}
 }
@@ -805,9 +815,9 @@ func TestSideColumnListsAreFoldedBehindOneLine(t *testing.T) {
 	e, _, _, _ := sysEnvWithDeps(t, func(d *Deps) { d.Backups = &unrefStorage{storageBackups: sb, files: f}; d.BackupFleet = fleet })
 	_, body := e.do(t, "GET", "/devices/backups", "admin", nil)
 	for _, c := range []struct{ card, fold, entry string }{
-		{"storage", `<details class="fold"><summary>Devices <span class="meta">1</span>`, "attic"},
-		{"orphans", `<details class="fold"><summary>Backups <span class="meta">`, "garage"},
-		{"unreferenced", `<details class="fold"><summary>Files <span class="meta">1</span>`, "20261027T104345Z-dmp.dmp"},
+		{"storage", `<details class="fold"><summary>Show affected devices (1)</summary>`, "attic"},
+		{"orphans", `<details class="fold"><summary>Show backups (2)</summary>`, "garage"},
+		{"unreferenced", `<details class="fold"><summary>Show files (1)</summary>`, "20261027T104345Z-dmp.dmp"},
 	} {
 		card := cardOf(t, body, c.card)
 		at := strings.Index(card, c.fold)
@@ -948,7 +958,7 @@ func TestTheFleetCellMarksAPartialBackupInWarningTone(t *testing.T) {
 	f := fleetFixture(now)
 	f.rows[0].Files, f.rows[0].FilesNote = 0, backup.NoteFilesPrefix+"the device took too long to answer" // attic
 	e := fleetEnv(t, f)
-	_, body := e.do(t, "GET", "/devices/backups", "admin", nil)
+	_, body := e.do(t, "GET", "/devices/backups?filter=all", "admin", nil)
 	devs := cardOf(t, body, "devices")
 	cell := func(device string) string {
 		i := strings.Index(devs, `aria-label="Select `+device+`"`)
@@ -959,7 +969,7 @@ func TestTheFleetCellMarksAPartialBackupInWarningTone(t *testing.T) {
 		if end := strings.Index(row, "</tr>"); end >= 0 {
 			row = row[:end]
 		}
-		j := strings.Index(row, `data-label="Device files"`)
+		j := strings.Index(row, `data-label="Files"`)
 		return row[j : j+strings.Index(row[j:], "</td>")]
 	}
 	if c := cell("attic"); !strings.Contains(c, "t-warn") || !strings.Contains(c, ">Partial<") || !strings.Contains(c, "the device took too long to answer") {
@@ -967,6 +977,15 @@ func TestTheFleetCellMarksAPartialBackupInWarningTone(t *testing.T) {
 	}
 	if c := cell("kitchen"); !strings.Contains(c, ">Partial<") || strings.Contains(c, "Needs HTTP") {
 		t.Errorf("the files that need HTTP are Partial too:\n%s", c)
+	}
+	// Why (#1127): the reason sat in a hover title only, out of reach for a phone and the keyboard. The badge opens
+	// the device's backups, where the reason is written out, and says so in its name for a screen reader.
+	for _, d := range []string{"attic", "cellar"} {
+		c := cell(d)
+		m := regexp.MustCompile(`(?s)<a [^>]*href="(/tf/devices/\d+/backups)"[^>]*>.*?</a>`).FindString(c)
+		if m == "" || !strings.Contains(m, "bdg") || !strings.Contains(m, "sr-only") || !strings.Contains(m, "open backups of "+d) {
+			t.Errorf("the %s badge is a link to the device's backups that names where it goes:\n%s", d, c)
+		}
 	}
 	if c := cell("cellar"); !strings.Contains(c, ">Settings only<") || strings.Contains(c, "t-warn") || strings.Contains(c, "Partial") {
 		t.Errorf("a device without a file system is settings only, neutral:\n%s", c)
@@ -1292,27 +1311,190 @@ func TestBackupsLiveSignatureIsNotPostedWithTheSchedule(t *testing.T) {
 	}
 }
 
-// Why (#1073, A3-048): "Runs" and "Files" said what they count only in a tooltip, which a phone, a keyboard
-// and a screen reader do not get. The header says it in its own text; the title may repeat it.
-func TestBackupsRunsAndFilesHeadersSayTheirMeaningInText(t *testing.T) {
+// Why (#1127, A3-043; #1073): the column names are what a person calls the things: "Backups" counts the backups
+// stored for the device (not "Runs"), "Files" says whether the device's files are in them, "Last backup" is the
+// newest one and "Result" the outcome of the last scheduled run. The old internal names must not come back, and
+// each cell is labelled with its header for the phone's stacked row. The explanations moved into the cells' titles:
+// the footnote of 40 words is gone.
+func TestBackupsColumnsAreNamedInPlainWords(t *testing.T) {
 	e := fleetEnv(t, fleetFixture(time.Now()))
-	_, body := e.do(t, "GET", "/devices/backups", "admin", nil)
+	_, body := e.do(t, "GET", "/devices/backups?filter=all", "admin", nil)
 	devs := cardOf(t, body, "devices")
-	for _, want := range []string{">Backups</th>", ">Device files</th>", `data-label="Backups"`, `data-label="Device files"`} {
+	for _, want := range []string{">Backups</th>", ">Files</th>", `data-label="Backups"`, `data-label="Files"`, `data-label="Last backup"`, `data-label="Result"`} {
 		if !strings.Contains(devs, want) {
 			t.Errorf("the Devices card lacks %q", want)
 		}
 	}
-	for _, old := range []string{">Runs</th>", ">Files</th>"} {
+	if !regexp.MustCompile(`>Last backup<span class="sortmark"`).MatchString(devs) || !regexp.MustCompile(`>Result<span class="sortmark"`).MatchString(devs) {
+		t.Error("the sortable headers are not named Last backup and Result")
+	}
+	for _, old := range []string{">Runs</th>", ">Device files</th>", "Newest backup<span", "Last result<span", `data-label="Newest backup"`, `data-label="Device files"`, `data-label="Last result"`, "Device files: counted", "Needs HTTP"} {
 		if strings.Contains(devs, old) {
-			t.Errorf("the header still says only %q: its meaning is in a tooltip", old)
+			t.Errorf("the Devices card still has %q", old)
 		}
 	}
-	// The legend under the table names the column; it must not drift from the header.
-	if !strings.Contains(devs, "Device files: counted") {
-		t.Error("the legend under the table does not name the column \"Device files\"")
+	if strings.Contains(devs, "Settings only (the device has no file access)") {
+		t.Error("the footnote that explained the Files cells is back")
 	}
-	if strings.Contains(devs, ". Files: counted") {
-		t.Error("the legend still points to a column \"Files\" that no longer exists")
+}
+
+// freshFleet is n devices that were all backed up an hour ago and succeeded: nothing needs attention.
+func freshFleet(now time.Time, n int) *fakeFleet {
+	f := &fakeFleet{}
+	for i := 1; i <= n; i++ {
+		f.rows = append(f.rows, model.BackupDeviceRow{DeviceID: model.DeviceID(i), Name: fmt.Sprintf("plug-%02d", i), NewestAt: now.Add(-time.Hour),
+			Runs: 2, Bytes: 100, LastOutcome: model.BackupOutcomeOK, LastAt: now.Add(-time.Hour)})
+	}
+	return f
+}
+
+// chipsOf is the filter chips of a Backups page by label, with their href and whether the chip is the current one.
+func chipsOf(body string) map[string][2]string {
+	out := map[string][2]string{}
+	re := regexp.MustCompile(`<a class="chip" href="([^"]*)"( aria-current="page")?><span class="chip-l">([^<]*)</span>`)
+	for _, m := range re.FindAllStringSubmatch(squash(body), -1) {
+		out[m[3]] = [2]string{m[1], m[2]}
+	}
+	return out
+}
+
+// Why (#1127, A3-042): the table listed every device, so the few that had a backup (or none for a reason) sat
+// among dozens of "No backup" rows. The page opens on the devices that need a look: no backup, a backup older than
+// the limit, a failed last run. The device that is fine (attic) and the one that was merely skipped but is
+// backed up recently (kitchen) are one click away under All.
+func TestFleetBackupsOpensOnTheDevicesThatNeedAttention(t *testing.T) {
+	e := fleetEnv(t, fleetFixture(time.Now()))
+	_, body := e.do(t, "GET", "/devices/backups", "admin", nil)
+	devs := cardOf(t, body, "devices")
+	for _, in := range []string{"garage", "porch", "balcony", "cellar"} {
+		if !strings.Contains(devs, `aria-label="Select `+in+`"`) {
+			t.Errorf("%s needs attention and must be listed", in)
+		}
+	}
+	for _, out := range []string{"attic", "kitchen"} {
+		if strings.Contains(devs, `aria-label="Select `+out+`"`) {
+			t.Errorf("%s is fine and must not be listed on the default list", out)
+		}
+	}
+	chips := chipsOf(body)
+	if c := chips["Needs attention"]; c[1] == "" || c[0] != "/tf/devices/backups" {
+		t.Errorf("the default chip is Needs attention at the bare address, got %v", c)
+	}
+	if c := chips["All"]; c[1] != "" || c[0] != "/tf/devices/backups?filter=all" {
+		t.Errorf("All has its own key and is not current, got %v", c)
+	}
+	// The sort links and the live refresh say which list they are on, or a refresh would show another one.
+	if !strings.Contains(devs, `hx-get="/tf/devices/backups?dir=asc&amp;filter=attention&amp;page=1&amp;per=25&amp;sort=device"`) {
+		t.Errorf("the live refresh does not carry the filter in effect and the page: %s", devs[:600])
+	}
+	if !strings.Contains(devs, `href="/tf/devices/backups?dir=asc&amp;filter=attention&amp;sort=newest"`) {
+		t.Error("a sort link drops the filter in effect")
+	}
+}
+
+// Why (#1127): a fleet in which nothing needs attention must not open on an empty list; it opens on All, and the
+// Needs attention chip, which would say 0, is not drawn.
+func TestFleetBackupsOpensOnAllWhenNothingNeedsAttention(t *testing.T) {
+	e := fleetEnv(t, freshFleet(time.Now(), 3))
+	_, body := e.do(t, "GET", "/devices/backups", "admin", nil)
+	chips := chipsOf(body)
+	if c := chips["All"]; c[1] == "" || c[0] != "/tf/devices/backups?filter=all" {
+		t.Errorf("All is the current chip when nothing needs attention, and it has its own key, got %v", c)
+	}
+	if _, ok := chips["Needs attention"]; ok {
+		t.Error("a Needs attention chip with 0 devices is drawn")
+	}
+	if n := len(rowCount.FindAllString(cardOf(t, body, "devices"), -1)) - 1; n != 3 {
+		t.Errorf("the list has %d rows, want all 3 devices", n)
+	}
+}
+
+// Why (#1127): chips that say 0 are noise. All is always there; a chip that was asked for stays even at 0, so a
+// bookmark or the notification's link (?filter=failed) after the last failure is gone still shows which list is on,
+// and its list says that it is empty and offers every device.
+func TestFleetBackupsHidesChipsWithoutDevicesExceptTheCurrentOne(t *testing.T) {
+	e := fleetEnv(t, freshFleet(time.Now(), 3))
+	_, body := e.do(t, "GET", "/devices/backups?filter=all", "admin", nil)
+	chips := chipsOf(body)
+	if len(chips) != 1 || chips["All"][1] == "" {
+		t.Errorf("with nothing to filter only All is drawn, got %v", chips)
+	}
+	_, body = e.do(t, "GET", "/devices/backups?filter=failed", "admin", nil)
+	chips = chipsOf(body)
+	if c, ok := chips["Failed last run"]; !ok || c[1] == "" || c[0] != "/tf/devices/backups?filter=failed" {
+		t.Errorf("the failed chip was asked for and stays, current and pointing at itself, got %v", chips)
+	}
+	devs := cardOf(t, body, "devices")
+	if strings.Contains(devs, "<table") || !strings.Contains(devs, "No device matches this filter.") || !strings.Contains(devs, `href="/tf/devices/backups?filter=all"`) {
+		t.Errorf("an empty list says so and offers every device: %s", devs)
+	}
+	if strings.Contains(squash(devs), "Page 1 of") || strings.Contains(devs, `class="pager`) {
+		t.Errorf("an empty list shows its empty state alone, a pager under it counts nothing: %s", devs)
+	}
+	_, body = e.do(t, "GET", "/devices/backups?filter=attention", "admin", nil)
+	if c := chipsOf(body)["Needs attention"]; c[1] == "" || c[0] != "/tf/devices/backups?filter=attention" {
+		t.Errorf("an asked-for Needs attention with nothing in it points at itself: the bare address would show All, got %v", c)
+	}
+	if !strings.Contains(cardOf(t, body, "devices"), "No device needs attention.") {
+		t.Error("the empty Needs attention list does not say that nothing needs attention")
+	}
+}
+
+// Why (#1127, A3-042): 60 devices made a page of 6,000 px. The table is paged like the audit log: 25 on a page,
+// the pager's links keep filter and sort, the live refresh redraws the page the person is on, and the actions that
+// are about the fleet (Back up all now) still name every device, while "select all" is about the page.
+func TestFleetBackupsListsTwentyFiveDevicesAPage(t *testing.T) {
+	e := fleetEnv(t, freshFleet(time.Now(), 30))
+	_, body := e.do(t, "GET", "/devices/backups?filter=all&sort=device&dir=desc", "admin", nil)
+	devs := cardOf(t, body, "devices")
+	if n := len(rowCount.FindAllString(devs, -1)) - 1; n != 25 {
+		t.Errorf("the first page lists %d devices, want 25", n)
+	}
+	if !strings.Contains(squash(devs), "Page 1 of 2, 30 devices") {
+		t.Errorf("the pager does not say where we are: %s", devs)
+	}
+	if !strings.Contains(devs, `href="/tf/devices/backups?dir=desc&amp;filter=all&amp;page=2&amp;sort=device"`) {
+		t.Errorf("Next does not keep filter, sort and direction: %s", devs)
+	}
+	if !strings.Contains(devs, "plug-30") || strings.Contains(devs, `aria-label="Select plug-05"`) {
+		t.Error("descending order: the first page has plug-30 and not plug-05")
+	}
+	if !strings.Contains(devs, `aria-label="Select all devices on this page"`) {
+		t.Error("select all must say it is about the page")
+	}
+	form := regexp.MustCompile(`(?s)<form id="bk-all".*?</form>`).FindString(body)
+	if n := strings.Count(form, `name="id"`); n != 30 {
+		t.Errorf("Back up all now posts %d devices, want all 30", n)
+	}
+
+	_, body = e.do(t, "GET", "/devices/backups?filter=all&sort=device&dir=desc&page=2", "admin", nil)
+	devs = cardOf(t, body, "devices")
+	if n := len(rowCount.FindAllString(devs, -1)) - 1; n != 5 {
+		t.Errorf("the second page lists %d devices, want 5", n)
+	}
+	if !strings.Contains(devs, `hx-get="/tf/devices/backups?dir=desc&amp;filter=all&amp;page=2&amp;per=25&amp;sort=device"`) {
+		t.Errorf("the live refresh must redraw the page the person is on: %s", devs[:500])
+	}
+	_, body = e.do(t, "GET", "/devices/backups?filter=all&page=9", "admin", nil)
+	if !strings.Contains(squash(body), "Page 2 of 2, 30 devices") {
+		t.Error("a page past the end is the last page")
+	}
+}
+
+// Why (#1127): the default list is paged too, and the pager's links name the filter in effect: the explicit key keeps
+// the person on that list when it shrinks to nothing between two clicks, instead of the bare address falling to All.
+func TestFleetBackupsDefaultListPagerKeepsItsFilter(t *testing.T) {
+	f := &fakeFleet{}
+	for i := 1; i <= 27; i++ {
+		f.rows = append(f.rows, model.BackupDeviceRow{DeviceID: model.DeviceID(i), Name: fmt.Sprintf("plug-%02d", i)}) // never backed up
+	}
+	e := fleetEnv(t, f)
+	_, body := e.do(t, "GET", "/devices/backups", "admin", nil)
+	devs := cardOf(t, body, "devices")
+	if n := len(rowCount.FindAllString(devs, -1)) - 1; n != 25 {
+		t.Errorf("the default list lists %d devices, want 25", n)
+	}
+	if !strings.Contains(devs, `href="/tf/devices/backups?dir=asc&amp;filter=attention&amp;page=2&amp;sort=device"`) {
+		t.Errorf("Next on the default list does not name its filter: %s", devs)
 	}
 }

@@ -277,13 +277,21 @@ func TestTheFilesFoldNamesTheTransportThatReadTheFiles(t *testing.T) {
 	}
 }
 
-// Why (#924, #1197): "Partial" in the fleet table stands for every way the files were not taken (a firmware that sends
-// no files over MQTT whose HTTP then failed for any reason, no MAC in the inventory, a timeout), so the legend must not
-// claim that HTTP did not answer; it says what is certain and where the reason is.
-func TestTheFleetLegendDoesNotClaimWhyHTTPFailed(t *testing.T) {
-	note := fleetView{Total: 2}.FootNote()
-	if strings.Contains(note, "HTTP did not answer") || !strings.Contains(note, "Partial (the files could not be taken; the device's Backups tab says why)") {
-		t.Errorf("legend %q", note)
+// Why (#924, #1197, #1127): "Partial" in the fleet table stands for every way the files were not taken (a firmware that
+// sends no files over MQTT whose HTTP then failed for any reason, no MAC in the inventory, a timeout), so the page must
+// not claim that HTTP did not answer. The legend under the table is gone (#1127); the badge's title is the sentence that
+// was recorded with the backup, the only text that knows the reason.
+func TestTheFleetPartialBadgeTitleIsTheRecordedReasonNotAClaimAboutHTTP(t *testing.T) {
+	f := fleetFixture(time.Now())
+	f.rows[0].Files, f.rows[0].FilesNote = 0, backup.NoteFilesPrefix+"the device took too long to answer" // attic
+	e := fleetEnv(t, f)
+	_, body := e.do(t, "GET", "/devices/backups?filter=all", "admin", nil)
+	devs := cardOf(t, body, "devices")
+	if strings.Contains(body, "HTTP did not answer") || strings.Contains(body, "Partial (the files could not be taken") {
+		t.Error("the page claims why the files were not taken, or still carries the legend that did")
+	}
+	if !strings.Contains(devs, `title="`+fleetSentence(backup.NoteFilesPrefix+"the device took too long to answer")+`"`) {
+		t.Errorf("the Partial badge does not carry the recorded reason as its title:\n%s", devs)
 	}
 }
 

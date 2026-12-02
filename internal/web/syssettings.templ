@@ -200,7 +200,7 @@ templ sysCardView(p sysPage, c sysCard) {
 							</div>
 						</div>
 						<details class="fold">
-							<summary>Backups <span class="meta">{ strconv.Itoa(len(p.Storage.Orphans)) + " · " + p.Storage.OrphanSize }</span></summary>
+							<summary>{ "Show backups (" + strconv.Itoa(len(p.Storage.Orphans)) + ")" }</summary>
 							@sysOrphans(p, *p.Storage)
 						</details>
 					}
@@ -221,7 +221,7 @@ templ sysCardView(p sysPage, c sysCard) {
 						}
 					</div>
 					<details class="fold">
-						<summary>Files <span class="meta">{ strconv.Itoa(len(p.Storage.Unreferenced)) }</span></summary>
+						<summary>{ "Show files (" + strconv.Itoa(len(p.Storage.Unreferenced)) + ")" }</summary>
 						@sysUnreferencedFiles(*p.Storage)
 					</details>
 				}

@@ -345,7 +345,7 @@ func TestBackupRowsShowTheDeviceIDNextToTheName(t *testing.T) {
 	}
 
 	fe := fleetEnv(t, fleetFixture(now))
-	_, body = fe.do(t, "GET", "/devices/backups", "admin", nil)
+	_, body = fe.do(t, "GET", "/devices/backups?filter=all", "admin", nil)
 	devs := cardOf(t, body, "devices")
 	for _, want := range []string{
 		`title="attic"><span class="bk-nm"><a href="/tf/devices/1">attic</a><span class="muted nowrap bk-devid">#1</span></span></td>`,

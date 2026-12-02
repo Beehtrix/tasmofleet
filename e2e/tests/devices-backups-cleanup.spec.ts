@@ -89,10 +89,10 @@ test("bulk cleanup: deleted devices' backups, unreferenced files, Prune now", as
   // --- backups of deleted devices: a kept run stays, the others are selected and deleted
   const orphans = page.locator("#card-orphans");
   await expect(orphans).toContainText("2 backups");
-  await orphans.locator("summary", { hasText: "Backups" }).click();
+  await orphans.locator("summary", { hasText: "Show backups" }).click();
   await orphans.locator(".bk-row").last().getByRole("button", { name: "Keep" }).click();
   await expect(page.getByText("Backup kept")).toBeVisible();
-  await orphans.locator("summary", { hasText: "Backups" }).click();
+  await orphans.locator("summary", { hasText: "Show backups" }).click();
   // the kept toggle keeps its accent tint (the only cue besides the word; .bk-keep.is-kept in app.css)
   const keptTint = await orphans.locator(".btn.bk-keep.is-kept").evaluate((e) => getComputedStyle(e).backgroundColor);
   const plainTint = await orphans.locator(".btn.bk-keep:not(.is-kept)").evaluate((e) => getComputedStyle(e).backgroundColor);
@@ -135,6 +135,7 @@ test("bulk cleanup: deleted devices' backups, unreferenced files, Prune now", as
   await expect(prune).toContainText("newest backup of a device");
   await prune.getByRole("button", { name: "Prune 1 backup" }).click();
   await expect(page.getByText(/Pruned 1 backup of 1 device/)).toBeVisible();
+  await page.goto(app.url + "/devices/backups?filter=all"); // the freshly backed up device is not on the Needs attention list
   await expect(page.locator(".bk-table tbody tr", { hasText: names[0] })).toContainText("1 backup");
   await page.goto(`${app.url}/devices/${live.id}/backups`);
   await expect(page.locator(".bk-row")).toHaveCount(1);
@@ -153,7 +154,7 @@ test("bulk cleanup: deleted devices' backups, unreferenced files, Prune now", as
   await expect(page).toHaveURL(/\/devices\/backups\?nothing=prune$/);
   await expect(page.locator(".bk-nothing")).toContainText("Nothing to prune");
   await expect(page.getByRole("link", { name: "Go to the dashboard" })).toHaveCount(0);
-  await page.locator(".bk-table th a").first().click(); // any navigation of the page ends it
+  await page.locator(".dv-chips .chip").first().click(); // any navigation of the page ends it (All is always there)
   await expect(page.locator(".bk-nothing")).toHaveCount(0);
 });
 
