@@ -40,7 +40,7 @@ runs out, add more. Facts below are taken from Wikipedia; a detail that could no
 29. **South Stack** (assigned to 0.49): off Holy Island, Anglesey, Wales. First lit in 1809; automated since 1983.
 30. **Sambro Island** (assigned to 0.50): entrance of Halifax Harbour, Nova Scotia, Canada. First lit in 1758; the oldest surviving lighthouse in North America.
 31. **Cape Bruny** (assigned to 0.51): Bruny Island, Tasmania, Australia. Lit in 1838; Australia's second oldest surviving lighthouse tower.
-32. **Roter Sand**: mouth of the Weser, German North Sea. Lit in 1885; the first building erected directly on the open sea floor.
+32. **Roter Sand** (assigned to 0.52): mouth of the Weser, German North Sea. Lit in 1885; the first building erected directly on the open sea floor.
 33. **Point Reyes**: Marin County, California, USA. Lit in 1870; officially the windiest and foggiest spot on the Pacific Coast.
 34. **Kinnaird Head**: Fraserburgh, Scotland. First lit in 1787 in a tower of an old castle, which now houses the Museum of Scottish Lighthouses.
 35. **Jeddah Light**: Jeddah, Saudi Arabia. Built in 1990, 131 m tall; a credible claim to the world's tallest lighthouse.
