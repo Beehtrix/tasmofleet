@@ -50,6 +50,16 @@ Exit 0 means only: `required` of `pr.yml` is green on that head. Failure exits 1
 run it again. It re-reads the head of the PR around every reading, so a push during the wait is not mistaken for the
 result of the old head; compare `sha=` with the commit you meant to check.
 
+## Security alerts and advisories
+
+Every open code-scanning alert (Security, Code scanning) and every advisory report in triage or draft (Security,
+Advisories) is triaged as soon as it appears, not at release time. A real finding gets an issue (labels `bug` +
+`security` + area; credentials or secrets go into the current milestone) or a fix. A false positive is dismissed on
+GitHub with a concrete reason, plus a cleanup issue when a small code change would avoid it. A red CodeQL check on a
+PR is triaged before the PR lands, not waved through. An outside report sent as a private advisory is accepted by
+moving it from triage to draft, fixed in a patch release and published after the fixed image is out. The release gate
+is in [releasing](releasing.md).
+
 ## Branches and worktrees
 
 After a pull request is merged into `main`, its branch is deleted on origin and the

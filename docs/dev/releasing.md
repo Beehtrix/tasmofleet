@@ -80,6 +80,16 @@ remembers to renew it, and the project page showed the UI of 0.28.0 next to a de
   name stay valid.
 - **Patch releases (X.Y.Z with Z>0) never add or change a database migration; a schema change
   always means a new minor version.** The tag build enforces it (`make migration-guard`).
+- **Security gate before the tag** (maintainer rule, 2026-12-02): no release is tagged while a code-scanning alert or
+  an advisory report is open without an issue or a dismissal. Check both, and triage what is there ([pull-requests](pull-requests.md#security-alerts-and-advisories)):
+
+  ```sh
+  gh api 'repos/hellwand/tasmofleet/code-scanning/alerts?state=open' --jq length     # must be 0 or every one has an issue
+  gh api repos/hellwand/tasmofleet/security-advisories --jq '.[] | select(.state=="triage" or .state=="draft") | [.ghsa_id, .state, .summary] | @tsv'
+  ```
+
+  An accepted outside report is fixed in a patch release and its advisory is published once the fixed image is out
+  (see [SECURITY.md](../../SECURITY.md)).
 - Tags are signed (`git tag -s vX.Y.Z`) and only set on a green commit of `main`. A pushed `v*` tag cannot be
   moved or deleted, by anyone (ruleset `tags: release tags cannot be moved or deleted`, no bypass: deletion, update,
   non-fast-forward; creating a new `v*` tag stays allowed). A wrong tag is fixed with a new version, not by moving it;
