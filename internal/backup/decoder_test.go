@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -125,10 +127,62 @@ func TestExecDecoderTimeoutKillsProcessGroup(t *testing.T) {
 	}
 }
 
+// Why (#1406): os/exec drains Stdout/Stderr with io.Copy, which calls ReadFrom when
+// the writer embeds bytes.Buffer. That path skipped Write, so the size cap never
+// ran. A pipe source (unlike bytes.Reader) has no WriteTo, so this is the real path.
+func TestLimitedBufferCapsExecCopy(t *testing.T) {
+	for _, stream := range []string{"stdout", "stderr"} {
+		t.Run(stream, func(t *testing.T) {
+			var b limitedBuffer
+			b.max = 100
+			body := `head -c 1000 /dev/zero`
+			if stream == "stderr" {
+				body += ` >&2`
+			}
+			cmd := exec.Command("sh", "-c", body)
+			if stream == "stdout" {
+				cmd.Stdout = &b
+			} else {
+				cmd.Stderr = &b
+			}
+			if err := cmd.Run(); err != nil {
+				t.Fatal(err)
+			}
+			if !b.overflow || b.Len() != 0 {
+				t.Fatalf("overflow=%v len=%d, want overflow with an empty buffer", b.overflow, b.Len())
+			}
+		})
+	}
+}
+
+// Why (#1406): more than 8 MiB of valid JSON must fail Decode with the size error,
+// not pass or fail a later JSON check. The stand-in writes one oversized object
+// through the real ExecDecoder.exec path.
 func TestExecDecoderOutputLimit(t *testing.T) {
-	d := NewExecDecoder(writeScript(t, `yes '{"a":1}' | head -c 9000000`), t.TempDir())
-	if _, err := d.Decode(context.Background(), []byte("x")); err == nil {
-		t.Error("oversized output must fail")
+	d := NewExecDecoder(writeScript(t, `printf '{"a":"'; head -c 9000000 </dev/zero | tr '\0' a; printf '"}'`), t.TempDir())
+	_, err := d.Decode(context.Background(), []byte("x"))
+	if err == nil || !strings.Contains(err.Error(), "decoder output too large") {
+		t.Errorf("err %v, want decoder output too large", err)
+	}
+}
+
+// Why (#1406): a single stderr write already over the 4 KiB cap must set overflow so
+// quiet is false even though Write discards the bytes (Len stays 0). Lenient decode
+// is the path that reads quiet.
+func TestExecDecoderStderrLimit(t *testing.T) {
+	d := argsDecodeConfig(t, filepath.Join(t.TempDir(), "args"),
+		`echo '{"header":{"data":{"version":{"name":"16.0.0.7"}}},"a":1}'; dd if=/dev/zero bs=8192 count=1 status=none >&2`)
+	_, err := d.DecodeIgnoringWarnings(t.Context(), []byte("x"))
+	if !errors.Is(err, errLenientDecode) {
+		t.Errorf("err %v, want errLenientDecode (stderr overflow must make quiet false)", err)
+	}
+}
+
+// limitedBuffer must not implement io.ReaderFrom, or io.Copy would skip Write again.
+func TestLimitedBufferHasNoReadFrom(t *testing.T) {
+	var b limitedBuffer
+	if _, ok := any(&b).(io.ReaderFrom); ok {
+		t.Fatal("limitedBuffer must not implement io.ReaderFrom")
 	}
 }
 

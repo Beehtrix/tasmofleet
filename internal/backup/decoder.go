@@ -198,19 +198,26 @@ func (d *ExecDecoder) exec(ctx context.Context, args ...string) (out []byte, qui
 	return stdout.Bytes(), stderr.Len() == 0 && !stderr.overflow, nil // a write over the limit leaves the buffer empty
 }
 
+// limitedBuffer caps what a child may write. It must not embed bytes.Buffer: that
+// type's ReadFrom is promoted, and io.Copy (used by os/exec for Stdout/Stderr)
+// prefers ReadFrom over Write, so the cap would never run (#1406).
 type limitedBuffer struct {
-	bytes.Buffer
+	buf      bytes.Buffer
 	max      int
 	overflow bool
 }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > b.max {
+	if b.buf.Len()+len(p) > b.max {
 		b.overflow = true
 		return len(p), nil // keep draining so the child does not block
 	}
-	return b.Buffer.Write(p)
+	return b.buf.Write(p)
 }
+
+func (b *limitedBuffer) Bytes() []byte  { return b.buf.Bytes() }
+func (b *limitedBuffer) String() string { return b.buf.String() }
+func (b *limitedBuffer) Len() int       { return b.buf.Len() }
 
 var _ io.Writer = (*limitedBuffer)(nil)
 
