@@ -77,7 +77,7 @@ func TestNotFoundAndSwitchedOffPagesLeadOn(t *testing.T) {
 }
 
 // Why: the switched-off page shows an admin the setting in its code box, and the admin's primary button is the way
-// out (system settings), not a loop back to the dashboard. An operator cannot change the setting: the box shows the
+// out (the Firmware source card, where the setting lives), not a loop back to the dashboard. An operator cannot change the setting: the box shows the
 // address of the page instead (#1085; TestSwitchedOffPagesSpeakToTheRole checks the words).
 func TestSwitchedOffPageNamesTheSetting(t *testing.T) {
 	e := setup(t)
@@ -90,9 +90,14 @@ func TestSwitchedOffPageNamesTheSetting(t *testing.T) {
 	if !strings.Contains(body, `<div class="errpage-path">FIRMWARE_BASE_URL</div>`) {
 		t.Errorf("admin: setting not shown as code: %s", body)
 	}
-	settings := strings.Index(body, `<a class="btn btn-primary" href="/tf/settings/system">Open the system settings</a><a class="btn" href="/tf/">Go to the dashboard</a>`)
-	if settings < 0 {
-		t.Errorf("admin: system settings must be the primary button, ahead of the dashboard link: %s", body)
+	// One button, to the card that holds the setting: the Advanced tab's Firmware source, not the General tab
+	// the system settings open on, and no way back to the dashboard (the shell is one click away) (#1326).
+	row := between(body, `<div class="btn-row">`, `</div>`)
+	if want := `<a class="btn btn-primary" href="/tf/settings/system?tab=advanced#card-source">Open the firmware settings</a>`; !strings.Contains(row, want) {
+		t.Errorf("admin: the firmware settings must be the primary button, to the Firmware source card: %s", row)
+	}
+	if n := strings.Count(row, `<a class="btn`) + strings.Count(row, "<button"); n != 1 || strings.Contains(body, "Go to the dashboard") {
+		t.Errorf("admin: %d buttons in the row, want the one, and no link back to the dashboard: %s", n, row)
 	}
 }
 

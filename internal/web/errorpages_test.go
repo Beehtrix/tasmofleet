@@ -505,7 +505,7 @@ func TestDeniedPageLightsTheAdminPagesGroup(t *testing.T) {
 func TestSwitchedOffPagesSpeakToTheRole(t *testing.T) {
 	a, tweak := realAuth(t)
 	e, _, _, _ := sysEnvFull(t, true, tweak)
-	for _, path := range []string{"/firmware", "/updates/new", "/transactions"} {
+	for _, path := range []string{"/firmware", "/firmware/releases/x", "/updates/new", "/transactions"} {
 		resp, op := a.get(t, e, "operator", path)
 		if resp.StatusCode != http.StatusNotFound {
 			t.Fatalf("%s: status %d", path, resp.StatusCode)
@@ -519,8 +519,13 @@ func TestSwitchedOffPagesSpeakToTheRole(t *testing.T) {
 			t.Errorf("%s: the operator page lacks the plain words or the path line: %s", path, op)
 		}
 		_, ad := a.get(t, e, "admin", path)
-		if !strings.Contains(ad, `<div class="errpage-path">FIRMWARE_BASE_URL</div>`) || !strings.Contains(ad, "Open the system settings") {
-			t.Errorf("%s: the admin page lacks the setting's name or the way to the settings: %s", path, ad)
+		row := between(ad, `<div class="btn-row">`, `</div>`)
+		if !strings.Contains(ad, `<div class="errpage-path">FIRMWARE_BASE_URL</div>`) || !strings.Contains(row, `href="/tf/settings/system?tab=advanced#card-source">Open the firmware settings</a>`) {
+			t.Errorf("%s: the admin page lacks the setting's name or the way to the Firmware source card: %s", path, ad)
+		}
+		// One way on, and not an empty button for the missing second (#1326).
+		if n := strings.Count(row, `<a class="btn`) + strings.Count(row, "<button"); n != 1 || strings.Contains(ad, "Go to the dashboard") {
+			t.Errorf("%s: %d buttons in the admin page's row, want the one: %s", path, n, row)
 		}
 	}
 }

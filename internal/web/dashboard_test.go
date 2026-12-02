@@ -660,7 +660,7 @@ func TestEmptyDashboardOffersOneFirstAction(t *testing.T) {
 	if _, page := e.do(t, "GET", "/devices/new", "admin", nil); !strings.Contains(page, `id="card-scan"`) || !strings.Contains(page, "Import from TasmoAdmin") {
 		t.Error("the Add devices page does not carry the ways to add the first devices")
 	}
-	// the page that New update leads to is still there for a fleet that has devices
+	// the page stays for a bookmark: it explains instead of a bare 404 (the dashboard no longer links to it with updates off)
 	if _, page := e.do(t, "GET", "/updates/new", "admin", nil); !strings.Contains(page, "Updates are switched off") {
 		t.Error("New update with updates off does not explain why")
 	}
@@ -674,6 +674,35 @@ func TestEmptyDashboardOffersOneFirstAction(t *testing.T) {
 	}
 	if strings.Contains(dash, `<a class="btn`) || strings.Contains(dash, "<button") || strings.Contains(dash, "Add your Tasmota devices") {
 		t.Errorf("an operator is offered a button or an instruction he cannot follow: %s", dash)
+	}
+}
+
+// Why (#1326): a New update button that leads to a page saying "Updates are switched off" is a dead end. The
+// dashboard offers it only where the update page works, and that is the rule the routes are registered by (the
+// transactions and a firmware source both), so button and page cannot disagree. OTA alone and Firmware alone
+// are the drift this guards against: each is only half of the rule.
+func TestDashboardOffersNewUpdateOnlyWhenTheWizardExists(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		deps func(*Deps)
+		want bool
+	}{
+		{"neither", func(d *Deps) {}, false},
+		{"transactions only", func(d *Deps) { d.OTA = &fakeOTA{} }, false},
+		{"firmware only", func(d *Deps) { d.Firmware = &fakeFW{} }, false},
+		{"both", func(d *Deps) { d.OTA = &fakeOTA{}; d.Firmware = &fakeFW{} }, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := setupWith(t, c.deps)
+			_, body := e.do(t, "GET", "/", "admin", nil)
+			dash := between(body, `<div id="dash"`, `</main>`)
+			if !strings.Contains(dash, `<div class="stat-grid`) && !strings.Contains(dash, "kitchen") {
+				t.Fatalf("not the dashboard of a fleet with devices: %s", dash)
+			}
+			if got := strings.Contains(body, `href="/tf/updates/new">New update</a>`); got != c.want {
+				t.Errorf("New update button shown = %v, want %v", got, c.want)
+			}
+		})
 	}
 }
 

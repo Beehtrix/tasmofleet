@@ -1186,8 +1186,12 @@ templ errorPage(code, title, body, path string, primary, secondary Btn, level st
 				<div class="errpage-path">{ path }</div>
 			}
 			<div class="btn-row">
-				@Button(primary)
-				@Button(secondary)
+				if primary.Label != "" {
+					@Button(primary)
+				}
+				if secondary.Label != "" {
+					@Button(secondary)
+				}
 			</div>
 		</div>
 	</div>

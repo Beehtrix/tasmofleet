@@ -994,7 +994,8 @@ transactions that need no firmware file. The engine then gets a firmware that re
 in `app/ota.go`), so an update is refused at planning, before `fwselect.Guard`, and no `OtaUrl` or `Upgrade`
 can be sent. The UI follows: the transaction pages exist (`web.Deps.OTA`), the update wizard, its posts, the
 Firmware pages and the "Update firmware" buttons need `web.Deps.Firmware` too, and `/updates/new` explains
-what to configure. The URL is read at start-up, so a change applies after a restart; update jobs left over
+what to configure for a bookmark; the dashboard's New update button follows the same rule as the routes
+(`Deps.updatesOn`) and is not shown without both (#1326). The URL is read at start-up, so a change applies after a restart; update jobs left over
 from a run with the URL are resumed by the engine and end failed with the reason ("firmware updates are
 switched off") when they need a file.
 

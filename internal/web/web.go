@@ -352,12 +352,12 @@ func Handler(d Deps) (http.Handler, error) {
 		route("POST /transactions/{batch}/retry", op, h.batchRetry)
 		route("GET /jobs/{id}/cancel", op, h.jobCancelConfirm)
 		route("POST /jobs/{id}/cancel", op, h.jobCancel)
-		if d.Firmware != nil { // starting an update needs a firmware file; without one the pages explain (registerUnavailable)
-			route("GET /updates/new", op, h.updateForm)
-			route("POST /updates/new", op, h.updateForm) // the device list's bulk bar: the selection as a form post
-			route("POST /updates/preview", op, h.updatePreview)
-			route("POST /updates", op, h.updateSubmit)
-		}
+	}
+	if d.updatesOn() { // starting an update needs a firmware file; without one the pages explain (registerUnavailable)
+		route("GET /updates/new", op, h.updateForm)
+		route("POST /updates/new", op, h.updateForm) // the device list's bulk bar: the selection as a form post
+		route("POST /updates/preview", op, h.updatePreview)
+		route("POST /updates", op, h.updateSubmit)
 	}
 	if d.Firmware != nil {
 		route("GET /firmware", op, h.firmwarePage)
@@ -493,7 +493,7 @@ func (h *handler) view(r *http.Request, title, nav string, data any) view {
 		v.EventSeq = h.d.Hub.Seq()
 	}
 	v.Features.Transactions = h.d.OTA != nil
-	v.Features.Updates = h.d.OTA != nil && h.d.Firmware != nil // an update needs a firmware file; the transactions do not
+	v.Features.Updates = h.d.updatesOn() // an update needs a firmware file; the transactions do not
 	v.Features.Firmware = h.d.Firmware != nil
 	v.Features.Policy = h.d.Policy != nil
 	v.Features.Settings = h.d.Settings != nil
@@ -677,37 +677,46 @@ type leftItem struct {
 // keeps making sense when the feature is off.
 func (h *handler) registerUnavailable(route func(string, func(http.Handler) http.Handler, http.HandlerFunc), op func(http.Handler) http.Handler) {
 	const switchedOffText = "This feature is switched off. An admin can turn it on."
-	explain := func(title, text, setting string) http.HandlerFunc {
+	const noOTA = "Firmware updates are switched off because no firmware base URL is set. Devices fetch firmware from TasmoFleet over plain http, so they need an address to reach it at."
+	explain := func(title string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			base := httpx.BasePath(r.Context())
 			nav := navOfPath(r.URL.Path)
 			// An operator cannot fix the setting: the page says the feature is off and who can turn it on, and shows
 			// the address of the page, not the name of a variable. An admin gets the setting's name in the mono line
-			// and the way to the settings.
+			// and one way on, to the card that holds it (#1326); with no settings page the admin has the operator's.
 			e := errView{Code: "Feature switched off", Title: title, Body: switchedOffText, Path: base + r.URL.Path}
 			v := h.errorView(r, title, nav, e)
 			e.Primary, e.Secondary = wayButtons(v, base)
 			if v.IsAdmin {
-				e.Body, e.Path = text, setting
+				e.Body, e.Path = noOTA, "FIRMWARE_BASE_URL"
 				if h.d.SysConfig != nil {
-					e.Primary, e.Secondary = ui.Btn{Label: "Open the system settings", Kind: "primary", Href: base + "/settings/system"}, ui.Btn{Label: "Go to the dashboard", Href: base + "/"}
+					e.Primary, e.Secondary = ui.Btn{Label: "Open the firmware settings", Kind: "primary", Href: base + firmwareSettingsPath}, ui.Btn{}
 				}
 			}
 			h.show(w, r, http.StatusNotFound, "error", v, errPage(e))
 		}
 	}
-	const noOTA = "Firmware updates are switched off because no firmware base URL is set. Devices fetch firmware from TasmoFleet over plain http, so they need an address to reach it at."
 	if h.d.OTA == nil {
-		route("GET /transactions", op, explain("Updates are switched off", noOTA, "FIRMWARE_BASE_URL"))
+		route("GET /transactions", op, explain("Updates are switched off"))
 	}
-	if h.d.OTA == nil || h.d.Firmware == nil {
-		route("GET /updates/new", op, explain("Updates are switched off", noOTA, "FIRMWARE_BASE_URL"))
+	if !h.d.updatesOn() {
+		route("GET /updates/new", op, explain("Updates are switched off"))
 	}
 	if h.d.Firmware == nil {
-		route("GET /firmware", op, explain("Firmware is switched off", noOTA, "FIRMWARE_BASE_URL"))
-		route("GET /firmware/releases/{version}", op, explain("Firmware is switched off", noOTA, "FIRMWARE_BASE_URL"))
+		route("GET /firmware", op, explain("Firmware is switched off"))
+		route("GET /firmware/releases/{version}", op, explain("Firmware is switched off"))
 	}
 }
+
+// firmwareSettingsPath is the Firmware source card on System, Advanced, where FIRMWARE_BASE_URL is set (#1326).
+var firmwareSettingsPath = sysTabPath("advanced") + "#card-source"
+
+// updatesOn reports whether the update wizard (/updates/new and the pages it posts to) exists: an update needs the
+// transactions engine and a firmware file. The routes, the switched-off pages, Features.Updates (and so the
+// dashboard's New update button) and the list's Start button all ask this one rule, so none can offer a page that
+// answers "Updates are switched off" (#1326).
+func (d Deps) updatesOn() bool { return d.OTA != nil && d.Firmware != nil }
 
 // redirect sends a browser (303) or an HTMX request (HX-Redirect) to path
 // below the base path.

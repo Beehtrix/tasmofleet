@@ -132,10 +132,13 @@ func (h *handler) dashboard(w http.ResponseWriter, r *http.Request) {
 	d.Sub = fmt.Sprintf("%d %s", len(rows), noun(len(rows), "device", "devices"))
 	if v.IsAdmin {
 		d.AddHref = v.Base + "/devices/new" // the page that carries the ways to add (scan, by hand, import)
-		// Offered with devices only, as in the prototype: with updates switched off the page explains what to
-		// configure (FIRMWARE_BASE_URL) instead of the button just missing. A fleet without devices has nothing to
-		// update, and its one first action is Add devices (#1109).
-		d.NewUpdate = v.Base + "/updates/new"
+		// Offered with devices only, as in the prototype: a fleet without devices has nothing to update, and its one
+		// first action is Add devices (#1109). Offered only where the update page works (#1326): with updates off the
+		// button would lead to a page that says so. That page stays for a bookmark, and the setting is one click away
+		// on Settings, Advanced.
+		if v.Features.Updates {
+			d.NewUpdate = v.Base + "/updates/new"
+		}
 	}
 	tiles := s
 	if v.Simple { // no policy tile in Simple mode (#1051); the summary itself, which the facts and the list share, stays as it is
