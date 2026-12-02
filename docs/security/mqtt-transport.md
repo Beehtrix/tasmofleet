@@ -246,7 +246,10 @@ the firmware can send them (T15). `FileDownload`, `FileUpload` and
   `ReadNet` of a device stored without a MAC (nothing to compare; its `Status 5` stays routed, MQTT first, with the
   credentials where the router goes to the address); the reads that `VerifyRead` checks after them (the Settings tab,
   the policy poller), which carry the credentials before their check; and the reads after the check of
-  `verifyAndPin`, which carry them to a device whose MAC matched even when it answered without a password.
+  `verifyAndPin`, which carry them to a device whose MAC matched even when it answered without a password; the health
+  poll, which sends `Status 11` with the stored web user and password to the address without a MAC check
+  (`internal/health/service.go`, tracked in #1438); and the router's `Status 11` before an MQTT change or a backup,
+  which has the same shape (#1438).
 
 - **Low.** A broker client that spoofs a device topic can answer a query (a reply is matched by topic and by
   the command's key, not by a signature). A restore checks the MAC (`Status 5`, every reply heard before its
