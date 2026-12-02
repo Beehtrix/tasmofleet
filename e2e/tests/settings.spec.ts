@@ -194,6 +194,9 @@ test("settings form: a swap of another element does not make the refresh forget 
   const id = await plugId(page);
   await page.goto(`${app.url}/devices/${id}/settings`);
   await expect(page.locator("input[name=TelePeriod]")).toBeVisible({ timeout: 30_000 });
+  // The page draws the remembered values first and refreshes the form by itself; the events below must not race
+  // that refresh (nightly 46781428411: it landed between the synthetic beforeSwap and afterSettle and reset the memory).
+  await expect(page.locator("main [aria-busy=true]")).toHaveCount(0);
   await page.locator("#fold-advanced summary").click();
   await expect(page.locator("#fold-advanced")).toHaveAttribute("open", "");
   await page.evaluate(() => {
