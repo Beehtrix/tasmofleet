@@ -14110,6 +14110,11 @@ tbody[data-rule-list] .handle-menu > .rowmenu-body {
   left: 0;
   right: auto;
 }
+/* a closed handle menu draws nothing: its 12rem panel hangs from the 32 px handle, and the text of a hidden panel
+   still has a box that the table-cell guard (i) reads as running 16-35 px past the narrow handle cell */
+tbody[data-rule-list] .handle-menu:not([open]) > .rowmenu-body {
+  display: none;
+}
 /* the sentence under the table names the drag only where the handle is drawn */
 @media (max-width: 44.99rem) {
   .pol-drag-hint {

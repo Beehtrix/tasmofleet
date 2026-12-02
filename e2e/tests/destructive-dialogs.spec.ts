@@ -91,13 +91,13 @@ test("a policy rule's delete dialog is one shared dialog that opens on Cancel", 
   await page.goto(app.url + "/policy");
   await expect(page.locator("dialog#dlg-rule-delete")).toHaveCount(1);
   const rows = page.locator("section#rules tbody tr");
-  await rows.nth(1).locator("summary").click();
+  await rows.nth(1).locator("summary[aria-label^='Actions for']").click();
   await rows.nth(1).getByRole("link", { name: "Delete", exact: true }).click();
   const dlg = await expectDangerDialog(page);
   const id = await dlg.locator("input[name=id]").inputValue();
   await dlg.getByRole("button", { name: "Cancel", exact: true }).click();
   // the next opener refills the dialog completely: another rule's id, never the previous one's
-  await rows.nth(0).locator("summary").click();
+  await rows.nth(0).locator("summary[aria-label^='Actions for']").click();
   await rows.nth(0).getByRole("link", { name: "Delete", exact: true }).click();
   const again = await expectDangerDialog(page);
   expect(await again.locator("input[name=id]").inputValue()).not.toBe(id);
