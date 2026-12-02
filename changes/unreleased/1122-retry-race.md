@@ -1,5 +1,0 @@
----
-section: Security
-user: Retrying the stored MQTT password never writes back an older one
----
-Ticking "Retry the stored MQTT password", or leaving the own password blank, on the Edit form no longer writes the MQTT password that was read when the save started. If another admin or a backup changed it in that moment, the old value came back and a removed password was restored, or the next transfer sent TasmoFleet's broker password to the device's topic. Now neither writes a password: only the refused mark is cleared, and only while the password and the refusal are the ones that were read. If the password changed, or the device refused it again before a retry, the form says that the other changes were saved and the password part was not, and the audit log records it as refused; if the mark was already gone, the save simply succeeds. A form that does not say which password option it showed (a page opened before an old update) changes the option only when an own password was typed; if it posts another option than the stored one, the form says that the page was out of date and the option was not changed (#1122)
