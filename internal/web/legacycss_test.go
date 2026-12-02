@@ -94,6 +94,32 @@ func TestUpdateReleaseChoiceHasNoSecondRadioCardLook(t *testing.T) {
 	}
 }
 
+// Why (#1135): the preview showed two radio-card looks in one flow, the When cards at 3:1 and the "Choose the build" cards
+// at the hairline 1.29:1. Every radio card of the update flow takes the control border, so a new one that is left out of
+// the rule is the same inconsistency. (The build cards need a device with an unknown build to appear, so the e2e spec
+// cannot reach them cheaply; the rule is checked here.)
+func TestUpdateFlowRadioCardsShareTheControlBorder(t *testing.T) {
+	raw, err := os.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	for _, sel := range []string{".upd-rel .rcard", ".upd-when .rcard", ".upd-prow-build .rcard"} {
+		i := strings.Index(css, sel+",\n")
+		if i < 0 {
+			i = strings.Index(css, sel+" {")
+		}
+		if i < 0 {
+			t.Errorf("%s is not in a selector list", sel)
+			continue
+		}
+		rule, _, _ := strings.Cut(css[i:], "}")
+		if !strings.Contains(rule, "border-color: var(--color-control-border)") {
+			t.Errorf("%s does not draw the control border: %s", sel, rule)
+		}
+	}
+}
+
 // The pre-v2 component layer (the v1 "Modernist" classes) was removed from app.css (#1069). The
 // design system's components are .btn, .bdg, .ucard, .utabs and the tone classes t-*; a v1 class
 // that is written again, in the stylesheet or in a template, is a second component system that

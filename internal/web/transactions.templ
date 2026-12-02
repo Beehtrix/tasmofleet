@@ -711,6 +711,9 @@ templ updatePreviewPage(p previewPage, csrf string) {
 				if p.Skips() > 0 {
 					<dt>Skipped</dt><dd>{ plural(p.Skips(), "device") }</dd>
 				}
+				if p.Form.SkipBackup {
+					<dt>Backup</dt><dd class="upd-warn" data-no-backup>None: devices are flashed without a backup first</dd>
+				}
 				if sharedPath != "" {
 					<dt>How it is sent</dt><dd data-path-shared>{ sharedPath }</dd>
 				}

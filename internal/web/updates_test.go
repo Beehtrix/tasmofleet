@@ -1226,6 +1226,38 @@ func TestWhatHappensFoldsTheInternals(t *testing.T) {
 	}
 }
 
+// Why (#1134): moving Delivery into the closed Details fold hid "no backup" from the review step. Unticking "Back up
+// each device before flashing" is the riskiest choice on the page (a failed flash leaves nothing to restore), so a
+// choice the person made is never hidden: it is said outside the fold, and the default says nothing.
+func TestWhatHappensShowsNoBackupOutsideTheFold(t *testing.T) {
+	e, o, _, _ := setupOTA(t)
+	o.items[1] = ota.PreviewItem{DeviceID: 1, Decision: "upgrade", Plan: model.PlanDirect, Filename: "tasmota.bin.gz", Path: transport.DownloadMQTT, PathText: mqttPathText}
+	for _, c := range []struct {
+		name string
+		form url.Values
+		want bool
+	}{
+		{"unticked", url.Values{"backup_shown": {"1"}}, true},
+		{"ticked", url.Values{"backup_shown": {"1"}, "backup": {"1"}}, false},
+	} {
+		form := url.Values{"id": {"1"}, "release": {"16.1.0"}, "policy": {"only-newer"}}
+		for k, v := range c.form {
+			form[k] = v
+		}
+		_, body := e.do(t, "POST", "/updates/preview", "operator", form)
+		card := whatHappens(t, body)
+		i := strings.Index(card, `<details class="fold upd-details"`)
+		if i < 0 {
+			t.Fatalf("%s: no Details fold: %s", c.name, card)
+		}
+		fold, _, _ := strings.Cut(card[i:], "</details>")
+		outside := card[:i] + card[i+len(fold):]
+		if got := strings.Contains(outside, "without a backup first"); got != c.want {
+			t.Errorf("%s: no-backup line outside the Details fold = %v, want %v: %s", c.name, got, c.want, outside)
+		}
+	}
+}
+
 // Why (#1134, A4-004): the quick selection was a row of submit buttons of an empty GET form, which a screen reader
 // announces as buttons that navigate. It is a menu of links to the page with the choice in the URL (the same GET as
 // before, so no CSRF token ends up in an address); static/select.js still picks in the page when it runs.

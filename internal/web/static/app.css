@@ -10028,11 +10028,13 @@ nav.crumbs a {
   border: 0;
 }
 .upd-rel .rcard,
-.upd-when .rcard {
+.upd-when .rcard,
+.upd-prow-build .rcard {
   border-color: var(--color-control-border);
 }
 .upd-rel .rcard:has(input:checked),
-.upd-when .rcard:has(input:checked) {
+.upd-when .rcard:has(input:checked),
+.upd-prow-build .rcard:has(input:checked) {
   border-color: var(--color-accent);
 }
 .upd-older .rcards {
