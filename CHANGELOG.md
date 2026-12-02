@@ -4,6 +4,12 @@ All notable changes. Breaking changes are marked **breaking**. tasmofleet has no
 compatibility shims (see CLAUDE.md), so read this before upgrading. Database migrations
 always upgrade automatically.
 
+## 0.51.2 "Cape Bruny" (2026-12-02)
+
+### Changed
+
+- **Devices → Device backups opens on the devices that need attention** These are the devices with no backup, a backup older than the limit, or a failed last run; while there are none, the page opens on All, and All has its own address (`?filter=all`). The device table shows 25 devices per page, and filter chips that count 0 are hidden (All and the one you are on stay). The columns read Backups, Files, Last backup and Result, "No backup" is plain text instead of a badge, and the Partial and Settings only badges open the device's Backups tab. The Storage card is one line of totals with a link to the devices without a backup, the three cleanup cards open with "Show affected devices (N)", "Show backups (N)" and "Show files (N)", and the Last run card points to the Schedule card. With 60 devices the page on a phone is about half as tall as before (#1127)
+
 ## 0.51.1 "Cape Bruny" (2026-12-02)
 
 ### Changed
