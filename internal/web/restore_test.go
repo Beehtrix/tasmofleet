@@ -523,17 +523,25 @@ func TestRestoreOverridesAreOfferedPerRiskAndPassedOn(t *testing.T) {
 }
 
 // Why: the refusal sentences are fixed texts; device error text never reaches the page.
+// A vanished path after confirm (ErrNoPath / ErrNotConfigured) must also be 422 with
+// refusalText, not a 500 through h.fail (#1416).
 func TestRestoreRefusalsUseFixedTexts(t *testing.T) {
 	e, _, rs := newDiffEnv(t)
-	for err, want := range map[error]string{
-		restore.ErrIdentity:       "not the device in the inventory",
-		restore.ErrFamilyMismatch: "another chip family",
-		restore.ErrVersionUnknown: "unknown",
-	} {
-		rs.err = fmt.Errorf("%w: dial tcp 10.1.2.3: secret-detail", err)
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{fmt.Errorf("%w: dial tcp 10.1.2.3: secret-detail", restore.ErrIdentity), "not the device in the inventory"},
+		{fmt.Errorf("%w: dial tcp 10.1.2.3: secret-detail", restore.ErrFamilyMismatch), "another chip family"},
+		{fmt.Errorf("%w: dial tcp 10.1.2.3: secret-detail", restore.ErrVersionUnknown), "unknown"},
+		{fmt.Errorf("%w: HTTP is unreachable; the device has no MQTT password", restore.ErrNoPath), "no way to restore this device"},
+		{restore.ErrNotConfigured, "cannot restore"},
+	}
+	for _, tc := range cases {
+		rs.err = tc.err
 		resp, body := e.do(t, "POST", "/backups/1/restore", "admin", url.Values{"confirm": {"1"}})
-		if resp.StatusCode != 422 || !strings.Contains(body, want) || strings.Contains(body, "secret-detail") {
-			t.Errorf("%v: %d\n%s", err, resp.StatusCode, body)
+		if resp.StatusCode != 422 || !strings.Contains(body, tc.want) || strings.Contains(body, "secret-detail") {
+			t.Errorf("%v: %d\n%s", tc.err, resp.StatusCode, body)
 		}
 	}
 }

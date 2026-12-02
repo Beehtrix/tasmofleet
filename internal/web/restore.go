@@ -233,8 +233,7 @@ func (h *handler) restoreStart(w http.ResponseWriter, r *http.Request) {
 		h.renderConfirm(w, r, http.StatusUnprocessableEntity, p)
 	case errors.Is(err, restore.ErrBusy), errors.Is(err, restore.ErrOTAActive):
 		h.message(w, r, http.StatusConflict, h.deviceMessageView(r, d, "Restore not started", "Another operation on this device is running. Try again when it has finished."))
-	case errors.Is(err, restore.ErrIdentity), errors.Is(err, restore.ErrFamilyMismatch), errors.Is(err, restore.ErrVersionUnknown),
-		errors.Is(err, restore.ErrNewerBackup), errors.Is(err, restore.ErrNotDump), errors.Is(err, restore.ErrNoAddress):
+	case isRefusal(err):
 		h.message(w, r, http.StatusUnprocessableEntity, h.deviceMessageView(r, d, "Restore not started", refusalText(err)))
 	case err != nil:
 		h.fail(w, r, err)
