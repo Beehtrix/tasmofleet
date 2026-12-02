@@ -124,10 +124,11 @@ test("pages: intros fit one line and labels are short", async ({ page }) => {
       const { h, lh } = await lead.evaluate((e) => ({ h: e.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(e).lineHeight) || 24 }));
       if (h > lh * 1.4) bad.push(`${name}: intro wraps (${Math.round(h)}px): ${(await lead.innerText()).slice(0, 60)}`);
     }
+    // a radio card's second line (.rcard-body span: a date, a note) describes the choice like a field's help text; its title (b) is the label (#1135)
     const labels = await page.locator("main label:visible").evaluateAll((els) =>
       els.map((l) => {
         const c = l.cloneNode(true) as HTMLElement;
-        c.querySelectorAll("input, select, textarea, small, button, code, .info, .ufield-help, .ufield-err").forEach((x) => x.remove());
+        c.querySelectorAll("input, select, textarea, small, button, code, .info, .ufield-help, .ufield-err, .rcard-body span").forEach((x) => x.remove());
         return (c.textContent ?? "").trim();
       }),
     );

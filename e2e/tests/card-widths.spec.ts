@@ -86,6 +86,13 @@ const exempt: Exempt[] = [
   use("policy rule", "History of this rule · 1 version"),
   use("transactions", "History", true), // 61 % today (#419 decision): a hair under the line must not fail the guard
 
+  // New rule (#1141): the templates are one full-width card of links, by decision: a row of bordered template cards
+  // (name, what it does, the command), each stretched to its column. Their text is short, so the text reaches only
+  // a third of the card although the cards fill it edge to edge, and one row of cells is not read as a list in columns.
+  use("policy rule new", "From a template"),
+  // "Other ways to start" is a card that is only a closed fold: one line until opened, like the rule history above
+  use("policy rule new", "Other ways to start"),
+
   // Single-form and confirmation pages stay narrow (decision of 2026-11-05).
   span("device edit"),
 ];

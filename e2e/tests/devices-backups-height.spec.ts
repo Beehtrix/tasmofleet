@@ -63,12 +63,14 @@ for (const [width, label] of [[375, "phone"], [1280, "desktop"]] as const) {
     await page.goto(fleet.app.url + "/devices/backups?filter=all");
     const badge = page.locator(".bk-table td a.bdg").first();
     await expect(badge, "the fixture has a device with settings only").toBeVisible();
-    await badge.scrollIntoViewIfNeeded(); // elementFromPoint answers null outside the viewport
-    // one evaluate, polled: the table is a live region and a swap between two reads would leave a detached node
+    // one evaluate, polled: the table is a live region and a swap between two calls would leave a detached node
+    // (a separate scrollIntoViewIfNeeded failed so in the nightly of 2026-12-02: "Element is not attached to the DOM"),
+    // so the scroll is in the same evaluate, and a swap makes the next poll look again
     await expect
       .poll(
         () =>
           badge.evaluate((el) => {
+            el.scrollIntoView({ block: "center" }); // elementFromPoint answers null outside the viewport
             const cs = getComputedStyle(el);
             const r = el.getBoundingClientRect();
             const link = getComputedStyle(el.closest("tr")!.querySelector("a:not(.bdg)")!);
