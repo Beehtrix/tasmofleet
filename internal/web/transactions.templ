@@ -458,16 +458,16 @@ templ updateNewPage(f updateForm, csrf string) {
 							<span class="upd-n" data-select-n>{ strconv.Itoa(f.SelectedN()) } selected</span>
 							if len(f.Options) > 0 {
 								<details class="umenu upd-quick">
-									<summary class="btn btn-link btn-sm">Select</summary>
+									<summary class="btn btn-link btn-sm">Quick select</summary>
 									<div class="menu-panel" role="group" aria-label="Quick selection">
-										<button type="submit" class="menu-item" form="pick-form" name="select" value="all" data-pick="all" data-picker="picker">All that can be updated</button>
+										<a class="menu-item" href={ templ.SafeURL(f.QuickHref("all")) } data-pick="all" data-picker="picker">Devices that can be updated</a>
 										if f.Release != "" {
-											<button type="submit" class="menu-item" form="pick-form" name="select" value="update" data-pick="update" data-picker="picker">All with an update to { f.Release }</button>
+											<a class="menu-item" href={ templ.SafeURL(f.QuickHref("update")) } data-pick="update" data-picker="picker">All with an update to { f.Release }</a>
 										}
 										for _, fam := range f.Families {
-											<button type="submit" class="menu-item" form="pick-form" name="select" value={ "family:" + fam.Family } data-pick={ "family:" + fam.Family } data-picker="picker">All { chipNameOf(fam.Family) } ({ strconv.Itoa(fam.Count) })</button>
+											<a class="menu-item" href={ templ.SafeURL(f.QuickHref("family:" + fam.Family)) } data-pick={ "family:" + fam.Family } data-picker="picker">All { chipNameOf(fam.Family) } ({ strconv.Itoa(fam.Count) })</a>
 										}
-										<button type="submit" class="menu-item" form="pick-form" name="select" value="none" data-pick="none" data-picker="picker">None</button>
+										<a class="menu-item" href={ templ.SafeURL(f.QuickHref("none")) } data-pick="none" data-picker="picker">None</a>
 									</div>
 								</details>
 							}
@@ -504,39 +504,51 @@ templ updateNewPage(f updateForm, csrf string) {
 				@ui.CardOf(ui.CardData{Title: "3 · Options", Rank: 3, Class: "upd-opts", LabelledBy: "opt-h"}) {
 					<input type="hidden" name="backup_shown" value="1"/>
 					<label class="upd-opt"><input type="checkbox" name="backup" value="1" checked?={ !f.SkipBackup }/>Back up each device before flashing</label>
-					<label class="upd-opt">
-						Policy
-						<select name="policy">
-							for _, o := range f.PolicyOpts() {
-								<option value={ o.Value } title={ o.Text } selected?={ o.Checked }>{ o.Label }</option>
-							}
-						</select>
-					</label>
-					<label class="upd-opt">
-						Delivery
-						<select name="delivery">
-							for _, o := range f.DeliveryOpts() {
-								<option value={ o.Value } selected?={ o.Checked }>{ o.Label }</option>
-							}
-						</select>
-					</label>
-					<label class="upd-opt">
-						Variant override
-						<input name="variant" value={ f.Variant } placeholder="keep the detected variant"/>
-					</label>
+					<details class="fold upd-adv" open?={ f.AdvancedOpen() }>
+						<summary>Advanced</summary>
+						<div class="upd-adv-body">
+							<div class="upd-adv-f">
+								<label class="upd-opt">
+									Which devices
+									<select name="policy">
+										for _, o := range f.PolicyOpts() {
+											<option value={ o.Value } selected?={ o.Checked }>{ o.Label }</option>
+										}
+									</select>
+								</label>
+								@optHelp(f.PolicyOpts())
+							</div>
+							<div class="upd-adv-f">
+								<label class="upd-opt">
+									How devices get the file
+									<select name="delivery">
+										for _, o := range f.DeliveryOpts() {
+											<option value={ o.Value } selected?={ o.Checked }>{ o.Label }</option>
+										}
+									</select>
+								</label>
+								@optHelp(f.DeliveryOpts())
+							</div>
+							<div class="upd-adv-f">
+								<label class="upd-opt">
+									Build override (rarely needed)
+									<input name="variant" value={ f.Variant } placeholder="keep the detected build"/>
+								</label>
+								<p class="upd-help">Only for a device that runs a custom or unrecognised firmware: the build TasmoFleet installs on it, for example tasmota. Leave it empty and every device keeps its own build.</p>
+							</div>
+						</div>
+					</details>
 				}
 			}
 			@ui.CardStack(1) {
 				@ui.CardOf(ui.CardData{Title: "2 · Release", Rank: 2, Class: "upd-rel", LabelledBy: "rel-h"}) {
-					for _, o := range f.RelOpts {
-						@relOption(o)
+					if len(f.RelOpts) > 0 {
+						@ui.RadioCards("Release", "release", f.RelOpts)
 					}
 					if len(f.OlderRels) > 0 {
 						<details class="upd-older">
 							<summary class="btn btn-link btn-sm">Older releases ({ strconv.Itoa(len(f.OlderRels)) })</summary>
-							for _, o := range f.OlderRels {
-								@relOption(o)
-							}
+							@ui.RadioCards("Older releases", "release", f.OlderRels)
 						</details>
 					}
 					if len(f.RelOpts) == 0 {
@@ -560,26 +572,21 @@ templ updateNewPage(f updateForm, csrf string) {
 			}
 		}
 	</form>
-	<form id="pick-form" method="get" action={ templ.SafeURL(f.Base + "/updates/new") }></form>
 }
 
-templ relOption(o ui.Option) {
-	<label class="upd-relopt">
-		<input type="radio" name="release" value={ o.Value } checked?={ o.Checked }/>
-		<span class="upd-relopt-t">{ o.Label }</span>
-		<small class="upd-relopt-d">
-			if !o.TextStamp.IsZero() {
-				@ui.StampedText(o.TextStamp)
-			} else {
-				{ o.Text }
-			}
-		</small>
-	</label>
+// optHelp is the visible help of a choice: one line per option, so what each does can be read on a phone too.
+templ optHelp(opts []ui.Option) {
+	<ul class="upd-help">
+		for _, o := range opts {
+			<li><b>{ o.Label }</b> { o.Text }</li>
+		}
+	</ul>
 }
 
 // updatePreviewPage is the answer to "Review update" (step 4): what each device gets and what
 // happens, then Start update. It is a page of its own, so it also works without JavaScript.
 templ updatePreviewPage(p previewPage, csrf string) {
+	{{ sharedPath := p.SharedPath() }}
 	@ui.PageHeader("New firmware update", "Pick devices and a release, check the plan, choose when to start.")
 	<div class="upd-split upd-split-prev">
 		<div class="upd-main">
@@ -642,7 +649,7 @@ templ updatePreviewPage(p previewPage, csrf string) {
 								</select>
 							</label>
 						}
-						if r.PathText() != "" {
+						if r.PathText() != "" && r.PathText() != sharedPath {
 							<span class="upd-prow-note" data-path>{ r.PathText() }</span>
 						}
 						if r.Go && r.Item.Plan == model.PlanStaged {
@@ -704,25 +711,33 @@ templ updatePreviewPage(p previewPage, csrf string) {
 				if p.Skips() > 0 {
 					<dt>Skipped</dt><dd>{ plural(p.Skips(), "device") }</dd>
 				}
-				<dt>Files</dt><dd>{ strconv.Itoa(len(p.Files)) }</dd>
-				if len(p.Files) > 0 {
-					<dt>Download first</dt><dd>Nothing</dd>
-					<dt>From cache</dt><dd class="mono">{ joinComma(p.Files) }</dd>
+				if sharedPath != "" {
+					<dt>How it is sent</dt><dd data-path-shared>{ sharedPath }</dd>
 				}
-				if p.Bytes > 0 {
-					<dt>Sent to devices</dt><dd>{ humanBytes(p.Bytes) } over the LAN</dd>
-				}
-				<dt>Delivery</dt>
-				<dd data-visual-mask>
-					{{ lead, url, tail := p.Delivery() }}
-					{ lead }
-					if url != "" {
-						<span class="upd-url">@ui.Soft(url)</span>
-					}
-					{ tail }
-				</dd>
 				<dt>Estimated</dt><dd>{ updateEstimate(p.Upgrades(), p.Parallel) }</dd>
 			</dl>
+			<details class="fold upd-details">
+				<summary>Details</summary>
+				<dl class="upd-facts upd-facts-wide">
+					<dt>Files</dt><dd>{ strconv.Itoa(len(p.Files)) }</dd>
+					if len(p.Files) > 0 {
+						<dt>Download first</dt><dd>Nothing</dd>
+						<dt>From cache</dt><dd class="mono">{ joinComma(p.Files) }</dd>
+					}
+					if p.Bytes > 0 {
+						<dt>Sent to devices</dt><dd>{ humanBytes(p.Bytes) } over the LAN</dd>
+					}
+					<dt>Delivery</dt>
+					<dd data-visual-mask>
+						{{ lead, url, tail := p.Delivery() }}
+						{ lead }
+						if url != "" {
+							<span class="upd-url">@ui.Soft(url)</span>
+						}
+						{ tail }
+					</dd>
+				</dl>
+			</details>
 			<p class="upd-rule" data-starts-rule data-late={ strconv.Itoa(p.When.LateMinutes()) } hidden?={ !p.When.ShowRule() }><b>If TasmoFleet is down at <span data-clock>{ p.When.RuleClock() }</span>,</b> the update starts as soon as TasmoFleet is back, but only until <span data-deadline>{ p.When.RuleDeadline() }</span> ({ strconv.Itoa(p.When.LateMinutes()) } minutes after the start time). If TasmoFleet is back later than that, the update is not started at all and TasmoFleet sends a notification. Devices are checked again when the update starts.</p>
 			<div class="upd-go">
 				@ui.Button(ui.Btn{Label: "Back", Tall: true, Type: "submit", Form: "change"})

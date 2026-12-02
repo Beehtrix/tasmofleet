@@ -183,7 +183,7 @@ for (const m of modes) {
 
     await page.goto(app.url + "/updates/new");
     await look("updates-new");
-    await quickPick(page, "All that can be updated");
+    await quickPick(page, "Devices that can be updated");
     await look("updates-new-selected");
     // The batch only covers two devices so the others stay free for the pages above.
     await quickPick(page, "None");

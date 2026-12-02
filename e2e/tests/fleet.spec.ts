@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { deviceBox } from "../support/devicelist";
-import { pickForUpdate, quickPick, startUpdate, txnState } from "../support/updates";
+import { openAdvanced, pickForUpdate, quickPick, startUpdate, txnState } from "../support/updates";
 import { test, expect } from "../support/fixtures";
 import { App, Devenv, freePort, startApp, startDevenv, writeTasmoAdminDir } from "../support/stack";
 
@@ -73,7 +73,7 @@ test("update picker: outdated preselected, quick selection, the plan counts alon
   await expect(checked).toHaveCount(outdated);
   await expect(plan).toHaveText(String(outdated));
 
-  await quickPick(page, "All that can be updated");
+  await quickPick(page, "Devices that can be updated");
   await expect(checked).toHaveCount(total);
   await expect(plan).toHaveText(String(total));
   await expect(page.locator("[data-select-n]")).toHaveText(`${total} selected`);
@@ -85,8 +85,8 @@ test("update picker: outdated preselected, quick selection, the plan counts alon
   await expect(checked).toHaveCount(0);
   await expect(plan).toHaveText("0");
 
-  await quickPick(page, "All that can be updated");
-  await page.locator("label.upd-relopt", { hasText: "Tasmota 16.1.0" }).click();
+  await quickPick(page, "Devices that can be updated");
+  await page.locator(".upd-rel label.rcard", { hasText: "Tasmota 16.1.0" }).click();
   await page.getByRole("button", { name: "Review update" }).click();
   await expect(page.getByRole("heading", { name: /^4 · Preview/ })).toBeVisible();
   await expect(page.locator(".upd-prow")).toHaveCount(total);
@@ -97,7 +97,7 @@ test("update picker without JavaScript: the quick selection works on the server"
   const page = await ctx.newPage();
   await page.goto(app.url + "/updates/new");
   const eligible = await page.locator("input[name=id]:not(:disabled)").count();
-  await quickPick(page, "All that can be updated");
+  await quickPick(page, "Devices that can be updated");
   await expect(page.locator("input[name=id]:checked")).toHaveCount(eligible);
   await quickPick(page, "None");
   await expect(page.locator("input[name=id]:checked")).toHaveCount(0);
@@ -115,7 +115,7 @@ test("a device that is excluded from OTA is not selectable and says why", { tag:
   const row = page.locator("label.upd-pick-row").filter({ hasText: "esp32-dimmer" });
   await expect(row.locator("input[name=id]")).toBeDisabled();
   await expect(row).toContainText("Excluded from updates");
-  await quickPick(page, "All that can be updated");
+  await quickPick(page, "Devices that can be updated");
   await expect(row.locator("input[name=id]")).not.toBeChecked();
   // undo, later tests use the device
   await page.goto(app.url + "/devices");
@@ -178,7 +178,7 @@ test("a cancelled transaction can be retried; both transactions link to each oth
   await page.setExtraHTTPHeaders(operator);
   await waitAllReachable(page);
   await pickForUpdate(page, app.url, ["esp32c3-sensor"]);
-  await page.locator("label.upd-relopt", { hasText: "Tasmota 16.1.0" }).click();
+  await page.locator(".upd-rel label.rcard", { hasText: "Tasmota 16.1.0" }).click();
   await startUpdate(page);
   const original = page.url();
   await page.getByRole("link", { name: "Cancel remaining" }).click();
@@ -217,7 +217,7 @@ test("ESP32-S2: refused until a build is chosen, then previewed and started", { 
   test.setTimeout(240_000);
   await page.setExtraHTTPHeaders(operator);
   await pickForUpdate(page, app.url, ["esp32s2-board"]);
-  await page.locator("label.upd-relopt", { hasText: "Tasmota 16.1.0" }).click();
+  await page.locator(".upd-rel label.rcard", { hasText: "Tasmota 16.1.0" }).click();
   await page.getByRole("button", { name: "Review update" }).click();
 
   const row = page.locator(".upd-prow").filter({ hasText: "esp32s2-board" });
@@ -259,7 +259,8 @@ test("ESP32-S2: refused until a build is chosen, then previewed and started", { 
     await expect(page.getByLabel("Select esp32s2-board", { exact: true })).toBeEnabled({ timeout: 2_000 });
   }).toPass({ timeout: 150_000 });
   await pickForUpdate(page, app.url, ["esp32s2-board"]);
-  await page.locator("label.upd-relopt", { hasText: "Tasmota 16.1.0" }).click();
+  await page.locator(".upd-rel label.rcard", { hasText: "Tasmota 16.1.0" }).click();
+  await openAdvanced(page);
   await page.locator("select[name=policy]").selectOption("reinstall"); // the board already runs 16.1.0
   await page.getByRole("button", { name: "Review update" }).click();
   const again = page.locator(".upd-prow").filter({ hasText: "esp32s2-board" });
@@ -292,7 +293,7 @@ test("update batch: preview, staged ESP8266 and direct ESP32 succeed, unknown ch
   await page.setExtraHTTPHeaders(operator);
   await pickForUpdate(page, app.url, ["lamp-1m", "esp32-dimmer", "mystery-chip"]);
   const lampId = await page.getByLabel("Select lamp-1m", { exact: true }).getAttribute("value");
-  await page.locator("label.upd-relopt", { hasText: "Tasmota 16.1.0" }).click();
+  await page.locator(".upd-rel label.rcard", { hasText: "Tasmota 16.1.0" }).click();
   await page.getByRole("button", { name: "Review update" }).click();
 
   const preview = (name: string) => page.locator(".upd-prow").filter({ hasText: name });
@@ -359,10 +360,12 @@ test("push where possible: ESP32 is updated by upload, ESP8266 downloads, nothin
   const otaBefore = (await (await request.get(`http://${addr}/cm?cmnd=OtaUrl`)).json()).OtaUrl;
   await page.setExtraHTTPHeaders(operator);
   await pickForUpdate(page, app.url, ["esp32-dual-ota", "plug-4m"]);
-  await page.locator("label.upd-relopt", { hasText: "Tasmota 16.1.0" }).click();
+  await page.locator(".upd-rel label.rcard", { hasText: "Tasmota 16.1.0" }).click();
+  await openAdvanced(page);
   await page.locator("select[name=delivery]").selectOption("push");
   await page.getByRole("button", { name: "Review update" }).click();
 
+  await page.locator("details.upd-details > summary").click(); // the delivery sentence is in What happens' Details
   await expect(page.getByText(/uploads the file to 1 device; the others fetch/)).toBeVisible();
   const preview = (name: string) => page.locator(".upd-prow").filter({ hasText: name });
   await expect(preview("esp32-dual-ota")).toContainText("→ 16.1.0");
@@ -388,7 +391,8 @@ test("push where possible: ESP32 is updated by upload, ESP8266 downloads, nothin
 test("push where possible: a safeboot-layout ESP32 is previewed as a push through safeboot", { tag: "@core" }, async ({ page }) => {
   await page.setExtraHTTPHeaders(operator);
   await pickForUpdate(page, app.url, ["esp32-safeboot-layout"]);
-  await page.locator("label.upd-relopt", { hasText: "Tasmota 16.1.0" }).click();
+  await page.locator(".upd-rel label.rcard", { hasText: "Tasmota 16.1.0" }).click();
+  await openAdvanced(page);
   await page.locator("select[name=delivery]").selectOption("push");
   await page.getByRole("button", { name: "Review update" }).click();
   const row = page.locator(".upd-prow").filter({ hasText: "esp32-safeboot-layout" });

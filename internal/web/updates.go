@@ -10,6 +10,7 @@ import (
 	"github.com/hellwand/tasmofleet/internal/firmware"
 	"github.com/hellwand/tasmofleet/internal/fwselect"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strconv"
@@ -61,16 +62,16 @@ type familyGroup struct {
 type updateForm struct {
 	Options    []updateOption
 	Families   []familyGroup
-	Filter     string // query string of the device filter, kept by the no-JS "select" buttons
+	Filter     string // query string of the device filter (the quick-select links do not carry it)
 	Releases   []string
 	Customs    []customOption // uploaded images, offered after the upstream releases, never preselected
 	Release    string
 	Policy     string
 	Variant    string
 	SkipBackup bool
-	// Delivery is the "Delivery" choice: empty (every device downloads the
-	// image, default) or "push" (push where possible: tasmofleet uploads it
-	// to each ESP32 that can take it, the others download).
+	// Delivery is the "How devices get the file" choice: empty (every device
+	// downloads the image, default) or "push" (push where possible: tasmofleet
+	// uploads it to each ESP32 that can take it, the others download).
 	Delivery string
 	Error    string
 	Notice   string
@@ -103,21 +104,35 @@ func (f updateForm) FileCount() int {
 	return len(files)
 }
 
-// PolicyOpts and DeliveryOpts are the choices of the Options section, the current one
-// checked.
+// PolicyOpts and DeliveryOpts are the choices of the Advanced fold ("Which devices" and "How devices get the file"),
+// the current one checked. Their texts are shown as help lines under the field, never as a hover text (#1134):
+// the labels say which devices are flashed, not the name the engine gives the policy. The three values are
+// the engine's; each label names what the policy adds to "only devices on an older version".
 func (f updateForm) PolicyOpts() []ui.Option {
 	return checked(f.Policy, string(model.PolicyOnlyNewer), []ui.Option{
-		{Value: string(model.PolicyOnlyNewer), Label: "Only newer", Text: "Devices already at or above the release are left alone."},
-		{Value: string(model.PolicyReinstall), Label: "Reinstall", Text: "Flash the release even if the device already runs it."},
-		{Value: string(model.PolicyAllowDowngrade), Label: "Allow downgrade", Text: "Also install an older release than the one on the device."},
+		{Value: string(model.PolicyOnlyNewer), Label: "Only devices on an older version", Text: "Devices already on the release or a newer one are left alone."},
+		{Value: string(model.PolicyReinstall), Label: "Also devices already on this version", Text: "Flash the release again on a device that already runs it. Devices on a newer version are still left alone."},
+		{Value: string(model.PolicyAllowDowngrade), Label: "Also devices on a newer version (downgrade)", Text: "Install this release on a device that runs a newer one. Devices already on this version are still left alone."},
 	})
 }
 
 func (f updateForm) DeliveryOpts() []ui.Option {
 	return checked(f.Delivery, "", []ui.Option{
-		{Value: "", Label: "Download (all devices)"},
-		{Value: string(model.DeliveryPush), Label: "Push where possible (ESP32; others download)"},
+		{Value: "", Label: "Download from TasmoFleet", Text: "Every device downloads the file from TasmoFleet."},
+		{Value: string(model.DeliveryPush), Label: "Push when possible", Text: "TasmoFleet uploads the file to each ESP32 that can take it. The other devices download it."},
 	})
+}
+
+// AdvancedOpen says whether the Advanced fold is drawn open: a choice off its default is never hidden in a closed
+// fold (the page comes back from the preview's Change with the posted options).
+func (f updateForm) AdvancedOpen() bool {
+	return (f.Policy != "" && f.Policy != string(model.PolicyOnlyNewer)) || f.Delivery != "" || f.Variant != ""
+}
+
+// QuickHref is the link of a quick-select item: this page with the choice in the query (the GET the no-JS
+// selection makes; select.js picks in the page instead when it runs).
+func (f updateForm) QuickHref(mode string) string {
+	return f.Base + "/updates/new?select=" + url.QueryEscape(mode)
 }
 
 // checked marks the option whose value is v (def when v matches none).
@@ -536,11 +551,11 @@ func (r previewRow) LanguageName() string {
 	return "language_" + strconv.FormatInt(int64(r.Device.ID), 10)
 }
 
-// VariantChoiceText explains a refusal that only the variant override lifts (fwselect.ErrVariantChoiceNeeded):
+// VariantChoiceText explains a refusal that only the build override lifts (fwselect.ErrVariantChoiceNeeded):
 // the device runs a firmware TasmoFleet does not replace unasked. Only a chip with build options also
 // needs the build chosen.
 func (r previewRow) VariantChoiceText() string {
-	t := `This device runs a custom or unrecognised firmware, which is only replaced on request: go Back and enter the variant override "tasmota"`
+	t := `This device runs a custom or unrecognised firmware, which is only replaced on request: go Back, open Advanced and enter "tasmota" as the build override`
 	if len(r.BuildOptions) > 0 {
 		t += ", then choose the build"
 	}
@@ -700,6 +715,28 @@ type previewPage struct {
 	Files    []string // the different files the devices get, in row order
 	Bytes    int64    // what is sent to the devices in total (0 unknown)
 	FwDir    string   // the directory the devices fetch from (pull), "" unknown
+}
+
+// SharedPath is the update path sentence that most rows going ahead share (the first of them wins a tie), "" when no
+// row goes ahead. The preview says it once in What happens and a row prints its own only where it differs (#1134), so
+// 18 devices on one path do not read it 18 times. The wording stays the chooser's (#987): this only groups it.
+func (p previewPage) SharedPath() string {
+	count, first := map[string]int{}, map[string]int{}
+	for i, r := range p.Rows {
+		if t := r.PathText(); r.Go && t != "" {
+			if count[t] == 0 {
+				first[t] = i
+			}
+			count[t]++
+		}
+	}
+	best := ""
+	for t, n := range count {
+		if best == "" || n > count[best] || (n == count[best] && first[t] < first[best]) {
+			best = t
+		}
+	}
+	return best
 }
 
 // Delivery says how the files reach the devices: the text before the address the devices fetch

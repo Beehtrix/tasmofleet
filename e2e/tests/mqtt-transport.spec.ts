@@ -177,7 +177,7 @@ async function reviewMQTTUpdate(page: import("@playwright/test").Page, name: key
   page.setDefaultTimeout(8_000);
   await expect(async () => {
     await pickById(page, name);
-    await page.locator("label.upd-relopt", { hasText: "Tasmota 16.1.0" }).click();
+    await page.locator(".upd-rel label.rcard", { hasText: "Tasmota 16.1.0" }).click();
     await page.getByRole("button", { name: "Review update" }).click();
     await expect(row()).toBeVisible();
     await expect(row()).not.toContainText("probe failed", { timeout: 5_000 });
@@ -214,7 +214,7 @@ test("fw-blocked device shows no download path", async ({ page }) => {
   });
   await expect(page.locator("#log-lines"), "the job's log names the reason").toContainText("cannot reach the firmware server", { timeout: 5_000 });
   await pickById(page, "mq-fw-blocked");
-  await page.locator("label.upd-relopt", { hasText: "Tasmota 16.1.0" }).click();
+  await page.locator(".upd-rel label.rcard", { hasText: "Tasmota 16.1.0" }).click();
   await page.getByRole("button", { name: "Review update" }).click();
   await expect(page.locator(".upd-prow")).toContainText("no path");
   await expect(page.getByRole("button", { name: "Start update", exact: true })).toHaveCount(0);

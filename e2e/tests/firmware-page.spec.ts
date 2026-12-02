@@ -139,7 +139,7 @@ test("a file held by a running update cannot be deleted", async ({ page }) => {
   test.setTimeout(240_000);
   await page.setExtraHTTPHeaders(operator);
   await pickForUpdate(page, app.url, ["lamp-1m"]);
-  await page.locator("label.upd-relopt", { hasText: "Tasmota 16.1.0" }).click();
+  await page.locator(".upd-rel label.rcard", { hasText: "Tasmota 16.1.0" }).click();
   await startUpdate(page);
 
   // While the job runs, the cached files say which transaction needs a file and offer no

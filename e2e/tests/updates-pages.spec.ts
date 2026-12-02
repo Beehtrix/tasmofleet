@@ -2,7 +2,7 @@ import { test, expect } from "../support/fixtures";
 import { contrast } from "../support/contrast";
 import { menuFloatProblem } from "../support/layout";
 import { hitBox } from "../support/target";
-import { pickForUpdate, txnState } from "../support/updates";
+import { openAdvanced, pickForUpdate, txnState } from "../support/updates";
 import type { Page } from "@playwright/test";
 import { App, Devenv, freePort, startApp, startDevenv, writeTasmoAdminDir } from "../support/stack";
 
@@ -37,6 +37,7 @@ test("push where possible with an ESP8266 selected: the form says it downloads i
   await page.setExtraHTTPHeaders(admin);
   await pickForUpdate(page, app.url, []);
   const hint = page.locator("[data-push-hint]");
+  await openAdvanced(page);
   const delivery = page.locator("select[name=delivery]");
   await expect(hint).toBeHidden();
   await page.getByLabel("Select plug-4m-http").check();
@@ -232,5 +233,32 @@ for (const scheme of ["light", "dark"] as const) {
     expect(run.length, "running is stripes").toBeGreaterThan(2);
     for (let i = 1; i < run.length; i++) expect(run[i].x, "a gap between two stripes").toBeGreaterThan(run[i - 1].x + run[i - 1].w);
     expect(new Set(of("t-danger").map((p) => p.y)).size, "failed is a checker over two rows").toBe(2);
+  });
+}
+
+// Why (#1135, A4-006): the release cards drew a hidden radio and a hairline border at 1.29:1 against the card, so an unselected
+// release was hard to see as a choice at all. The release is a radio card like every other (visible 16 px radio), and the
+// card in the update flow, here the release and the preview's When, has the control border: 3:1 or more in both themes
+// (WCAG 1.4.11).
+for (const scheme of ["light", "dark"] as const) {
+  test(`the update flow's radio cards have a visible radio and a 3:1 border (${scheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setExtraHTTPHeaders(admin);
+    await pickForUpdate(page, app.url, ["esp32-dimmer"]);
+    const check = async (card: ReturnType<Page["locator"]>, where: string) => {
+      const m = await card.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        const r = getComputedStyle(el.querySelector("input")!);
+        const box = el.querySelector("input")!.getBoundingClientRect();
+        return { border: cs.borderTopColor, surface: getComputedStyle(el.parentElement!.closest(".ucard") ?? document.body).backgroundColor, opacity: r.opacity, w: box.width };
+      });
+      expect(m.opacity, `${where}: the radio is drawn`).toBe("1");
+      expect(m.w, `${where}: the radio is a real control`).toBeGreaterThanOrEqual(16);
+      expect(await contrast(page, m.border, m.surface), `${scheme} ${where}: border ${m.border} on ${m.surface}`).toBeGreaterThanOrEqual(3);
+    };
+    await check(page.locator(".upd-rel .rcard:not(:has(input:checked))").first(), "an unselected release");
+    await page.getByRole("button", { name: "Review update" }).click();
+    await expect(page.locator(".upd-when")).toBeVisible();
+    await check(page.locator(".upd-when .rcard:not(:has(input:checked))").first(), "the unselected When card");
   });
 }

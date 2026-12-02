@@ -106,7 +106,7 @@ test("upload a custom image, update an ESP8266 with it, delete it", async ({ pag
   await expect(row).toHaveAttribute("title", /ESP8266 \/ .*uploaded as my-build\.bin/);
 
   await pickForUpdate(page, app.url, ["lamp-1m"]);
-  const custom = page.locator("label.upd-relopt", { hasText: "e2e build" });
+  const custom = page.locator(".upd-rel label.rcard", { hasText: "e2e build" });
   await expect(custom).toContainText(`Custom firmware ${version}`);
   await expect(custom.locator("input")).not.toBeChecked(); // never the default
   await custom.click();

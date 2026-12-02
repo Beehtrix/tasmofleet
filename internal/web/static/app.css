@@ -10012,38 +10012,30 @@ nav.crumbs a {
 .ucard.upd-rel > h2 {
   margin: 0 0 var(--sp-4);
 }
-.upd-relopt {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  padding: var(--sp-10) var(--sp-12);
-  border: var(--hair-w) solid var(--color-border);
-  border-radius: var(--r-code);
-  background: var(--color-surface);
-  cursor: pointer;
-}
-.upd-relopt:has(input:checked) {
-  border-color: var(--color-accent);
-  background: var(--color-accent-bg);
-}
-.upd-relopt:has(input:focus-visible) {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
-}
-.upd-relopt input {
+/* the release choice is ui.RadioCards (.rcard, #1135): one radio-card look in the flow. Its card names the group, so the
+   legend is for a screen reader; the unselected border is the control border (3:1 against the card, WCAG 1.4.11), which
+   .rcard itself keeps at the hairline colour for the pages that are not this flow (deviation 13) */
+.upd-rel .rcards > legend,
+.upd-older .rcards > legend {
   position: absolute;
-  opacity: 0;
-  pointer-events: none;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: calc(-1 * var(--sp-1));
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
-.upd-relopt-t {
-  font-weight: 600;
+.upd-rel .rcard,
+.upd-when .rcard {
+  border-color: var(--color-control-border);
 }
-.upd-relopt-d {
-  font-size: var(--fs-small);
-  color: var(--color-text-2);
+.upd-rel .rcard:has(input:checked),
+.upd-when .rcard:has(input:checked) {
+  border-color: var(--color-accent);
 }
-.upd-older > .upd-relopt {
+.upd-older .rcards {
   margin-top: var(--sp-8);
 }
 .ucard.upd-opts {
@@ -10077,6 +10069,42 @@ nav.crumbs a {
   background: var(--color-surface);
   color: var(--color-text);
   font: 400 var(--fs-ui) var(--font-sans);
+}
+/* Options: the backup choice stays in the card, the three fields sit in the closed Advanced fold; each field has its
+   explanation as visible lines below it (#1134) */
+.upd-adv {
+  grid-column: 1 / -1;
+}
+.upd-adv-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--sp-14) var(--sp-24);
+  padding-top: var(--sp-6);
+}
+.upd-adv-f {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+  min-width: 0;
+}
+.upd-help {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  font-size: var(--fs-small);
+  color: var(--color-text-2);
+}
+.upd-help b {
+  display: block;
+  font-weight: 600;
+  color: var(--color-text);
+}
+/* What happens: the file names, the cache and the address the devices fetch from are in a fold of their own */
+.upd-details > .upd-facts {
+  padding-top: var(--sp-6);
 }
 .ucard.upd-aside {
   gap: var(--sp-10);
@@ -10333,8 +10361,7 @@ html:has(dialog#dlg-txn:modal) body {
 }
 /* the page's labels are rows, not the form's stacked, bold labels */
 .upd-pick-row,
-.upd-opt,
-.upd-relopt {
+.upd-opt {
   font-weight: 400;
 }
 .upd-opt select {

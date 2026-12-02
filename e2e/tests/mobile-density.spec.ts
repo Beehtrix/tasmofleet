@@ -554,7 +554,8 @@ test("update: the sticky plan keeps Review update reachable", async ({ page }) =
   await page.goto(app.url + "/updates/new");
   await page.evaluate(() => window.scrollTo(0, 300));
   await expect(page.getByRole("button", { name: "Review update" })).toBeInViewport();
-  await expect(page.getByLabel("Variant override")).toBeVisible();
+  await page.locator("details.upd-adv > summary").click();
+  await expect(page.getByLabel("Build override")).toBeVisible();
   await expect(page.getByLabel("Power after update")).toHaveCount(0); // #551
 });
 

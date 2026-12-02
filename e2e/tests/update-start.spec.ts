@@ -42,7 +42,7 @@ async function preview(page: Page): Promise<void> {
     await expect(page.getByLabel("Select lamp-1m", { exact: true })).toBeEnabled({ timeout: 1000 });
   }).toPass({ timeout: 30_000 });
   await pickForUpdate(page, app.url, ["lamp-1m"]);
-  await page.locator("label.upd-relopt", { hasText: "Tasmota 16.1.0" }).click();
+  await page.locator(".upd-rel label.rcard", { hasText: "Tasmota 16.1.0" }).click();
   await page.getByRole("button", { name: "Review update" }).click();
   await expect(page.getByRole("heading", { name: "5 · When" })).toBeVisible();
   await expect(goButton(page)).toBeVisible(); // the device goes ahead: there is something to start

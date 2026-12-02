@@ -124,7 +124,7 @@ test("cancelling a plan: the dialog names Keep schedule and opens on it", async 
     await expect(page.getByLabel("Select lamp-1m", { exact: true })).toBeEnabled({ timeout: 1000 });
   }).toPass({ timeout: 30_000 });
   await pickForUpdate(page, app.url, ["lamp-1m"]);
-  await page.locator("label.upd-relopt", { hasText: "Tasmota 16.1.0" }).click();
+  await page.locator(".upd-rel label.rcard", { hasText: "Tasmota 16.1.0" }).click();
   await page.getByRole("button", { name: "Review update" }).click();
   await page.getByLabel("Start at a chosen time").check();
   await page.getByText("Tomorrow night 03:00").click();

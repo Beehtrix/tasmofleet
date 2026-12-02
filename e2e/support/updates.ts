@@ -19,8 +19,14 @@ export async function startUpdate(page: Page): Promise<void> {
 /** txnState is the state badge of the open transaction: Running, Succeeded, Cancelled, "1 succeeded · 1 failed", ... */
 export const txnState = (page: Page) => page.locator("#txn-state");
 
-/** quickPick chooses an entry of the new update's quick selection menu ("All that can be updated", "None", ...). */
+/** quickPick chooses an entry of the new update's Quick select menu ("Devices that can be updated", "None", ...). */
 export async function quickPick(page: Page, item: string | RegExp): Promise<void> {
   await page.locator("details.upd-quick > summary").click();
-  await page.getByRole("button", { name: item, exact: typeof item === "string" }).click();
+  await page.getByRole("link", { name: item, exact: typeof item === "string" }).click();
+}
+
+/** openAdvanced opens the Advanced fold of the new update's options (Which devices, How devices get the file, Build override). */
+export async function openAdvanced(page: Page): Promise<void> {
+  const fold = page.locator("details.upd-adv");
+  if ((await fold.getAttribute("open")) === null) await fold.locator("> summary").click();
 }

@@ -68,6 +68,32 @@ func TestNoRulesForRemovedSubnav(t *testing.T) {
 	}
 }
 
+// Why (#1135, A4-006): the release choice had a look of its own (.upd-relopt: a hidden radio, a border at 1.29:1 against
+// the card), a second radio-card style next to .rcard that nothing kept in step. The release is ui.RadioCards like every
+// other radio choice, so a .upd-relopt that comes back, in the stylesheet or in a template, is that second look again.
+func TestUpdateReleaseChoiceHasNoSecondRadioCardLook(t *testing.T) {
+	raw, err := os.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "upd-relopt") {
+		t.Error("app.css still has .upd-relopt rules; the release choice is ui.RadioCards (.rcard)")
+	}
+	err = filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || (!strings.HasSuffix(path, ".templ") && !strings.HasSuffix(path, ".js")) {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err == nil && strings.Contains(string(b), "upd-relopt") {
+			t.Errorf("%s still names upd-relopt", path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The pre-v2 component layer (the v1 "Modernist" classes) was removed from app.css (#1069). The
 // design system's components are .btn, .bdg, .ucard, .utabs and the tone classes t-*; a v1 class
 // that is written again, in the stylesheet or in a template, is a second component system that

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -312,7 +313,7 @@ func TestUpdateDialogHasNoPowerChoice(t *testing.T) {
 	e, o, _, _ := setupOTA(t)
 	o.items[1] = ota.PreviewItem{DeviceID: 1, Decision: "upgrade", Plan: model.PlanStaged, Filename: "tasmota.bin.gz"}
 	_, picker := e.do(t, "GET", "/updates/new?id=1", "operator", nil)
-	if !strings.Contains(picker, "Policy") || strings.Contains(strings.ToLower(picker), "power after update") || strings.Contains(picker, "power_after") {
+	if !strings.Contains(picker, "Which devices") || strings.Contains(strings.ToLower(picker), "power after update") || strings.Contains(picker, "power_after") {
 		t.Fatalf("the picker offers a power choice or lost its options: %s", picker)
 	}
 	form := url.Values{"id": {"1"}, "release": {"16.1.0"}, "policy": {"only-newer"}, "power_after": {"leave"}}
@@ -469,8 +470,8 @@ func TestDeliveryChoiceReachesTheEngineAndSurvivesPreview(t *testing.T) {
 func TestUpdateFormOffersTheDeliveryChoice(t *testing.T) {
 	e, _, _, _ := setupOTA(t)
 	_, body := e.do(t, "GET", "/updates/new", "operator", nil)
-	if !strings.Contains(body, `name="delivery"`) || !strings.Contains(body, `<option value="" selected>Download (all devices)`) ||
-		!strings.Contains(body, `<option value="push">Push where possible (ESP32; others download)`) {
+	if !strings.Contains(body, `name="delivery"`) || !strings.Contains(body, `<option value="" selected>Download from TasmoFleet`) ||
+		!strings.Contains(body, `<option value="push">Push when possible`) {
 		t.Fatalf("no delivery select: %s", body)
 	}
 }
@@ -602,7 +603,7 @@ func TestPreviewOnlyS2NeedsAChoiceNotADeadEnd(t *testing.T) {
 
 // Why (#889): a vendor build on an ESP8266 (tasmota-NOUS_A1T_DE) is refused until the person names a
 // variant (safety rule 1), and the person who hit it (#872) did not know what to do. Every refused
-// unknown variant must name the variant override, as the ESP32-S2 row does, but an ESP8266 has no build
+// unknown variant must name the build override, as the ESP32-S2 row does, but an ESP8266 has no build
 // to choose: no radios, no "choose the build". A refusal that is not a variant choice keeps its reason.
 func TestPreviewNamesTheVariantChoiceForAnEsp8266(t *testing.T) {
 	e, o, _, _ := setupOTA(t)
@@ -610,7 +611,7 @@ func TestPreviewNamesTheVariantChoiceForAnEsp8266(t *testing.T) {
 	o.items[4] = ota.PreviewItem{DeviceID: 4, Decision: "refuse", Reason: "select: device runs \"unknown\": fwselect: choose a variant", VariantChoice: true}
 	form := url.Values{"id": {"4"}, "release": {"16.1.0"}, "policy": {"only-newer"}}
 	_, body := e.do(t, "POST", "/updates/preview", "operator", form)
-	for _, want := range []string{"custom or unrecognised firmware", "go Back and enter the variant override", "tasmota"} {
+	for _, want := range []string{"custom or unrecognised firmware", "go Back, open Advanced and enter", "build override", "tasmota"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("preview lacks %q: %s", want, body)
 		}
@@ -620,7 +621,7 @@ func TestPreviewNamesTheVariantChoiceForAnEsp8266(t *testing.T) {
 	}
 	o.items[4] = ota.PreviewItem{DeviceID: 4, Decision: "refuse", Reason: "select: device runs a firmware nobody expected"}
 	_, body = e.do(t, "POST", "/updates/preview", "operator", form)
-	if strings.Contains(body, "variant override") || !strings.Contains(body, "Device runs a firmware nobody expected") {
+	if strings.Contains(body, "build override") || !strings.Contains(body, "Device runs a firmware nobody expected") {
 		t.Fatalf("a refusal that is no variant choice must show its own reason: %s", body)
 	}
 }
@@ -1041,16 +1042,210 @@ func TestPreviewShowsTheDevicePageSentenceForEveryPath(t *testing.T) {
 		want[id] = rowByKey(c.Actions, "Update (download)").Sub
 	}
 	_, body := e.do(t, "POST", "/updates/preview", "operator", url.Values{"id": {"1", "2"}, "release": {"16.1.0"}, "policy": {"only-newer"}})
-	got := regexp.MustCompile(`<span class="upd-prow-note" data-path>([^<]*)</span>`).FindAllStringSubmatch(body, -1)
-	if len(got) != 2 {
-		t.Fatalf("want a path note on each of the two rows, got %d: %s", len(got), body)
+	// two rows, two paths: the first row's path is the one What happens says (a tie), the other row keeps its own note
+	shared := regexp.MustCompile(`<dd data-path-shared>([^<]*)</dd>`).FindStringSubmatch(body)
+	notes := regexp.MustCompile(`<span class="upd-prow-note" data-path>([^<]*)</span>`).FindAllStringSubmatch(body, -1)
+	if shared == nil || len(notes) != 1 {
+		t.Fatalf("want the shared sentence in What happens and one note on the row that differs, got %q and %d notes: %s", shared, len(notes), body)
 	}
-	for i, id := range []model.DeviceID{1, 2} {
-		if text := html.UnescapeString(got[i][1]); text != want[id] {
-			t.Errorf("device %d: preview says %q, device page says %q", id, text, want[id])
-		}
+	if text := html.UnescapeString(shared[1]); text != want[1] {
+		t.Errorf("What happens says %q, device page says %q", text, want[1])
+	}
+	if text := html.UnescapeString(notes[0][1]); text != want[2] {
+		t.Errorf("device 2: preview says %q, device page says %q", text, want[2])
 	}
 	if strings.Contains(body, "Over MQTT:") {
 		t.Errorf("the preview still prefixes the path with Over MQTT: %s", body)
+	}
+}
+
+// mqttPathText is the chooser's sentence for an update over MQTT, as the engine hands it to the preview.
+const mqttPathText = "commands over MQTT, the image over HTTP from TasmoFleet's firmware server; the device is reached over MQTT"
+
+// pageSlice is s from the first from to the next to (exclusive), or a fatal error naming what is missing.
+func pageSlice(t *testing.T, s, from, to string) string {
+	t.Helper()
+	i := strings.Index(s, from)
+	if i < 0 {
+		t.Fatalf("no %q in: %s", from, s)
+	}
+	out, _, _ := strings.Cut(s[i:], to)
+	return out
+}
+
+// whatHappens is the "What happens" card of a preview page.
+func whatHappens(t *testing.T, body string) string {
+	t.Helper()
+	i := strings.Index(body, `id="what-h"`)
+	if i < 0 {
+		t.Fatalf("no What happens card: %s", body)
+	}
+	card, _, _ := strings.Cut(body[i:], "</aside>")
+	return card
+}
+
+// Why (#1134, A4-002): a fleet of 18 devices that all go the same way read the same sentence 18 times, so the one row
+// that went another way (and why it did) was lost in the noise. The sentence belongs to the page: it is said once in
+// What happens, and a row prints a note only where its path differs, so the note is the thing that stands out.
+func TestPreviewSaysTheSharedPathOnce(t *testing.T) {
+	e, o, _, _ := setupOTA(t)
+	var ids []string
+	for i := 10; i < 28; i++ { // 18 devices on the shared path
+		id := model.DeviceID(i)
+		e.inv.devs[id] = model.Device{ID: id, Name: "dev" + strconv.Itoa(i), Address: "10.0.1." + strconv.Itoa(i), Identity: model.Identity{Family: model.ChipESP32, Version: "15.0.0", Variant: "tasmota32"}}
+		o.items[id] = ota.PreviewItem{DeviceID: id, Decision: "upgrade", Plan: model.PlanDirect, Filename: "tasmota32.bin", Path: transport.DownloadMQTT, PathText: mqttPathText}
+		ids = append(ids, strconv.Itoa(i))
+	}
+	other := "commands over HTTP, the image over HTTP from TasmoFleet's firmware server"
+	o.items[1] = ota.PreviewItem{DeviceID: 1, Decision: "upgrade", Plan: model.PlanDirect, Filename: "tasmota.bin.gz", Path: transport.DownloadHTTP, PathText: other}
+	ids = append([]string{"1"}, ids...)
+	_, body := e.do(t, "POST", "/updates/preview", "operator", url.Values{"id": ids, "release": {"16.1.0"}, "policy": {"only-newer"}})
+
+	shared := html.EscapeString("Commands over MQTT, the image over HTTP from TasmoFleet's firmware server; the device is reached over MQTT.")
+	if n := strings.Count(body, shared); n != 1 {
+		t.Fatalf("the shared path sentence appears %d times, want once:\n%s", n, body)
+	}
+	if !strings.Contains(whatHappens(t, body), shared) {
+		t.Errorf("the shared sentence is not in What happens: %s", whatHappens(t, body))
+	}
+	notes := regexp.MustCompile(`<span class="upd-prow-note" data-path>([^<]*)</span>`).FindAllStringSubmatch(body, -1)
+	if len(notes) != 1 || html.UnescapeString(notes[0][1]) != "Commands over HTTP, the image over HTTP from TasmoFleet's firmware server." {
+		t.Fatalf("only the device that goes another way keeps a note, got %q", notes)
+	}
+}
+
+// Why (#1134): the shared sentence is the one most rows going ahead share. Which one is a pure function of the rows,
+// so these edge cases pin it: it must not depend on map order, count a refused row's reason, or invent a sentence
+// when nothing goes ahead.
+func TestSharedPathOfThePreview(t *testing.T) {
+	row := func(go_ bool, text string) previewRow {
+		return previewRow{Go: go_, Item: ota.PreviewItem{Path: transport.DownloadMQTT, PathText: text}}
+	}
+	for _, c := range []struct {
+		name string
+		rows []previewRow
+		want string
+	}{
+		{"no row goes ahead", []previewRow{row(false, "a"), row(false, "a")}, ""},
+		{"no rows", nil, ""},
+		{"one row", []previewRow{row(true, "a")}, "A."},
+		{"the majority wins", []previewRow{row(true, "a"), row(true, "b"), row(true, "b")}, "B."},
+		{"a tie goes to the first row", []previewRow{row(true, "b"), row(true, "a"), row(true, "a"), row(true, "b")}, "B."},
+		{"a refused row never counts", []previewRow{row(false, "r"), row(false, "r"), row(true, "a")}, "A."},
+		{"a row without a path says nothing", []previewRow{row(true, ""), row(true, "a")}, "A."},
+	} {
+		if got := (previewPage{Rows: c.rows}).SharedPath(); got != c.want {
+			t.Errorf("%s: SharedPath = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// Why (#1134, A4-001): Policy, Delivery and Variant override were words of the engine, and what each choice does was
+// only a hover text, so nobody on a phone could read it. The fields say in plain words which devices and how the file
+// arrives, the explanation is on the page, and they sit in a closed Advanced fold because most updates never touch them.
+func TestNewUpdateOptionsSayWhatTheyDo(t *testing.T) {
+	e, _, _, _ := setupOTA(t)
+	_, body := e.do(t, "GET", "/updates/new", "operator", nil)
+	card := pageSlice(t, body, `class="r3 ucard upd-opts"`, "</section>")
+	for _, gone := range []string{">Policy<", "Policy\n", "Delivery\n", ">Delivery<", "Variant override", " title="} {
+		if strings.Contains(card, gone) {
+			t.Errorf("the options card still has %q: %s", gone, card)
+		}
+	}
+	fold := pageSlice(t, card, `<details class="fold upd-adv"`, "</details>")
+	if strings.HasPrefix(fold, `<details class="fold upd-adv" open`) {
+		t.Errorf("a default form opens the Advanced fold: %s", fold)
+	}
+	for _, want := range []string{
+		"Which devices", "Only devices on an older version", "Devices already on the release or a newer one are left alone.",
+		"How devices get the file", "Download from TasmoFleet", "Push when possible",
+		"Build override (rarely needed)", `name="policy"`, `name="delivery"`, `name="variant"`,
+		`<option value="reinstall"`, `<option value="allow-downgrade"`,
+	} {
+		if !strings.Contains(fold, want) {
+			t.Errorf("the Advanced fold lacks %q: %s", want, fold)
+		}
+	}
+	if !strings.Contains(card, `name="backup"`) || strings.Contains(fold, `name="backup"`) {
+		t.Errorf("the backup choice is a plain option outside the fold: %s", card)
+	}
+}
+
+// Why (#1134): a fold that is closed must never hide a choice the person made. "Change" from the preview comes back
+// with the posted options, so any of them off its default opens the fold, and a default form leaves it closed.
+func TestAdvancedFoldOpensForAChosenOption(t *testing.T) {
+	e, _, _, _ := setupOTA(t)
+	open := func(extra url.Values) bool {
+		form := url.Values{"id": {"1"}, "release": {"16.1.0"}, "policy": {"only-newer"}, "delivery": {""}, "variant": {""}}
+		for k, v := range extra {
+			form[k] = v
+		}
+		_, body := e.do(t, "POST", "/updates/new", "operator", form)
+		return strings.Contains(body, `<details class="fold upd-adv" open`)
+	}
+	if open(nil) {
+		t.Error("default options opened the fold")
+	}
+	for name, extra := range map[string]url.Values{
+		"policy":   {"policy": {"reinstall"}},
+		"delivery": {"delivery": {"push"}},
+		"variant":  {"variant": {"sensors"}},
+	} {
+		if !open(extra) {
+			t.Errorf("a chosen %s left the fold closed, hiding the choice", name)
+		}
+	}
+}
+
+// Why (#1134, A4-003): What happens answers "what will this do and when" in four lines. File names, the cache and
+// the address the devices fetch from are for a person debugging, so they sit in a closed Details fold. The Start row,
+// the late-start rule and the Start button are what the start script keeps in step, so they stay visible.
+func TestWhatHappensFoldsTheInternals(t *testing.T) {
+	e, o, _, _ := setupOTA(t)
+	o.items[1] = ota.PreviewItem{DeviceID: 1, Decision: "upgrade", Plan: model.PlanDirect, Filename: "tasmota.bin.gz", Path: transport.DownloadMQTT, PathText: mqttPathText}
+	_, body := e.do(t, "POST", "/updates/preview", "operator", url.Values{"id": {"1"}, "release": {"16.1.0"}, "policy": {"only-newer"}})
+	card := whatHappens(t, body)
+	i := strings.Index(card, `<details class="fold upd-details"`)
+	if i < 0 {
+		t.Fatalf("no Details fold: %s", card)
+	}
+	fold, _, _ := strings.Cut(card[i:], "</details>")
+	outside := card[:i] + card[i+len(fold):]
+	for _, want := range []string{"Files", "From cache", "Delivery"} {
+		if !strings.Contains(fold, want) || strings.Contains(outside, ">"+want+"<") {
+			t.Errorf("%q belongs inside the Details fold only", want)
+		}
+	}
+	if strings.HasPrefix(fold, `<details class="fold upd-details" open`) {
+		t.Error("Details is open on load")
+	}
+	for _, want := range []string{"data-starts", "data-starts-rule", `id="start-go"`, ">Target<", ">Devices<", ">Estimated<"} {
+		if !strings.Contains(outside, want) || strings.Contains(fold, want) {
+			t.Errorf("%q must stay visible, outside the Details fold", want)
+		}
+	}
+}
+
+// Why (#1134, A4-004): the quick selection was a row of submit buttons of an empty GET form, which a screen reader
+// announces as buttons that navigate. It is a menu of links to the page with the choice in the URL (the same GET as
+// before, so no CSRF token ends up in an address); static/select.js still picks in the page when it runs.
+func TestQuickSelectUsesLinks(t *testing.T) {
+	e, _, _, _ := setupOTA(t)
+	_, body := e.do(t, "GET", "/updates/new", "operator", nil)
+	menu := pageSlice(t, body, `class="umenu upd-quick"`, "</details>")
+	if !strings.Contains(menu, ">Quick select</summary>") {
+		t.Errorf("the menu is not called Quick select: %s", menu)
+	}
+	links := regexp.MustCompile(`<a [^>]*href="([^"]*)"[^>]*data-pick="([^"]*)"[^>]*>([^<]*)</a>`).FindAllStringSubmatch(menu, -1)
+	if len(links) < 3 || links[0][3] != "Devices that can be updated" || links[0][2] != "all" || !strings.HasSuffix(links[0][1], "/updates/new?select=all") {
+		t.Fatalf("the first item is not the link to Devices that can be updated: %q in %s", links, menu)
+	}
+	if strings.Contains(menu, "<button") || strings.Contains(body, `id="pick-form"`) || strings.Contains(body, `form="pick-form"`) {
+		t.Errorf("the quick selection still submits buttons of a GET form: %s", menu)
+	}
+	// the links work without script: the server honours the choice
+	_, body = e.do(t, "GET", "/updates/new?select=none", "operator", nil)
+	if !strings.Contains(body, `data-select-n>0 selected`) {
+		t.Errorf("select=none left a device ticked: %s", body)
 	}
 }
