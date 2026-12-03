@@ -261,6 +261,8 @@ test("a command that no Tasmota version of the fleet has is refused with the ver
 // Why (#662): a device that was flashed to minimal firmware (an update in progress) answers no Status 5, so its
 // reads cannot be tied to the stored MAC and are refused. The Settings tab must say what is going on, not
 // "The device could not be read". The entry is given a MAC like a device that was probed before the update.
+// Since #1328 /settings refuses limited firmware at entry with a 409 message page (not the in-tab text of #662), so
+// the page is asserted: it names the firmware, says when settings work again and leads to the device page (#1470).
 test("the Settings tab of a device on minimal firmware says so", async ({ page }) => {
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(join(app.dataDir, "tasmofleet.db"));
@@ -275,9 +277,11 @@ test("the Settings tab of a device on minimal firmware says so", async ({ page }
   await page.goto(app.url + "/devices");
   const href = await page.getByRole("link", { name: "lamp-minimal", exact: true }).first().getAttribute("href");
   await page.goto(app.url + href + "/settings");
-  const msg = page.locator("#settings-view");
-  await expect(msg).toContainText("The device runs minimal firmware (an update is in progress); its settings can be read after the update.");
+  const msg = page.locator("main");
+  await expect(msg).toContainText("The device runs minimal firmware, which cannot read or change settings.");
+  await expect(msg).toContainText("Its settings can be changed once the normal firmware is back.");
   await expect(msg).not.toContainText("The device could not be read");
+  await expect(page.getByRole("link", { name: "Back to lamp-minimal" })).toHaveAttribute("href", href!);
   const dir = process.env.UI_SHOTS_DIR;
   if (dir) {
     for (const w of [1280, 375]) {
