@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -127,5 +128,45 @@ func TestLoadAcceptsStricterMode(t *testing.T) {
 func TestLoadFailsWhenDirMissing(t *testing.T) {
 	if _, err := LoadOrCreate(filepath.Join(t.TempDir(), "nope")); err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+// A first write that fails (disk full, file size limit) must not leave a partial secret.key behind: the next start
+// would read 0 bytes and refuse to run until an operator deleted the file by hand (#1363).
+func TestFailedFirstWriteLeavesNothingBehind(t *testing.T) {
+	dir := t.TempDir()
+	var old syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &old); err != nil {
+		t.Skip(err)
+	}
+	lim := old
+	lim.Cur = 0
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &lim); err != nil {
+		t.Skip(err)
+	}
+	_, err := LoadOrCreate(dir)
+	if rerr := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &old); rerr != nil {
+		t.Fatal(rerr)
+	}
+	if err == nil {
+		t.Skip("the file size limit did not make the write fail")
+	}
+	if entries, rerr := os.ReadDir(dir); rerr != nil || len(entries) != 0 {
+		t.Fatalf("failed first start left %v (%v)", entries, rerr)
+	}
+	if _, err := LoadOrCreate(dir); err != nil {
+		t.Fatalf("later start blocked: %v", err)
+	}
+}
+
+// The key is written to a temp file and renamed, so no temp file may remain after a successful start.
+func TestLoadOrCreateLeavesOnlyTheKeyFile(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := LoadOrCreate(dir); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != KeyFile {
+		t.Fatalf("data dir holds %v (%v), want only %s", entries, err, KeyFile)
 	}
 }
