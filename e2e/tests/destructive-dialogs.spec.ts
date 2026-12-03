@@ -100,6 +100,10 @@ test("bulk bar: a cancelled Restart dialog does not open again by itself after t
     });
   });
   await page.getByRole("button", { name: "Cancel" }).click();
+  // a swap between the registration and the click does not count: only one after the cancel
+  await page.evaluate(() => {
+    (window as unknown as { __swapsAfterCancel: number }).__swapsAfterCancel = 0;
+  });
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   // at least one swap has happened after the cancel (an SSE cell swap of the list)
   await expect.poll(() => page.evaluate(() => (window as unknown as { __swapsAfterCancel: number }).__swapsAfterCancel), { timeout: 30_000 }).toBeGreaterThan(0);

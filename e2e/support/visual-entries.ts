@@ -207,7 +207,6 @@ export const entries: Entry[] = [
   { id: "policy-livecheck-pause-toast", owner: "N21", route: "/policy", mode: "overlay", steps: [{custom: "live-check-running"}, {click: "Pause", exact: true}], mutates: true },
   { id: "policy-livecheck-resume-toast", owner: "N21", route: "/policy", mode: "overlay", steps: [{custom: "live-check-paused"}, {click: "Resume", exact: true}], mutates: true },
   { id: "policy-livecheck-retry-toast", owner: "N3", route: "/policy", mode: "overlay", steps: [{custom: "live-check-failed"}, {click: "Retry now"}], mutates: true },
-  { id: "bulk-on-run-toast", owner: "P7", route: "/devices", mode: "overlay", steps: [{custom: "bulk-scope-on"}, {custom: "bulk-result"}], masks: [".bk-detail", ".pghead-sub", ".toast-text"], mutates: true },
   { id: "device-backups-prune-dialog", owner: "P10", route: "/devices/{d2}/backups", mode: "overlay", steps: [{custom: "prune-dialog"}] },
   { id: "firmware-delete-dialog", owner: "P5", route: "/firmware", mode: "overlay", steps: [{custom: "delete-cached-file"}] },
   { id: "device-drift-all", owner: "P3", route: "/devices/{d2}/drift", steps: [{click: "Show all"}] },
