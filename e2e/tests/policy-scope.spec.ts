@@ -166,6 +166,31 @@ test("Applies to is an open section: search, chips, tags, exceptions, and nothin
   await expect(page.locator("[data-scope] [data-except-chips] label.chip")).toHaveCount(0);
 });
 
+// A device name may contain a comma (#1366). Picking it from the exceptions list adds one exception with the exact
+// name; typing still splits at commas. The devenv names have no comma, so the page gets one more option.
+test("an exception picked from the list keeps a comma in the name; typed commas still split", async ({ page }) => {
+  await page.setExtraHTTPHeaders(admin);
+  await page.route("**/policy/rules/new*", async (route) => {
+    const res = await route.fetch();
+    const html = (await res.text()).replace('<datalist id="scope-names">', '<datalist id="scope-names"><option value="Lamp, left"></option>');
+    await route.fulfill({ response: res, body: html });
+  });
+  await page.goto(app.url + "/policy/rules/new?command=Timezone");
+  const except = page.locator("[data-except-add]");
+  const chips = page.locator("[data-except-chips] label.chip input");
+  // a pick from the list arrives as an insertReplacementText input event
+  await except.evaluate((el: HTMLInputElement) => {
+    el.value = "Lamp, left";
+    el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText" }));
+  });
+  await expect(chips).toHaveCount(1);
+  await expect(chips).toHaveValue("Lamp, left");
+  // free typing: a comma separates two exceptions
+  await except.fill("alpha, beta");
+  await except.press("Enter");
+  await expect(chips).toHaveCount(3);
+});
+
 test("without JavaScript the section is plain fields and still saves", async ({ browser }) => {
   const ctx = await browser.newContext({ javaScriptEnabled: false, extraHTTPHeaders: admin });
   const page = await ctx.newPage();

@@ -145,11 +145,12 @@
       }
     };
     // a text field that turns what you type (comma or Enter) into chips; "known" lets a pick from
-    // the suggestion list count at once
+    // the suggestion list count at once. A pick is one whole name (a device name may contain a comma, #1366):
+    // commit(true) adds the value as it is, commit() splits free typing at commas.
     var commitField = function (input, add, known) {
-      var commit = function () {
-        input.value
-          .split(",")
+      var commit = function (whole) {
+        var parts = whole ? [input.value] : input.value.split(",");
+        parts
           .map(function (v) {
             return v.trim();
           })
@@ -163,10 +164,12 @@
           commit();
         }
       });
-      input.addEventListener("change", commit);
+      input.addEventListener("change", function () {
+        commit();
+      });
       input.addEventListener("input", function (e) {
         if (known && known(input.value.trim()) && !(e instanceof InputEvent && e.inputType !== "insertReplacementText")) {
-          commit();
+          commit(true);
         }
       });
       hush(input, ["input"]);
