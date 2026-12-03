@@ -221,9 +221,14 @@ func (c *httpClient) dial(ctx context.Context, dialer *net.Dialer, network, addr
 	if err != nil {
 		return nil, &net.OpError{Op: "dial", Net: network, Err: err} // as a failed lookup in the dialer
 	}
+	// The addresses share the dial timeout like the dialer shares it (each gets an equal part of what is left), so
+	// silent addresses ahead of the device do not use up the time of the request.
+	deadline := time.Now().Add(dialTimeout)
 	var first error // like the dialer, report the first failure
-	for _, ip := range ips {
-		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+	for i, ip := range ips {
+		actx, cancel := context.WithTimeout(ctx, time.Until(deadline)/time.Duration(len(ips)-i))
+		conn, err := dialer.DialContext(actx, network, net.JoinHostPort(ip.String(), port))
+		cancel()
 		if err == nil {
 			ro.connected(host, ip)
 			return conn, nil
