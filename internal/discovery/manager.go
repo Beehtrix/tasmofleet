@@ -713,15 +713,32 @@ func (m *Manager) visible(ctx context.Context, rows []store.ProposalRow) ([]Prop
 	var out []Proposal
 	for _, r := range rows {
 		if m.overtaken(ctx, r, byMAC, byID) {
-			if err := m.o.Store.DeleteProposal(ctx, r.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
-				m.log.Warn("discovery: drop overtaken proposal", "id", r.ID, "err", err)
-			}
+			m.dropOvertaken(ctx, r)
 			continue
 		}
 		out = append(out, Proposal{ID: r.ID, Device: r.Device, Via: r.Via, Kind: r.Kind, Reason: r.Reason, SeenAt: r.SeenAt, FirstSeen: r.FirstSeen, ExistingID: r.ExistingID, Version: versionOf(r),
 			LWT: m.topicLWT(r.Device.Topic), OfflineSince: m.topicOfflineSince(r.Device.Topic)})
 	}
 	return out, nil
+}
+
+// dropOvertaken deletes the row r that visible judged overtaken, unless the row behind its number is no
+// longer r: visible runs without cmu and looks up hostnames meanwhile, so the row may be gone and its
+// number reused by another device (#1411). It holds cmu, like toggle, so a sighting cannot replace the
+// row between the check and the delete.
+func (m *Manager) dropOvertaken(ctx context.Context, r store.ProposalRow) {
+	m.cmu.Lock()
+	defer m.cmu.Unlock()
+	cur, err := m.o.Store.GetProposal(ctx, r.ID)
+	if err == nil && versionOf(cur) != versionOf(r) {
+		return // another device has the number now; the next listing judges it
+	}
+	if err == nil {
+		err = m.o.Store.DeleteProposal(ctx, r.ID)
+	}
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		m.log.Warn("discovery: drop overtaken proposal", "id", r.ID, "err", err)
+	}
 }
 
 // overtaken reports whether the inventory already reflects the proposal.

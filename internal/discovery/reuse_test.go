@@ -5,6 +5,8 @@ import (
 	"net/netip"
 	"testing"
 	"time"
+
+	"github.com/hellwand/tasmofleet/internal/model"
 )
 
 // reusedNumber is the situation behind #745. A proposal is shown; its row is then deleted (Add,
@@ -124,5 +126,37 @@ func TestDismissRefusesVersionOfEarlierSighting(t *testing.T) {
 	}
 	if got := mustProposals(t, e); len(got) != 1 {
 		t.Fatalf("proposals = %+v", got)
+	}
+}
+
+// Why (#1411): visible() lists the rows, then looks up hostnames without the lock, then drops the
+// overtaken ones. If a row is removed in between and another device gets the same number, the
+// cleanup must not delete the new device's row: it deletes only the row it judged, not the number.
+func TestVisibleKeepsANewRowThatReusedTheNumberOfAnOvertakenOne(t *testing.T) {
+	e := newEnv(t, "172.31.0.0/16", nil)
+	const overtakenMAC = "02:00:5e:40:b4:34"
+	if err := e.mgr.propose(bg, candidate{via: ViaMQTT, mac: overtakenMAC, ip: netip.MustParseAddr("172.31.13.77"), name: "shown"}, "new", 0, "not in the inventory"); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := e.st.ListProposals(bg) // what visible() was handed, before the window
+	if err != nil || len(listed) != 1 {
+		t.Fatalf("rows = %v, err = %v", listed, err)
+	}
+	// The device is added by hand, so the listed row is overtaken, and its row goes away.
+	if _, err := e.inv.Create(bg, "t", model.Device{Name: "lamp", Address: "172.31.13.77", MAC: overtakenMAC, Topic: "lamp"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.DeleteProposal(bg, listed[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.mgr.propose(bg, candidate{via: ViaMQTT, mac: "02:00:5e:40:b4:35", ip: netip.MustParseAddr("172.31.13.78"), name: "never shown"}, "new", 0, "not in the inventory"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.mgr.visible(bg, listed); err != nil {
+		t.Fatal(err)
+	}
+	got := mustProposals(t, e)
+	if len(got) != 1 || got[0].ID != listed[0].ID || got[0].Device.MAC != "02:00:5e:40:b4:35" {
+		t.Fatalf("the new device under the reused number %d is gone: %+v", listed[0].ID, got)
 	}
 }
