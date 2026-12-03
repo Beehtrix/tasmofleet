@@ -449,6 +449,40 @@ func RunsStatus0(cmd string) bool {
 	return err == nil && strings.Contains(v.Confirm, whyStatus0)
 }
 
+// ChangesSettings reports whether cmd sets a value on the device: a command that is not a query, not an operator
+// action (Power, Restart 1), not Status 0, and not Delay, with an argument or one of the names that change
+// something only when sent with one. A Backlog counts when any of its parts does (#1492), so "Backlog TelePeriod 60;
+// Power1 on" does and "Backlog Power1 off; Delay 10; Power1 on" does not. It reads the command exactly like
+// Classify, so callers never parse commands themselves (P7).
+func ChangesSettings(cmd string) bool {
+	p, bad := parse(cmd)
+	return bad == "" && changesSettingsIn(p)
+}
+
+func changesSettingsIn(p parsed) bool {
+	switch p.base {
+	case "backlog":
+		for _, part := range strings.Split(p.args, ";") {
+			part = stripBacklogPrefix(part)
+			if part == "" {
+				continue
+			}
+			if sub, bad := parse(part); bad == "" && changesSettingsIn(sub) {
+				return true
+			}
+		}
+		return false
+	case "delay": // the pause between the parts of a Backlog, stored nowhere
+		return false
+	}
+	v, bad := classify(p)
+	if bad != "" || v.Class != ClassAdmin || strings.Contains(v.Confirm, whyStatus0) {
+		return false
+	}
+	// A bare name of reportsWhenBare only answers, and so does any other command sent without its argument.
+	return p.args != ""
+}
+
 // StartsFirmwareUpgrade is StartsFirmware restricted to the Upgrade family: the command makes the device
 // flash and restart (Upgrade with an argument, alone or inside a Backlog). A bare OtaUrl only stores the
 // address and is not one. It reads the command exactly like Classify (same parse, same Backlog split, same

@@ -452,11 +452,13 @@ func TestBulkCommandResultSaysWhatHappened(t *testing.T) {
 		job(6, "Power1 off"),
 		job(7, "Backlog Power1 off; Delay 10; Power1 on"),
 		job(8, "Backlog Status 5; Status 11"),
+		job(9, "Backlog TelePeriod 60; Power1 on"),
 	}
 	e := resultEnvWith(t, doneEvents(jobs, map[model.JobID]string{
 		1: `{}`, 2: `{"TelePeriod":300}`, 3: `{"StatusFWR":{"Version":"15.0.0"}}`,
 		4: `{"Restart":"Restarting"}`, 5: `{"Status":{"Module":1},"StatusNET":{"IPAddress":"10.0.0.1"}}`, 6: `{"POWER1":"OFF"}`,
 		7: `{"POWER1":"ON"}`, 8: `{"StatusNET":{"IPAddress":"10.0.0.1"}}`,
+		9: `{"TelePeriod":60,"POWER1":"ON"}`,
 	}), jobs...)
 	rows := func(batch string) string {
 		t.Helper()
@@ -486,12 +488,15 @@ func TestBulkCommandResultSaysWhatHappened(t *testing.T) {
 	if r := rows("6"); !strings.Contains(r, "Done") || strings.Contains(r, "Settings changed") {
 		t.Errorf("Power1 off is an operator action: %s", r)
 	}
-	// cmdpolicy classes every Backlog as a change, and the device answers one with the merged replies of its parts.
-	// The form's own example only switches a relay, and a Backlog of queries only reads: neither changed settings.
+	// The device answers a Backlog with the merged replies of its parts, so the word follows the parts (#1492): the
+	// form's own example only switches a relay and a Backlog of queries only reads, neither changed settings.
 	for _, batch := range []string{"7", "8"} {
 		if r := rows(batch); !strings.Contains(r, "Done") || strings.Contains(r, "Settings changed") {
-			t.Errorf("a Backlog does not say which part changed a setting, so it reads Done (batch %s): %s", batch, r)
+			t.Errorf("a Backlog without a part that sets a value reads Done (batch %s): %s", batch, r)
 		}
+	}
+	if r := rows("9"); !strings.Contains(r, "Settings changed") || !strings.Contains(r, "Show reply") {
+		t.Errorf("a Backlog with a part that sets a value reads Settings changed (#1492): %s", r)
 	}
 }
 
