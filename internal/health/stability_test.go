@@ -321,6 +321,19 @@ func TestParseDowntime(t *testing.T) {
 	}
 }
 
+// Why: Wifi.Downtime comes from the device's own payload; a day count or clock field big enough to overflow
+// time.Duration must be refused like any other malformed value, not stored as a wrapped (even negative) duration (#1365).
+func TestParseDowntimeOverflow(t *testing.T) {
+	for _, in := range []string{"9999999999T00:00:00", "0T9999999999999:00:00", "0T00:9999999999999:00", "0T00:00:9999999999999", "0T24:00:00", "0T00:60:00", "0T00:00:60", "100001T00:00:00"} {
+		if got, ok := parseDowntime(in); ok {
+			t.Errorf("%q -> %v ok=true, want rejected", in, got)
+		}
+	}
+	if got, ok := parseDowntime("100000T23:59:59"); !ok || got <= 0 {
+		t.Errorf("largest accepted value -> %v %v", got, ok)
+	}
+}
+
 // Why: two restarts with no reading between them (a boot loop faster than the telemetry period) must
 // not both claim the uptime of the run before the first one; the second one's is unknown.
 func TestUptimeBeforeIsNotReusedForTheNextRestart(t *testing.T) {

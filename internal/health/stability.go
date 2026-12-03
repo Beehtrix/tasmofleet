@@ -283,7 +283,12 @@ func (s *Service) storeWifiSamples(ctx context.Context, samples []model.WifiSamp
 	}
 }
 
-// parseDowntime reads Tasmota's "0T00:03:41" (days T hh:mm:ss); ok is false for anything else.
+// maxDowntimeDays bounds the day count of a Wifi.Downtime: the value comes from the device's payload, and a larger
+// one is not a plausible uptime (about 274 years) while the product with 24h must stay far from overflowing time.Duration.
+const maxDowntimeDays = 100000
+
+// parseDowntime reads Tasmota's "0T00:03:41" (days T hh:mm:ss); ok is false for anything else, including a day count
+// above maxDowntimeDays, hours above 23 and minutes or seconds above 59.
 func parseDowntime(s string) (time.Duration, bool) {
 	day, clock, found := strings.Cut(s, "T")
 	if !found {
@@ -300,7 +305,10 @@ func parseDowntime(s string) (time.Duration, bool) {
 			return 0, false
 		}
 	}
-	return time.Duration(d)*24*time.Hour + time.Duration(n[0])*time.Hour + time.Duration(n[1])*time.Minute + time.Duration(n[2])*time.Second, d >= 0
+	if d < 0 || d > maxDowntimeDays || n[0] > 23 || n[1] > 59 || n[2] > 59 {
+		return 0, false
+	}
+	return time.Duration(d)*24*time.Hour + time.Duration(n[0])*time.Hour + time.Duration(n[1])*time.Minute + time.Duration(n[2])*time.Second, true
 }
 
 func (s *Service) storeBoot(ctx context.Context, b model.DeviceBoot) {
