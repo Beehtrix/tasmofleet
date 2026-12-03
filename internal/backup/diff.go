@@ -264,8 +264,8 @@ func FilterVolatile(in []Change) []Change {
 // without anybody touching the configuration; volatileSnapshotPrefixes are
 // whole status groups that are live readings (Status 7 time, Status 8 and 10 sensors, Status 11).
 // The stored Timers reply is configuration: its Time leaves are the timers' set times, so that subtree
-// is left out of the leaf-name match. Sleep and SleepMode are settings too; their live readings sit
-// under Status11 and are already covered by the prefix (#1414).
+// is left out of the leaf-name match. The configured Sleep (Status1) is a setting too; the live Sleep and
+// SleepMode readings sit under Status11 and are already covered by the prefix (#1414).
 var (
 	volatileSnapshotKeys = map[string]bool{
 		"Time": true, "Uptime": true, "UptimeSec": true, "Heap": true, "LoadAvg": true, "MqttCount": true,
@@ -282,7 +282,7 @@ func volatileSnapshot(path string) bool {
 			return true
 		}
 	}
-	if strings.HasPrefix(path, "Timers.") {
+	if strings.HasPrefix(path, "Timers.") { // the whole Timers subtree is configuration, none of it a live reading
 		return false
 	}
 	last := path
