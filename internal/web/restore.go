@@ -230,10 +230,14 @@ func (h *handler) restoreStart(w http.ResponseWriter, r *http.Request) {
 		// Start names only the risks not yet allowed; merge them into the assessed ones so a risk the admin already
 		// accepted stays on the form (#1415).
 		p.NeedMajor, p.NeedFamily, p.NeedLockout = p.NeedMajor || need.Major, p.NeedFamily || need.Family, p.NeedLockout || need.Lockout
-		if p.Detail != "" && need.Detail != "" {
-			p.Detail += "; " + need.Detail
-		} else if need.Detail != "" {
+		// Assess runs with empty StartOptions, so its text usually names the risk Start just reported: add the
+		// refusal's text only when the page does not already say it.
+		switch {
+		case need.Detail == "" || strings.Contains(p.Detail, need.Detail):
+		case p.Detail == "":
 			p.Detail = need.Detail
+		default:
+			p.Detail += "; " + need.Detail
 		}
 		p.MACUnknown = p.MACUnknown || need.MAC != ""
 		p.Error = "Something changed since the page was shown: confirm the risk named below."

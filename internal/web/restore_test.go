@@ -538,10 +538,24 @@ func TestRestoreNewRiskKeepsTheRisksAlreadyAccepted(t *testing.T) {
 			t.Errorf("re-rendered form lost %s:\n%s", f, body)
 		}
 	}
-	for _, d := range []string{"firmware 15.6.0, the device runs 16.0.0; HTTP stopped answering"} {
-		if !strings.Contains(body, d) {
-			t.Errorf("risk text %q dropped:\n%s", d, body)
-		}
+	if d := "firmware 15.6.0, the device runs 16.0.0; HTTP stopped answering"; !strings.Contains(body, d) {
+		t.Errorf("risk text %q dropped:\n%s", d, body)
+	}
+}
+
+// Why: #1415. confirmData re-runs Assess after Start refused, and Assess (empty StartOptions) already names the
+// risk Start reported. The page must say it once; twice makes the admin think there are two risks.
+func TestRestoreNewRiskTextAlreadyAssessedIsShownOnce(t *testing.T) {
+	e, _, rs := newDiffEnv(t)
+	const lockout = "HTTP stopped answering after the restore"
+	rs.assess = restore.Assessment{Lockout: true, Detail: "the backup is from firmware 15.6.0; " + lockout}
+	rs.err = &restore.OverrideError{Lockout: true, Detail: lockout}
+	resp, body := e.do(t, "POST", "/backups/1/restore", "admin", url.Values{"confirm": {"1"}})
+	if resp.StatusCode != 422 {
+		t.Fatalf("status %d\n%s", resp.StatusCode, body)
+	}
+	if n := strings.Count(body, lockout); n != 1 {
+		t.Errorf("risk text shown %d times, want once:\n%s", n, body)
 	}
 }
 
