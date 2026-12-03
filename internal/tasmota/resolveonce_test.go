@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -109,9 +110,10 @@ func TestResolveOnceFailsAClosedLookupInsteadOfDialingByName(t *testing.T) {
 	}
 }
 
-// Why (#1461): the pin is the first answer, an IPv4 address when there is one (the Referer names an IPv4 address),
-// and a lookup that failed or came back empty is not remembered, so the next request of the operation asks again.
-func TestResolveOncePicksTheFirstIPv4AndForgetsAFailedLookup(t *testing.T) {
+// Why (#1461): the operation keeps the answer of the first lookup, IPv4 addresses first as the Referer wants them, and
+// a lookup that failed or came back empty is not remembered, so the next request of the operation asks again. Once a
+// connection was made the operation has that one address.
+func TestResolveOnceKeepsTheFirstAnswerIPv4FirstAndForgetsAFailedLookup(t *testing.T) {
 	answers := [][]netip.Addr{
 		nil, // empty
 		{netip.MustParseAddr("::1"), netip.MustParseAddr("::ffff:127.0.0.4"), netip.MustParseAddr("127.0.0.5")},
@@ -126,24 +128,50 @@ func TestResolveOncePicksTheFirstIPv4AndForgetsAFailedLookup(t *testing.T) {
 		answers = answers[1:]
 		return a, nil
 	}
-	ro := &resolveOnce{ips: map[string]netip.Addr{}}
-	for i := 0; i < 2; i++ { // a failure, then an empty answer: nothing is pinned
-		if ip, err := ro.resolve(t.Context(), lookup, "plug.pin.test"); err == nil {
-			t.Fatalf("resolved to %v on a failed lookup", ip)
+	ro := &resolveOnce{ips: map[string][]netip.Addr{}, up: map[string]netip.Addr{}}
+	for i := 0; i < 2; i++ { // a failure, then an empty answer: nothing is remembered
+		if ips, err := ro.resolve(t.Context(), lookup, "plug.pin.test"); err == nil {
+			t.Fatalf("resolved to %v on a failed lookup", ips)
 		}
 	}
-	ip, err := ro.resolve(t.Context(), lookup, "plug.pin.test")
-	if err != nil || ip != netip.MustParseAddr("127.0.0.4") {
-		t.Fatalf("pinned %v, %v; want the first IPv4 address, unmapped", ip, err)
+	want := []netip.Addr{netip.MustParseAddr("127.0.0.4"), netip.MustParseAddr("127.0.0.5"), netip.MustParseAddr("::1")}
+	ips, err := ro.resolve(t.Context(), lookup, "plug.pin.test")
+	if err != nil || !slices.Equal(ips, want) {
+		t.Fatalf("answer %v, %v; want %v (IPv4 first, unmapped)", ips, err, want)
 	}
-	if again, _ := ro.resolve(t.Context(), lookup, "plug.pin.test"); again != ip || calls != 3 {
-		t.Errorf("second resolve %v after %d lookups, want the pin and no new lookup", again, calls)
+	if again, _ := ro.resolve(t.Context(), lookup, "plug.pin.test"); !slices.Equal(again, want) || calls != 3 {
+		t.Errorf("second resolve %v after %d lookups, want the same answer and no new lookup", again, calls)
 	}
-	v6 := &resolveOnce{ips: map[string]netip.Addr{}}
-	if ip, err := v6.resolve(t.Context(), func(context.Context, string, string) ([]netip.Addr, error) {
-		return []netip.Addr{netip.MustParseAddr("::1")}, nil
-	}, "h"); err != nil || ip != netip.MustParseAddr("::1") {
-		t.Errorf("an IPv6-only name pinned %v, %v", ip, err)
+	ro.connected("plug.pin.test", want[1])
+	if up, _ := ro.resolve(t.Context(), lookup, "plug.pin.test"); !slices.Equal(up, want[1:2]) {
+		t.Errorf("after a connection the operation has %v, want only %v", up, want[1])
+	}
+}
+
+// Why (#1461): pinning must not make a name with several addresses less reachable than the dialer made it. The first
+// address refuses the connection, the second is the device: the check goes to the second and the write follows it
+// there, the third address (another host) gets nothing.
+func TestResolveOnceTriesTheNextAddressWhenTheFirstRefuses(t *testing.T) {
+	device, other := &hostLog{}, &hostLog{}
+	port := flipdns.Pair(t, device, other)
+	c := newClient(Options{}).(*httpClient)
+	c.lookup = func(context.Context, string, string) ([]netip.Addr, error) {
+		// 127.0.0.9 has no listener: the connection is refused at once.
+		return []netip.Addr{netip.MustParseAddr("127.0.0.9"), netip.MustParseAddr("127.0.0.2"), netip.MustParseAddr("127.0.0.3")}, nil
+	}
+	tg := TargetFor(model.Device{ID: 7, Address: "plug.pin.test", Port: port})
+	ctx, cancel := context.WithTimeout(WithResolveOnce(context.Background()), 20*time.Second)
+	defer cancel()
+	for _, cmnd := range []string{"Status 5", "MqttPassword secret"} {
+		if _, err := c.Command(ctx, tg, cmnd); err != nil {
+			t.Fatalf("%s: %v", cmnd, err)
+		}
+	}
+	if got, _ := device.seen(); len(got) != 2 {
+		t.Errorf("the address that connected got %q, want the check and the write", got)
+	}
+	if got, _ := other.seen(); len(got) != 0 {
+		t.Errorf("the next address of the answer got %q", got)
 	}
 }
 
@@ -174,5 +202,21 @@ func TestResolveOnceReachesADeviceStoredByIP(t *testing.T) {
 	defer cancel()
 	if _, err := newClient(Options{}).Command(ctx, sim, "Status 2"); err != nil {
 		t.Fatalf("Command: %v", err)
+	}
+}
+
+// Why (#1461): when no address of the answer takes the connection, nothing was sent, so the router may fail over to
+// MQTT, and the dial fails as it does without the mark.
+func TestResolveOnceWithNoReachableAddressSendsNothing(t *testing.T) {
+	c := newClient(Options{}).(*httpClient)
+	c.lookup = func(context.Context, string, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("127.0.0.9"), netip.MustParseAddr("127.0.0.8")}, nil // no listener
+	}
+	tg := TargetFor(model.Device{ID: 7, Address: "plug.pin.test", Port: 9})
+	ctx, cancel := context.WithTimeout(WithResolveOnce(context.Background()), 20*time.Second)
+	defer cancel()
+	_, err := c.Command(ctx, tg, "MqttPassword secret")
+	if err == nil || !NotSent(err) {
+		t.Fatalf("err = %v, want a dial failure that sent nothing", err)
 	}
 }
