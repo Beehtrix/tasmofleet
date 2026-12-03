@@ -278,6 +278,10 @@ func (m *Manager) probe(ctx context.Context, t probeTarget) (Hit, bool) {
 		mac, _ = inventory.NormaliseMAC(s5.StatusNET.Mac)
 		ethMAC, _ = inventory.NormaliseMAC(s5.StatusNET.Ethernet.Mac)
 	}
+	// An ESP32 with Wi-Fi off reports an all-zero MAC: no identity, as in the MQTT path.
+	if mac == "00:00:00:00:00:00" {
+		mac = ""
+	}
 	if mac == "" {
 		hit.Outcome = outIgnored
 		return hit, true
