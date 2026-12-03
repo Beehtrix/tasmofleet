@@ -189,7 +189,8 @@ func (c *Channel) do(ctx context.Context, d model.Device, cmd string, loose bool
 // cut short (ctx ends or the channel closes inside it) is an error wrapping tasmota.ErrTimeout and
 // returns no replies: the ones heard so far are not every reply on the topic (#877). So is a window
 // whose waiter dropped a message, before the first reply or inside the window (a flood on the topic,
-// more than waitDepth messages waiting): a reply may have been among them (#1407).
+// more than waitDepth messages waiting): a reply may have been among them (#1407). So is a window in which the broker
+// connection went down or was re-established since the publish: replies sent in the gap are lost (#1439).
 func (c *Channel) DoAll(ctx context.Context, d model.Device, cmd string, window time.Duration) ([]json.RawMessage, error) {
 	return c.doAll(ctx, d, cmd, false, window)
 }
@@ -233,6 +234,7 @@ func (c *Channel) doAll(ctx context.Context, d model.Device, cmd string, loose b
 	}
 	w := &waiter{ch: make(chan mqttbus.Message, waitDepth), off: make(chan struct{}, 1)}
 	c.setWaiter(d.Topic, w)
+	published := time.Now() // before the publish: a connection that came back after this one lost replies in between
 	if err := c.bus.Command(ctx, d.Topic, req.name, req.args); err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			// The publish was attempted: the command may have reached the device.
@@ -269,7 +271,7 @@ func (c *Channel) doAll(ctx context.Context, d model.Device, cmd string, loose b
 	}
 	var more []json.RawMessage
 	if err == nil && window > 0 {
-		more, err = c.moreReplies(ctx, w, req, loose, window) // the topic stays ours meanwhile
+		more, err = c.moreReplies(ctx, w, req, loose, published, window) // the topic stays ours meanwhile
 	}
 	c.setWaiter(d.Topic, nil)
 	release()
@@ -306,9 +308,10 @@ var failedReply = json.RawMessage(`{"Command":"Error"}`)
 // when the caller's context ends or the channel closes inside it, a device that would answer later went unheard, so
 // the replies so far are not every reply (#877). That is an error (ErrTimeout: published and answered, outcome of the
 // window unknown, never "not sent") and no list. The same holds for a window whose waiter dropped a message since
-// the command was published (#1407): checked when the window ends, never earlier, so a late reply still lands here
-// and not in the next command on the topic.
-func (c *Channel) moreReplies(ctx context.Context, w *waiter, req *request, loose bool, window time.Duration) ([]json.RawMessage, error) {
+// the command was published (#1407), and for one in which the broker connection went down or came back since then
+// (#1439): checked when the window ends, never earlier, so a late reply still lands here and not in the next command on
+// the topic.
+func (c *Channel) moreReplies(ctx context.Context, w *waiter, req *request, loose bool, published time.Time, window time.Duration) ([]json.RawMessage, error) {
 	var out []json.RawMessage
 	timer := time.NewTimer(window)
 	defer timer.Stop()
@@ -328,6 +331,9 @@ func (c *Channel) moreReplies(ctx context.Context, w *waiter, req *request, loos
 			if w.dropped.Load() {
 				return nil, fmt.Errorf("mqtt: messages on the topic were dropped while %s waited for its replies (more than %d waiting), so not every device on the topic was heard: %w", req.name, waitDepth, tasmota.ErrTimeout)
 			}
+			if !c.heldSince(published) {
+				return nil, fmt.Errorf("mqtt: the broker connection was lost while %s waited for its replies, so not every device on the topic was heard: %w", req.name, tasmota.ErrTimeout)
+			}
 			return out, nil
 		case <-ctx.Done():
 			return nil, fmt.Errorf("mqtt: the reply window of %s was cut short before every device on the topic was heard: %w: %w", req.name, tasmota.ErrTimeout, ctx.Err())
@@ -335,6 +341,19 @@ func (c *Channel) moreReplies(ctx context.Context, w *waiter, req *request, loos
 			return nil, c.closedAfterSend(req.name)
 		}
 	}
+}
+
+// heldSince reports whether the broker connection held from since to now: the bus is up, and its subscriptions are not
+// newer than since (a reconnect puts new ones in place, and replies sent in between were lost, #1439). A bus that cannot
+// tell when its subscriptions came into place (not an mqttbus.ConnectedSincer) is judged by being up alone.
+func (c *Channel) heldSince(since time.Time) bool {
+	if !c.bus.Connected() {
+		return false
+	}
+	if cs, ok := c.bus.(mqttbus.ConnectedSincer); ok {
+		return !cs.ConnectedSince().After(since)
+	}
+	return true
 }
 
 // holdUntilLate keeps the topic busy and the old listener registered until a reply that matches
