@@ -548,7 +548,7 @@ func (h *handler) settingsApply(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 	default:
 		page.Results, page.Done = results, true
-		page.Saved = h.persist(r, d.ID, orig["SaveData"], changes, results)
+		page.Saved = h.persist(r, d.ID, changes, results)
 		h.renderSettings(w, r, http.StatusOK, page)
 	}
 }
@@ -556,7 +556,7 @@ func (h *handler) settingsApply(w http.ResponseWriter, r *http.Request) {
 // persist writes the applied settings to flash once, after every batch. With
 // SaveData 0 nothing else does. A restart (Hostname, Topic, Mqtt*) saves by
 // itself, and changing SaveData itself saves too.
-func (h *handler) persist(r *http.Request, id model.DeviceID, saveData string, changes map[string]string, results []settings.Result) string {
+func (h *handler) persist(r *http.Request, id model.DeviceID, changes map[string]string, results []settings.Result) string {
 	applied := false
 	for _, res := range results {
 		if !res.OK() {
@@ -574,11 +574,11 @@ func (h *handler) persist(r *http.Request, id model.DeviceID, saveData string, c
 	case !applied:
 		return "Nothing was applied, so nothing was written to flash."
 	}
-	if saveData == "" { // the form had no SaveData value: ask the device, never guess
-		cur, err := h.d.Settings.Read(r.Context(), id)
-		if saveData = cur["SaveData"]; err != nil || saveData == "" {
-			return "Not written to flash: the device did not report its SaveData value. The changes are held in memory until the device saves or restarts."
-		}
+	// The value is always the device's own, read now: the one the form carried may be stale (#1413).
+	cur, err := h.d.Settings.Read(r.Context(), id)
+	saveData := cur["SaveData"]
+	if err != nil || saveData == "" {
+		return "Not written to flash: the device did not report its SaveData value. The changes are held in memory until the device saves or restarts."
 	}
 	res, err := h.d.Settings.Save(r.Context(), actor(r), id, saveData)
 	if err != nil || !res.OK() {
