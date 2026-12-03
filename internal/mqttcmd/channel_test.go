@@ -601,6 +601,10 @@ func TestBacklogSurfacesAnUnknownQueuedCommand(t *testing.T) {
 func TestFailedBacklogHoldsTheTopicForTheRestOfTheQueue(t *testing.T) {
 	t.Parallel()
 	b := &fakeBus{}
+	// The stale reply comes 40 ms after the failed part. BacklogQuiet is well above that, so a slow scheduler cannot
+	// let the quiet period end first and release the topic before the stale reply has been dropped.
+	o := fast()
+	o.BacklogQuiet = 400 * time.Millisecond
 	b.onPub = func(b *fakeBus, p pub) {
 		switch p.command {
 		case "Backlog":
@@ -613,12 +617,12 @@ func TestFailedBacklogHoldsTheTopicForTheRestOfTheQueue(t *testing.T) {
 			}()
 		case "Power2":
 			go func() {
-				time.Sleep(80 * time.Millisecond)
+				time.Sleep(150 * time.Millisecond) // well after the stale reply, had the topic been released at once
 				b.result(p.topic, `{"POWER2":"OFF"}`)
 			}()
 		}
 	}
-	c := newChan(b)
+	c := New(b, o)
 	if _, err := c.Do(t.Context(), plug(), "Backlog Power1 ON; Foo; Power2 ON"); !errors.Is(err, tasmota.ErrUnknownCommand) {
 		t.Fatalf("backlog err = %v", err)
 	}
@@ -641,8 +645,11 @@ func TestFailedBacklogHoldEnds(t *testing.T) {
 		opts func(*Options)
 		end  func(b *fakeBus, c *Channel)
 	}{
-		{"device goes offline", func(*Options) {}, func(b *fakeBus, _ *Channel) { b.emit(mqttbus.KindLWT, "plug", "LWT", "Offline", true) }},
-		{"channel closes", func(*Options) {}, func(_ *fakeBus, c *Channel) { c.Close() }},
+		// BacklogQuiet and BacklogMax are both far beyond waitFor's 15 s here, so only the exit under test can free the topic.
+		{"device goes offline", func(o *Options) { o.BacklogMax = time.Hour }, func(b *fakeBus, _ *Channel) {
+			b.emit(mqttbus.KindLWT, "plug", "LWT", "Offline", true)
+		}},
+		{"channel closes", func(o *Options) { o.BacklogMax = time.Hour }, func(_ *fakeBus, c *Channel) { c.Close() }},
 		{"BacklogMax passes", func(o *Options) { o.BacklogMax = 150 * time.Millisecond }, func(b *fakeBus, _ *Channel) {
 			for range 6 { // late replies inside the quiet period keep it open until BacklogMax
 				b.result("plug", `{"POWER2":"ON"}`)
@@ -655,7 +662,7 @@ func TestFailedBacklogHoldEnds(t *testing.T) {
 			b := &fakeBus{}
 			b.onPub = func(b *fakeBus, p pub) { go b.result(p.topic, `{"Command":"Unknown","Input":"Foo"}`) }
 			o := fast()
-			o.BacklogQuiet = time.Minute
+			o.BacklogQuiet = time.Hour
 			tc.opts(&o)
 			c := New(b, o)
 			if _, err := c.Do(t.Context(), plug(), "Backlog Power1 ON; Foo; Power2 ON"); !errors.Is(err, tasmota.ErrUnknownCommand) {
@@ -667,6 +674,47 @@ func TestFailedBacklogHoldEnds(t *testing.T) {
 			tc.end(b, c)
 			waitFor(t, "the topic to be released", func() bool { return len(c.sem("plug")) == 0 })
 		})
+	}
+}
+
+// Why (#1362): the parts behind a failed one answer one after the other, and a part that takes long (a slow command,
+// a Delay in between) can answer later than BacklogQuiet after the failure. Each late reply must restart the quiet
+// period; without that the topic would be released while the queue still runs, and the next command would take the
+// last part's reply (here POWER3 ON) as its own answer. The two tail parts come more than half a BacklogQuiet apart,
+// so the second one lands after the first quiet period would have ended.
+func TestFailedBacklogTailReplyRestartsTheQuietPeriod(t *testing.T) {
+	t.Parallel()
+	const quiet = 400 * time.Millisecond
+	b := &fakeBus{}
+	b.onPub = func(b *fakeBus, p pub) {
+		switch p.command {
+		case "Backlog":
+			go func() {
+				b.result(p.topic, `{"Command":"Unknown","Input":"Foo"}`)
+				time.Sleep(quiet * 6 / 10)
+				b.result(p.topic, `{"POWER2":"ON"}`) // restarts the quiet period
+				time.Sleep(quiet * 6 / 10)           // past the first quiet period, inside the restarted one
+				b.result(p.topic, `{"POWER3":"ON"}`)
+			}()
+		case "Power3":
+			go func() {
+				time.Sleep(quiet / 2) // after the stale POWER3 ON had the topic been released at the first quiet end
+				b.result(p.topic, `{"POWER3":"OFF"}`)
+			}()
+		}
+	}
+	o := fast()
+	o.BacklogQuiet, o.BacklogMax = quiet, time.Hour
+	c := New(b, o)
+	if _, err := c.Do(t.Context(), plug(), "Backlog Foo; Power2 ON; Power3 ON"); !errors.Is(err, tasmota.ErrUnknownCommand) {
+		t.Fatalf("backlog err = %v", err)
+	}
+	got, err := c.Do(t.Context(), plug(), "Power3 OFF")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != `{"POWER3":"OFF"}` {
+		t.Fatalf("Power3 OFF was answered by the stale Backlog reply: %s", got)
 	}
 }
 
