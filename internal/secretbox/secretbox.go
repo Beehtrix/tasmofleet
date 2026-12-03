@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 // KeyFile is the key's file name inside the data directory.
@@ -41,16 +42,11 @@ func LoadOrCreate(dataDir string) (Box, error) {
 		if _, err := rand.Read(key); err != nil {
 			return nil, fmt.Errorf("secretbox: generate key: %w", err)
 		}
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // see above
-		if err != nil {
-			return nil, fmt.Errorf("secretbox: create key file: %w", err)
-		}
-		if _, err := f.Write(key); err != nil {
-			f.Close() //nolint:errcheck // already failing; the write error is the one to report
-			return nil, fmt.Errorf("secretbox: write key file: %w", err)
-		}
-		if err := f.Close(); err != nil {
-			return nil, fmt.Errorf("secretbox: write key file: %w", err)
+		switch err := writeKeyFile(dataDir, path, key); {
+		case errors.Is(err, fs.ErrExist): // another start created the key meanwhile: use it
+			return LoadOrCreate(dataDir)
+		case err != nil:
+			return nil, err
 		}
 	case err != nil:
 		return nil, fmt.Errorf("secretbox: read key file: %w", err)
@@ -75,6 +71,63 @@ func LoadOrCreate(dataDir string) (Box, error) {
 		return nil, fmt.Errorf("secretbox: %w", err)
 	}
 	return &gcmBox{aead: aead}, nil
+}
+
+// Seams of writeKeyFile for the tests.
+var (
+	linkFile = os.Link
+	syncDir  = syncDirectory
+)
+
+// writeKeyFile makes path appear with all of key or not at all: the key goes to a temp file in the same directory,
+// is fsynced, linked to path, and the directory is fsynced. A failed or interrupted write therefore never leaves a
+// short secret.key that would block every later start (#1363). The link fails with fs.ErrExist when another start
+// created the key first (as O_EXCL did), and the caller then uses that key. The temp file is always removed.
+func writeKeyFile(dir, path string, key []byte) error {
+	f, err := os.CreateTemp(dir, KeyFile+".*.tmp") // mode 0600
+	if err != nil {
+		return fmt.Errorf("secretbox: create key file: %w", err)
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp) //nolint:errcheck // the key is already installed or the write is already failing
+	if _, err = f.Write(key); err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		if err = linkFile(tmp, path); errors.Is(err, fs.ErrExist) {
+			return err
+		} else if err != nil {
+			err = os.Rename(tmp, path) // a file system without hard links; only there a concurrent first start could be replaced
+		}
+	}
+	if err == nil {
+		err = syncDir(dir) // the new entry is durable only once the directory is
+	}
+	if err != nil {
+		return fmt.Errorf("secretbox: write key file: %w", err)
+	}
+	return nil
+}
+
+// syncDirectory fsyncs dir. A file system that cannot (vboxsf, some 9p and SMB mounts answer EINVAL, ENOTSUP or
+// ENOSYS) has nothing to wait for, so that is not an error; EIO and the like are.
+func syncDirectory(dir string) error {
+	d, err := os.Open(dir) //nolint:gosec // the data directory, operator configuration
+	if err != nil {
+		return err
+	}
+	defer d.Close() //nolint:errcheck // read-only handle
+	return ignoreUnsupportedSync(d.Sync())
+}
+
+func ignoreUnsupportedSync(err error) error {
+	if errors.Is(err, errors.ErrUnsupported) || errors.Is(err, syscall.EINVAL) {
+		return nil
+	}
+	return err
 }
 
 func (b *gcmBox) Seal(plaintext string) (string, error) {
