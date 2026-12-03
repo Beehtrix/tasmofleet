@@ -8654,6 +8654,14 @@ body:has(.dv-list .bulkbar:not([hidden])) {
 :root:has(.devhd-stick[data-stuck]) {
   scroll-padding-block-start: calc(var(--header-h) + var(--stick-h));
 }
+/* The Activity pages' sticky blocks (#1487): a focused control scrolls clear of them too. tabs.js measures their
+   height into --stick-block-h (0px until then, and while they are not sticky, below 45rem). */
+:root {
+  --stick-block-h: 0px;
+}
+:root:has(.stick-head, .upd-top) {
+  scroll-padding-block-start: calc(var(--header-h) + var(--stick-block-h));
+}
 /* the broker ACL notice by the Back up button (#853): its own full row under the name and the buttons */
 .devhd-acl {
   flex: 1 1 100%;

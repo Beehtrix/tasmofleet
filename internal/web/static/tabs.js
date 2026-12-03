@@ -156,7 +156,7 @@
   );
 })();
 
-// Sticky page heads (#1305, #1243). The markup is a sentinel (data-stick-sentinel) followed by the head (data-stick). The
+// Sticky page heads (#1305: the device head). The markup is a sentinel (data-stick-sentinel) followed by the head (data-stick). The
 // sentinel is a 1 px element that app.css shifts up by the top bar's height, so it leaves the window at the moment the
 // head would touch the bar: the script holds no pixel value. Then it sets data-stuck on the head and --stick-lost, the
 // height the head lost by shrinking, which app.css gives back as a bottom margin so the content below does not move
@@ -242,4 +242,35 @@
     // the live refresh swaps #devhd inside the head: its notes may have changed the height
     if (t.closest("[data-stick][data-stuck]")) refit();
   });
+})();
+
+// The Activity pages' sticky blocks (#1487, #1243): the list's head (.stick-head) and a transaction's head with its
+// progress (.upd-top) are plain position: sticky from 45rem, no sentinel and no compact state, and their height varies
+// with the content. A focused control must scroll clear of them like of the device head's line, so their height is
+// measured here into --stick-block-h on the root and app.css adds it to scroll-padding-block-start (the same rule as
+// --stick-h). ResizeObserver, no scroll listener; below 45rem the block is not sticky and measures 0.
+(function () {
+  "use strict";
+  if (typeof ResizeObserver !== "function") return;
+  var BLOCK = ".stick-head, .upd-top";
+  var root = document.documentElement;
+  var ro = new ResizeObserver(function () {
+    var h = 0;
+    document.querySelectorAll(BLOCK).forEach(function (el) {
+      if (getComputedStyle(el).position === "sticky") h = Math.max(h, el.getBoundingClientRect().height);
+    });
+    root.style.setProperty("--stick-block-h", h + "px");
+  });
+  function watch() {
+    ro.disconnect();
+    document.querySelectorAll(BLOCK).forEach(function (el) {
+      ro.observe(el);
+    });
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", watch);
+  } else {
+    watch();
+  }
+  document.body.addEventListener("htmx:load", watch);
 })();

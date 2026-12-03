@@ -144,3 +144,26 @@ test("the Activity list's head stays in view while the list scrolls", async ({ p
   expect(h1.bottom).toBeLessThanOrEqual(h1.h);
 });
 
+
+// Why (#1487): the head and progress card stick under the top bar from 45rem. A focus stop that scrolled to the
+// window's top edge landed under them (WCAG 2.4.11), so a person tabbing back through a long list saw no focus.
+// The page keeps focus clear of the block as it does for the device head (#1486).
+test("keyboard focus never lands under the sticky head of a job", async ({ page }) => {
+  test.setTimeout(120_000);
+  await manyRows(page, 1280, 520);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.locator(".upd-row a").last().focus();
+  const covered: string[] = [];
+  for (let i = 0; i < 25; i++) {
+    await page.keyboard.press("Shift+Tab");
+    const c = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement;
+      if (!el || el === document.body || !el.closest(".upd-row")) return "";
+      const bottom = document.getElementById("txn-top")!.getBoundingClientRect().bottom;
+      const r = el.getBoundingClientRect();
+      return r.top >= bottom - 1 ? "" : `${(el.textContent || "").trim().slice(0, 20)} top ${Math.round(r.top)} < head bottom ${Math.round(bottom)}`;
+    });
+    if (c) covered.push(c);
+  }
+  expect(covered).toEqual([]);
+});
