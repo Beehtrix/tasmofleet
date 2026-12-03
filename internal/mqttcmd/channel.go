@@ -346,17 +346,20 @@ func (c *Channel) moreReplies(ctx context.Context, w *waiter, req *request, loos
 // heldSince reports whether the broker connection held from since to now: the bus is up, and its subscriptions are not
 // newer than since (a reconnect puts new ones in place, and replies sent in between were lost, #1439). A bus that cannot
 // tell when its subscriptions came into place (not an mqttbus.ConnectedSincer) is judged by being up alone. The time is
-// read on both sides of the Connected check: a bus that drops between the two reads answers zero for it (a zero time
-// is not "after since"), and a reconnect between them shows in the second read.
+// read on both sides of the Connected check: a bus that drops after a read answers zero for the next one (a zero time
+// is not "after since", so a time that turned zero is refused), and a reconnect shows in the second read.
 func (c *Channel) heldSince(since time.Time) bool {
 	cs, ok := c.bus.(mqttbus.ConnectedSincer)
 	if !ok {
 		return c.bus.Connected()
 	}
-	if cs.ConnectedSince().After(since) {
+	first := cs.ConnectedSince()
+	if first.After(since) || !c.bus.Connected() {
 		return false
 	}
-	return c.bus.Connected() && !cs.ConnectedSince().After(since)
+	last := cs.ConnectedSince()
+	// A time that turned zero is a drop after the Connected read; a bus that never tells is zero both times.
+	return !last.After(since) && (first.IsZero() || !last.IsZero())
 }
 
 // holdUntilLate keeps the topic busy and the old listener registered until a reply that matches

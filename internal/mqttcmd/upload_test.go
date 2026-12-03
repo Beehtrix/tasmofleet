@@ -957,29 +957,43 @@ func TestADoAllWindowWithAConnectionGapIsAnErrorNotAShortList(t *testing.T) {
 	}
 }
 
-// dropsOnSince is a fakeBus whose connection goes down while ConnectedSince is read, and which then answers zero for it
-// like the real bus does when it is not connected.
-type dropsOnSince struct{ *fakeBus }
-
-func (d dropsOnSince) ConnectedSince() time.Time {
-	d.setConn(true)
-	return time.Time{}
+// dropsOnSince is a fakeBus whose connection goes down on its dropAt-th ConnectedSince read (1-based), which answers zero
+// from then on like the real bus does when it is not connected.
+type dropsOnSince struct {
+	*fakeBus
+	dropAt int
+	reads  *int
 }
 
-// Why (#1439): the connection may drop between the two reads that tell whether it held. ConnectedSince is zero then
-// (not "after the publish"), and a Connected read before it said up: the window must still fail.
+func (d dropsOnSince) ConnectedSince() time.Time {
+	*d.reads++
+	if *d.reads >= d.dropAt {
+		d.setConn(true)
+		return time.Time{}
+	}
+	return d.fakeBus.ConnectedSince()
+}
+
+// Why (#1439): the connection may drop between the reads that tell whether it held. ConnectedSince is zero then (not
+// "after the publish"), and a Connected read that said up must not outvote it: the window must still fail, whether the
+// drop comes before the Connected read or after it.
 func TestADoAllWindowWhoseConnectionDropsWhileItIsCheckedIsAnError(t *testing.T) {
 	t.Parallel()
-	b := &fakeBus{since: time.Now().Add(-time.Hour)}
-	b.onPub = func(b *fakeBus, p pub) {
-		b.emit(mqttbus.KindStatus, p.topic, "STATUS5", `{"StatusNET":{"Mac":"AA:AA:AA:AA:AA:01"}}`, false)
-	}
-	got, err := New(dropsOnSince{b}, fast()).DoAll(t.Context(), plug(), "Status 5", 40*time.Millisecond)
-	if got != nil {
-		t.Errorf("DoAll = %d replies after the connection dropped; want none", len(got))
-	}
-	if !errors.Is(err, tasmota.ErrTimeout) || errors.Is(err, tasmota.ErrUnreachable) {
-		t.Errorf("DoAll err = %v; want ErrTimeout", err)
+	for _, dropAt := range []int{1, 2} {
+		t.Run(fmt.Sprintf("drops on ConnectedSince read %d", dropAt), func(t *testing.T) {
+			t.Parallel()
+			b := &fakeBus{since: time.Now().Add(-time.Hour)}
+			b.onPub = func(b *fakeBus, p pub) {
+				b.emit(mqttbus.KindStatus, p.topic, "STATUS5", `{"StatusNET":{"Mac":"AA:AA:AA:AA:AA:01"}}`, false)
+			}
+			got, err := New(dropsOnSince{b, dropAt, new(int)}, fast()).DoAll(t.Context(), plug(), "Status 5", 40*time.Millisecond)
+			if got != nil {
+				t.Errorf("DoAll = %d replies after the connection dropped; want none", len(got))
+			}
+			if !errors.Is(err, tasmota.ErrTimeout) || errors.Is(err, tasmota.ErrUnreachable) {
+				t.Errorf("DoAll err = %v; want ErrTimeout", err)
+			}
+		})
 	}
 }
 
