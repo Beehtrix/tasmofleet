@@ -129,22 +129,93 @@ func NewHTTPClient(o Options) Client {
 			return nil
 		},
 	}
-	tr := &http.Transport{
-		Proxy:             nil, // never route device traffic through an env proxy
-		DialContext:       dialer.DialContext,
-		DisableKeepAlives: true, // devices answer with Connection: close
-	}
-	return &httpClient{
+	c := &httpClient{
 		o:      o,
 		global: make(chan struct{}, o.MaxConcurrent),
 		log:    log,
 		lookup: net.DefaultResolver.LookupNetIP,
 		locks:  map[string]chan struct{}{},
-		hc: &http.Client{
-			Transport:     tr,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
 	}
+	tr := &http.Transport{
+		Proxy: nil, // never route device traffic through an env proxy
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			address, err := c.pinned(ctx, address)
+			if err != nil {
+				return nil, &net.OpError{Op: "dial", Net: network, Err: err} // as a failed lookup in the dialer
+			}
+			return dialer.DialContext(ctx, network, address)
+		},
+		DisableKeepAlives: true, // devices answer with Connection: close
+	}
+	c.hc = &http.Client{
+		Transport:     tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	return c
+}
+
+type resolveOnceKey struct{}
+
+// resolveOnce is the answer of the first lookup of each name made under WithResolveOnce.
+type resolveOnce struct {
+	mu  sync.Mutex
+	ips map[string]netip.Addr
+}
+
+// WithResolveOnce marks the requests made with ctx as one operation that resolves the name of a device stored by
+// hostname once: the first answer, an IPv4 address when there is one, is the one every request of the operation dials
+// and names in its Referer (#1461). The MAC check before a write and the write itself are such an operation; a DNS
+// answer that changes between them cannot send the write to another host than the one that was checked. The address
+// still passes the dialer's check of the device networks.
+func WithResolveOnce(ctx context.Context) context.Context {
+	return context.WithValue(ctx, resolveOnceKey{}, &resolveOnce{ips: map[string]netip.Addr{}})
+}
+
+// resolve returns the address host had at the first lookup of the operation ro belongs to, looking it up now when
+// there was none. A failed lookup is not remembered.
+func (ro *resolveOnce) resolve(ctx context.Context, lookup lookupFunc, host string) (netip.Addr, error) {
+	ro.mu.Lock()
+	defer ro.mu.Unlock()
+	if ip, ok := ro.ips[host]; ok {
+		return ip, nil
+	}
+	ips, err := lookup(ctx, "ip", host)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	var pick netip.Addr
+	for _, ip := range ips {
+		if ip = ip.Unmap(); ip.Is4() {
+			pick = ip
+			break
+		}
+	}
+	if !pick.IsValid() && len(ips) > 0 {
+		pick = ips[0]
+	}
+	if !pick.IsValid() {
+		return netip.Addr{}, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	ro.ips[host] = pick
+	return pick, nil
+}
+
+// pinned is the address to dial: the pinned IP in place of a host name under WithResolveOnce, otherwise address as
+// it is. A name that cannot be resolved is an error, not a dial by name: that would resolve it a second time.
+func (c *httpClient) pinned(ctx context.Context, address string) (string, error) {
+	ro, _ := ctx.Value(resolveOnceKey{}).(*resolveOnce)
+	host, port, splitErr := net.SplitHostPort(address)
+	if ro == nil || splitErr != nil {
+		return address, nil //nolint:nilerr // the transport always passes host:port; anything else is left to the dialer to refuse
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return address, nil // an IP is not looked up
+	}
+	ip, err := ro.resolve(ctx, c.lookup, host)
+	if err != nil {
+		return "", err
+	}
+	return net.JoinHostPort(ip.String(), port), nil
 }
 
 var (
@@ -326,7 +397,17 @@ func cmndOf(rawQuery string) string {
 // is a CSRF guard for browsers; a non-browser client may set it. The lookup
 // runs on the request's context, so it counts against the request timeout.
 func (c *httpClient) setReferer(req *http.Request, t Target) {
-	req.Header.Set("Referer", refererFor(req.Context(), t, c.lookup))
+	lookup := c.lookup
+	if ro, _ := req.Context().Value(resolveOnceKey{}).(*resolveOnce); ro != nil {
+		lookup = func(ctx context.Context, _, host string) ([]netip.Addr, error) {
+			ip, err := ro.resolve(ctx, c.lookup, host)
+			if err != nil || !ip.Is4() {
+				return nil, err // refererFor asked for IPv4: an IPv6 pin leaves the stored name in the Referer
+			}
+			return []netip.Addr{ip}, nil
+		}
+	}
+	req.Header.Set("Referer", refererFor(req.Context(), t, lookup))
 }
 
 // refererFor is "http://<IP>/": Tasmota accepts a request only when its

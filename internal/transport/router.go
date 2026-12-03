@@ -817,6 +817,9 @@ func (r *Router) httpCommand(ctx context.Context, t tasmota.Target, cmnd string)
 	if classifyCommand(cmnd).write {
 		// The host at the address must prove it is the device before a write leaves over HTTP (#1395). The question
 		// carries nothing of the write, so the trace notes the write as not sent when it is refused or not asked.
+		// The name of a device stored by hostname is resolved once for the question and the write (#1461): a DNS answer
+		// that changes between them cannot send the write to a host that was not asked.
+		ctx = tasmota.WithResolveOnce(ctx)
 		var err error
 		if unproven, err = r.proveHTTPWrite(ctx, t, cmnd); err != nil {
 			noteTrace(ctx, None)
