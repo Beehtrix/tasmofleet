@@ -191,6 +191,32 @@ test("an exception picked from the list keeps a comma in the name; typed commas 
   await expect(chips).toHaveCount(3);
 });
 
+// The same exact known name stays whole whichever way it is committed (#1366, #1484); unknown text still splits.
+test("a known name with a comma stays one exception on Enter and on blur; unknown text splits", async ({ page }) => {
+  await page.setExtraHTTPHeaders(admin);
+  await page.route("**/policy/rules/new*", async (route) => {
+    const res = await route.fetch();
+    const html = (await res.text()).replace('<datalist id="scope-names">', '<datalist id="scope-names"><option value="Lamp, left"></option><option value="Lamp, right"></option>');
+    await route.fulfill({ response: res, body: html });
+  });
+  await page.goto(app.url + "/policy/rules/new?command=Timezone");
+  const except = page.locator("[data-except-add]");
+  const chips = page.locator("[data-except-chips] label.chip input");
+  await except.fill("Lamp, left");
+  await except.press("Enter");
+  await expect(chips).toHaveCount(1);
+  await expect(chips.nth(0)).toHaveValue("Lamp, left");
+  await except.fill("Lamp, right");
+  await except.blur();
+  await expect(chips).toHaveCount(2);
+  await expect(chips.nth(1)).toHaveValue("Lamp, right");
+  await except.fill("a, b");
+  await except.press("Enter");
+  await expect(chips).toHaveCount(4);
+  await expect(chips.nth(2)).toHaveValue("a");
+  await expect(chips.nth(3)).toHaveValue("b");
+});
+
 test("without JavaScript the section is plain fields and still saves", async ({ browser }) => {
   const ctx = await browser.newContext({ javaScriptEnabled: false, extraHTTPHeaders: admin });
   const page = await ctx.newPage();
