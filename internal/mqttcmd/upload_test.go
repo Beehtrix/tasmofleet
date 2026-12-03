@@ -997,6 +997,40 @@ func TestADoAllWindowWhoseConnectionDropsWhileItIsCheckedIsAnError(t *testing.T)
 	}
 }
 
+// plainBus is a fakeBus seen only as an mqttbus.Bus: it does not tell since when its subscriptions are in place.
+type plainBus struct{ mqttbus.Bus }
+
+// Why (#1439): a bus that cannot tell when its subscriptions came into place is judged by being up alone: a window it
+// held to the end is a full window, one that ended with the bus down is an error.
+func TestADoAllWindowOnABusWithoutConnectedSinceIsJudgedByBeingUp(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		down bool
+	}{{"up at the end of the window", false}, {"down at the end of the window", true}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			b := &fakeBus{}
+			b.onPub = func(b *fakeBus, p pub) {
+				b.emit(mqttbus.KindStatus, p.topic, "STATUS5", `{"StatusNET":{"Mac":"AA:AA:AA:AA:AA:01"}}`, false)
+				if c.down {
+					go func() { time.Sleep(20 * time.Millisecond); b.setConn(true) }()
+				}
+			}
+			got, err := New(plainBus{b}, fast()).DoAll(t.Context(), plug(), "Status 5", 80*time.Millisecond)
+			if !c.down {
+				if err != nil || len(got) != 1 {
+					t.Fatalf("DoAll = %d replies, %v; want the one reply and no error", len(got), err)
+				}
+				return
+			}
+			if got != nil || !errors.Is(err, tasmota.ErrTimeout) || errors.Is(err, tasmota.ErrUnreachable) {
+				t.Errorf("DoAll = %d replies, %v; want no list and ErrTimeout", len(got), err)
+			}
+		})
+	}
+}
+
 // Why (#1407): the drop that makes a window incomplete can come before the first reply too. A flood ahead of it fills
 // the waiter's buffer while DoAll waits for the first reply, and a second device's reply in it is lost just the same;
 // the device's own reply that comes after DoAll drained the flood must not read as the device alone on its topic.
