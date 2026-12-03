@@ -12456,19 +12456,13 @@ a.bk-namelink:hover {
   gap: var(--sp-6);
   align-items: center;
 }
-.sf-nolabel .lrow {
-  min-height: 0;
-}
-.sf-nolabel .meta {
-  margin-left: 0;
-}
-.sf-nolabel .rcards {
+.sf-cards .rcards {
   flex-direction: row;
 }
-.sf-nolabel .rcard {
+.sf-cards .rcard {
   flex: 1;
 }
-.sf-nolabel .rcards legend {
+.sf-cards .rcards legend {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -12887,7 +12881,7 @@ a.bk-namelink:hover {
   .brow {
     grid-template-columns: minmax(0, 1fr);
   }
-  .sf-nolabel .rcards {
+  .sf-cards .rcards {
     flex-direction: column;
   }
   .sf,

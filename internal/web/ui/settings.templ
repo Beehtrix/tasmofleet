@@ -70,6 +70,7 @@ type SettingFieldData struct {
 	CanReset          bool
 	Default           string // what "Reset to default" stores, shown in the field at once by form.js (#623)
 	Switch, Group     bool
+	Cards             bool // the control is a row of radio cards (sign-in mode): they sit side by side under the label row
 	Warn              bool // a switch drawn in the warning tone while on
 	// Stored is the value the control posts for what is stored, drawn as data-sys-stored when HasStored: the save
 	// bar (sysform.js) compares the control with it, so a refused save, which draws the typed value, still reads
@@ -91,16 +92,14 @@ func SettingErrID(key string) string { return "err-v." + key }
 // "Reset to default" control), the control (children), and one help line, replaced by the error.
 // The reset control is part of the field, never a grid cell of its own.
 templ SettingField(d SettingFieldData) {
-	<div class={ "sf", "w-" + d.Width, templ.KV("sf-switch", d.Switch), templ.KV("sf-warn", d.Warn), templ.KV("sf-locked", d.Locked), templ.KV("sf-nolabel", d.Label == "" && !d.Switch) } data-key={ d.Key } if d.HasStored { data-sys-stored={ d.Stored } }>
+	<div class={ "sf", "w-" + d.Width, templ.KV("sf-switch", d.Switch), templ.KV("sf-warn", d.Warn), templ.KV("sf-locked", d.Locked), templ.KV("sf-cards", d.Cards) } data-key={ d.Key } if d.HasStored { data-sys-stored={ d.Stored } }>
 		if d.Switch {
 			{ children... }
 		}
 		<div class="sf-main">
 			if d.Label != "" || d.Info != "" || d.Locked || d.Restart || d.CanReset {
 			<div class="lrow">
-				if d.Label == "" {
-					// the control carries its own name (radio cards): the row holds only the badges
-				} else if d.Group {
+				if d.Group {
 					<span class="lbl">{ d.Label }</span>
 				} else {
 					<label class="lbl" for={ SettingControlID(d.Key) }>{ d.Label }</label>

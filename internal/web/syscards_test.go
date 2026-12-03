@@ -677,8 +677,13 @@ func TestSystemSettingsSignInTabFollowsTheMockup(t *testing.T) {
 	if strings.Count(mode, "Asks you to confirm") != 1 || strings.Count(mode, ">Needs restart<") != 1 {
 		t.Error("the mode card carries one confirm badge in its header and one Needs restart badge")
 	}
-	if strings.Contains(mode, `class="lbl"`) || strings.Contains(mode, `srst`) {
-		t.Error("the radio cards have no label and no reset (their label row only holds Needs restart)")
+	// #1375: the badge shares the label row with the field's label, as on every other field, and the row sits above the cards.
+	lrow := regexp.MustCompile(`(?s)<div class="lrow">(.*?)</div>`).FindStringSubmatch(mode)
+	if lrow == nil || !strings.Contains(lrow[1], `class="lbl"`) || !strings.Contains(lrow[1], ">Needs restart<") || strings.Index(mode, `class="lrow"`) > strings.Index(mode, "rcards") {
+		t.Errorf("Needs restart must sit in a label row that has the field's label, above the cards: %.400s", mode)
+	}
+	if strings.Contains(mode, `srst`) {
+		t.Error("the radio cards have no reset")
 	}
 	if !strings.Contains(mode, "The local admin always works as a fallback. Single sign-on needs the public address, which is set outside the app.") || strings.Index(mode, "The local admin always works") < strings.Index(mode, "rcards") {
 		t.Error("the fallback note sits below the choices")

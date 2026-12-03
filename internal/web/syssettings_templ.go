@@ -2685,7 +2685,7 @@ func sysInput(row sysRow) templ.Component {
 }
 
 // sysTextInput is a one-line setting. A number with a unit (days, percent) draws the unit behind the input; a days
-// field shows whole days and takes them (sysForm), and a value that is not whole days stays as stored, without the unit.
+// field shows whole days and takes them (sysForm), and a stored value that is not whole days stays as stored, without the unit. A refused value keeps the unit (#1375).
 func sysTextInput(row sysRow) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -2704,7 +2704,7 @@ func sysTextInput(row sysRow) templ.Component {
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
 		shown := sysShown(row.Key, row.Posted)
-		if unit := sysUnit(row.Key, shown); unit != "" {
+		if unit := sysUnit(row, shown); unit != "" {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 187, "<div class=\"sf-unit\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err

@@ -505,6 +505,20 @@ test("sign-in tab behind a proxy: the identity provider card is inactive, the mo
   await expect(page.locator("#card-mode")).not.toContainText("Asks you to confirm");
 });
 
+// Why (#1375): a refused value must not take the unit with it. The person fixing "abc" still reads "days" next to the box.
+test("a refused days value keeps its unit", async ({ page }) => {
+  await page.setExtraHTTPHeaders(admin);
+  await page.goto(app.url + "/settings/system?tab=general");
+  await page.locator("input[name='v.AUDIT_RETENTION']").fill("abc");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  const days = page.locator("[data-key='AUDIT_RETENTION']");
+  await expect(days).toContainText("Enter a whole number of days");
+  await expect(days.locator("input")).toHaveValue("abc");
+  await expect(days.locator(".sf-unit-txt")).toHaveText("days");
+  const input = (await days.locator("input").boundingBox())!, unit = (await days.locator(".sf-unit-txt").boundingBox())!;
+  expect(Math.abs(input.y + input.height / 2 - (unit.y + unit.height / 2)), "the unit sits beside its input").toBeLessThan(6);
+});
+
 // Local accounts (the default): the Sign-in tab shows the identity provider cards, which wait for
 // single sign-on to be selected.
 test.describe("with local accounts", () => {
@@ -539,6 +553,19 @@ test.describe("with local accounts", () => {
     await expect(page.locator("[data-sys-bar] .sbar-chip")).toHaveText(["Sign-in"]);
     // The line names what runs, not what is picked: it stays until the choice is saved and restarted.
     await expect(page.locator("#card-mode")).toContainText("In use now: Local accounts.");
+  });
+
+  // Why (#1375): "Needs restart" sits in the label row of every field, to the right of the label. Sign-in mode had
+  // no label, so its badge was alone on a row above the cards.
+  test("sign-in mode: the Needs restart badge shares the label row", async ({ page }) => {
+    await login(page);
+    await page.goto(local.url + "/settings/system?tab=signin");
+    const row = page.locator("[data-key='AUTH_MODE'] .lrow");
+    const label = (await row.locator(".lbl").boundingBox())!, badge = (await row.getByText("Needs restart").boundingBox())!;
+    expect(Math.abs(label.y + label.height / 2 - (badge.y + badge.height / 2)), "badge and label on one line").toBeLessThan(6);
+    expect(badge.x, "the badge is right of the label").toBeGreaterThan(label.x + label.width);
+    const cards = (await page.locator("[data-key='AUTH_MODE'] .rcards").boundingBox())!;
+    expect(cards.y, "the cards are under the label row").toBeGreaterThan(label.y + label.height - 1);
   });
 
   // Why (#705): "Test sign-in provider" posts with htmx and swaps its own row, but the server answered with

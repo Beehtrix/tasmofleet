@@ -340,3 +340,18 @@ func TestEnvironmentTableKeepsSecretsAndUserInfoOut(t *testing.T) {
 		t.Error("user information of a URL reached the page")
 	}
 }
+
+// Why (#1375): the unit belongs to the field, not to the value in it. A refused "abc" in Audit retention used to be
+// drawn without "days", so the person fixing it saw a bare box. A refused value keeps the unit; a stored value that
+// is not whole days (36h, no refusal) still shows as stored without it, because "36h days" would be wrong.
+func TestRefusedDaysFieldKeepsItsUnit(t *testing.T) {
+	e, _, _, _ := sysEnv(t, true)
+	r, body := e.do(t, "POST", "/settings/system", "admin", url.Values{"csrf": {"tok"}, "v.AUDIT_RETENTION": {"abc"}})
+	if r.StatusCode != 422 {
+		t.Fatalf("status %d, want a refusal", r.StatusCode)
+	}
+	in := fieldHTML(t, body, "AUDIT_RETENTION")
+	if !strings.Contains(in, `value="abc"`) || !strings.Contains(in, `id="unit-AUDIT_RETENTION"`) || !strings.Contains(in, ">days</span>") {
+		t.Errorf("a refused days field must keep the typed value and its unit: %.600s", in)
+	}
+}

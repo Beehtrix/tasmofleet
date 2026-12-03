@@ -1159,9 +1159,9 @@ func sysShown(key, v string) string {
 
 // sysUnit is the unit drawn behind a field's input. A days field that shows a value in another form (36h) has
 // none, so the page never says "36h days".
-func sysUnit(key, shown string) string {
-	c := sysFieldCopy(key)
-	if c.Days && !isDigits(shown) {
+func sysUnit(row sysRow, shown string) string {
+	c := sysFieldCopy(row.Key)
+	if c.Days && row.Err == "" && !isDigits(shown) {
 		return ""
 	}
 	return c.Unit
@@ -1226,9 +1226,10 @@ func sysFieldDataGroup(row sysRow) ui.SettingFieldData {
 	d := sysFieldData(row)
 	d.Group = row.Key == "LOG_LEVEL" || row.Key == "AUTH_MODE" || len(row.Choices) > 0 || sysSegmentedEnum(row.Key)
 	if row.Key == "AUTH_MODE" {
-		// The radio cards carry their own (hidden) legend and the card's header the confirm badge: the label row
-		// holds no label and no reset, only "Needs restart".
-		d.Label, d.CanReset = "", false
+		// The radio cards carry their own (hidden) legend and the card's header the confirm badge. The card's title
+		// already says "Sign-in mode", so the label row says what the choice is about: the label on the left,
+		// "Needs restart" on the right, as on every other field (#1375). No reset.
+		d.Label, d.CanReset, d.Cards = "How people sign in", false, true
 		// The mode in use, in words, as the locked field shows it: the cards alone only show what is chosen, and
 		// what is chosen follows the click and the refused save. Running is what the process was built with, so
 		// the line stays true between a save and the restart that applies it.

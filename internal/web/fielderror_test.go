@@ -32,10 +32,14 @@ func inputTag(t *testing.T, body, name string) string {
 func wantFieldError(t *testing.T, body, name, msg string) {
 	t.Helper()
 	tag := inputTag(t, body, name)
-	for _, want := range []string{`aria-invalid="true"`, `aria-describedby="err-` + name + `"`, "autofocus"} {
+	for _, want := range []string{`aria-invalid="true"`, "autofocus"} {
 		if !strings.Contains(tag, want) {
 			t.Errorf("%s: %s missing in %s", name, want, tag)
 		}
+	}
+	// the message comes last in the description; a field with a unit names the unit first (sysDescribeUnit)
+	if !strings.Contains(tag, `aria-describedby="err-`+name+`"`) && !strings.Contains(tag, ` err-`+name+`"`) {
+		t.Errorf("%s: aria-describedby does not end in the message in %s", name, tag)
 	}
 	if n := strings.Count(body, msg); n != 1 {
 		t.Errorf("%s: %q shown %d times, want once", name, msg, n)
