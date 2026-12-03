@@ -459,7 +459,7 @@ func TestSettingsUnreportedSelectIsUnchanged(t *testing.T) {
 // with exactly one SaveData write (no checkbox, no choice); it is skipped only
 // when a restart or SaveData itself saves anyway, or nothing was applied.
 func TestSettingsAlwaysSavesOnce(t *testing.T) {
-	fs := &fakeSettings{}
+	fs := &fakeSettings{values: map[string]string{"SaveData": "0"}}
 	e := withSettings(t, fs)
 	f := baseForm("TelePeriod", "60", "orig.SaveData", "0", "SaveData", "0")
 	_, body := e.do(t, "POST", "/devices/1/settings", "admin", f)
@@ -482,6 +482,17 @@ func TestSettingsAlwaysSavesOnce(t *testing.T) {
 	e.do(t, "POST", "/devices/1/settings", "admin", baseForm("TelePeriod", "60"))
 	if len(fs.saved) != 0 {
 		t.Fatal("must not guess the SaveData value")
+	}
+}
+
+// Why (#1413): the posted original SaveData is what the page saw when it loaded. Another admin or a policy fix
+// may have changed it since, and sending the stale value would silently overwrite the device's current one.
+func TestSettingsSaveUsesTheDevicesCurrentSaveData(t *testing.T) {
+	fs := &fakeSettings{values: map[string]string{"SaveData": "0"}}
+	e := withSettings(t, fs)
+	e.do(t, "POST", "/devices/1/settings", "admin", baseForm("TelePeriod", "60", "orig.SaveData", "60", "SaveData", "60"))
+	if len(fs.saved) != 1 || fs.saved[0] != "0" {
+		t.Fatalf("saved %v, want the device's current SaveData 0, not the stale 60 of the form", fs.saved)
 	}
 }
 
