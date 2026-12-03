@@ -269,6 +269,13 @@ func (c *Channel) doAll(ctx context.Context, d model.Device, cmd string, loose b
 		c.holdUntilLate(d.Topic, w, cr, release)
 		return nil, err
 	}
+	if err != nil && req.backlog != nil {
+		// A part answered with a failure and collectBacklog gave up at once, but Tasmota keeps working through the rest of
+		// the queue and publishes its replies afterwards. Keep the topic until they have come, or the next command on it
+		// takes one as its own answer (#1362).
+		c.holdBacklogTail(d.Topic, w, req, release)
+		return nil, err
+	}
 	var more []json.RawMessage
 	if err == nil && window > 0 {
 		more, err = c.moreReplies(ctx, w, req, loose, published, window) // the topic stays ours meanwhile
@@ -380,6 +387,36 @@ func (c *Channel) holdUntilLate(topic string, w *waiter, req *request, release f
 			case <-w.off:
 				return
 			case <-timer.C:
+				return
+			case <-c.done:
+				return
+			}
+		}
+	}()
+}
+
+// holdBacklogTail is holdUntilLate for a Backlog that ended on a failed part: the parts behind it still run and answer,
+// each 200 ms apart by default, so it drops every reply that matches a part until BacklogQuiet passes without one
+// (a part with no reply, e.g. Delay, ends it the same way), BacklogMax at the latest. The topic is released by a goroutine.
+func (c *Channel) holdBacklogTail(topic string, w *waiter, req *request, release func()) {
+	go func() {
+		defer release()
+		defer c.setWaiter(topic, nil)
+		quiet := time.NewTimer(c.o.BacklogQuiet)
+		defer quiet.Stop()
+		limit := time.NewTimer(c.o.BacklogMax)
+		defer limit.Stop()
+		for {
+			select {
+			case m := <-w.ch:
+				if req.matchesAny(m) {
+					quiet.Reset(c.o.BacklogQuiet) // a late reply, dropped; more may follow
+				}
+			case <-w.off:
+				return
+			case <-quiet.C:
+				return
+			case <-limit.C:
 				return
 			case <-c.done:
 				return

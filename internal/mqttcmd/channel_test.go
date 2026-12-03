@@ -595,6 +595,81 @@ func TestBacklogSurfacesAnUnknownQueuedCommand(t *testing.T) {
 	}
 }
 
+// Why (#1362): a failed part ends the Backlog at once, but Tasmota keeps working through the queue and publishes the
+// replies of the parts behind it. The topic stays held until they have come, or the next command on it takes one as
+// its own answer (here a stale POWER2 ON would answer Power2 OFF).
+func TestFailedBacklogHoldsTheTopicForTheRestOfTheQueue(t *testing.T) {
+	t.Parallel()
+	b := &fakeBus{}
+	b.onPub = func(b *fakeBus, p pub) {
+		switch p.command {
+		case "Backlog":
+			go func() {
+				b.result(p.topic, `{"POWER1":"ON"}`)
+				time.Sleep(20 * time.Millisecond)
+				b.result(p.topic, `{"Command":"Unknown","Input":"Foo"}`)
+				time.Sleep(40 * time.Millisecond) // Tasmota keeps working through the queue
+				b.result(p.topic, `{"POWER2":"ON"}`)
+			}()
+		case "Power2":
+			go func() {
+				time.Sleep(80 * time.Millisecond)
+				b.result(p.topic, `{"POWER2":"OFF"}`)
+			}()
+		}
+	}
+	c := newChan(b)
+	if _, err := c.Do(t.Context(), plug(), "Backlog Power1 ON; Foo; Power2 ON"); !errors.Is(err, tasmota.ErrUnknownCommand) {
+		t.Fatalf("backlog err = %v", err)
+	}
+	got, err := c.Do(t.Context(), plug(), "Power2 OFF")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != `{"POWER2":"OFF"}` {
+		t.Fatalf("Power2 OFF was answered by the stale Backlog reply: %s", got)
+	}
+}
+
+// Why (#1362): the hold after a failed Backlog is bounded and gives way to events that make waiting pointless: the
+// device going offline, the channel closing, and BacklogMax even while late replies keep coming. The topic must be
+// free again then, not held until the long quiet period.
+func TestFailedBacklogHoldEnds(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		opts func(*Options)
+		end  func(b *fakeBus, c *Channel)
+	}{
+		{"device goes offline", func(*Options) {}, func(b *fakeBus, _ *Channel) { b.emit(mqttbus.KindLWT, "plug", "LWT", "Offline", true) }},
+		{"channel closes", func(*Options) {}, func(_ *fakeBus, c *Channel) { c.Close() }},
+		{"BacklogMax passes", func(o *Options) { o.BacklogMax = 150 * time.Millisecond }, func(b *fakeBus, _ *Channel) {
+			for range 6 { // late replies inside the quiet period keep it open until BacklogMax
+				b.result("plug", `{"POWER2":"ON"}`)
+				time.Sleep(40 * time.Millisecond)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			b := &fakeBus{}
+			b.onPub = func(b *fakeBus, p pub) { go b.result(p.topic, `{"Command":"Unknown","Input":"Foo"}`) }
+			o := fast()
+			o.BacklogQuiet = time.Minute
+			tc.opts(&o)
+			c := New(b, o)
+			if _, err := c.Do(t.Context(), plug(), "Backlog Power1 ON; Foo; Power2 ON"); !errors.Is(err, tasmota.ErrUnknownCommand) {
+				t.Fatalf("backlog err = %v", err)
+			}
+			if len(c.sem("plug")) != 1 {
+				t.Fatal("the topic was released at once, the rest of the queue is still to come")
+			}
+			tc.end(b, c)
+			waitFor(t, "the topic to be released", func() bool { return len(c.sem("plug")) == 0 })
+		})
+	}
+}
+
 // Why (#274): WebPassword and MqttPassword echo the new secret in their RESULT, which travels on
 // stat/<topic>/RESULT. Nothing the channel returns may contain it.
 func TestSecretSettingRepliesAreScrubbed(t *testing.T) {
