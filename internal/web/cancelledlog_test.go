@@ -71,23 +71,38 @@ func TestAbandonedRequestIsNotWarned(t *testing.T) {
 		{"any other error", gone, errors.New("disk I/O error"), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var buf bytes.Buffer
-			h := &handler{log: slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})), d: Deps{
-				Policy: &failPolicy{err: tc.err}, Clock: clock.Real{},
-			}}
 			req := httptest.NewRequest(http.MethodGet, "/devices", nil).WithContext(tc.ctx)
-
-			for _, wifiOnly := range []bool{false, true} {
-				h.d.Stability = failStab{err: tc.err, wifiOnly: wifiOnly}
-				h.annotateStability(tc.ctx, nil)
-				h.stabilityOf(tc.ctx, 1, model.Health{})
+			// Each converted site on its own, with its own log, so one site's WARN cannot hide another's.
+			sites := map[string]func(h *handler){
+				"stability list restarts": func(h *handler) {
+					h.d.Stability = failStab{err: tc.err}
+					h.annotateStability(tc.ctx, nil)
+				},
+				"stability list wifi": func(h *handler) {
+					h.d.Stability = failStab{err: tc.err, wifiOnly: true}
+					h.annotateStability(tc.ctx, nil)
+				},
+				"stability device restarts": func(h *handler) {
+					h.d.Stability = failStab{err: tc.err}
+					h.stabilityOf(tc.ctx, 1, model.Health{})
+				},
+				"stability device wifi": func(h *handler) {
+					h.d.Stability = failStab{err: tc.err, wifiOnly: true}
+					h.stabilityOf(tc.ctx, 1, model.Health{})
+				},
+				"fleet counts policy report":    func(h *handler) { h.fleetFacts(tc.ctx, "test") },
+				"device settings policy report": func(h *handler) { h.policyWants(req, 1) },
+				"device overview policy report": func(h *handler) { h.policyOf(req, view{}, 1) },
 			}
-			h.fleetFacts(tc.ctx, "test")
-			h.policyWants(req, 1)
-			h.policyOf(req, view{}, 1)
-
-			if got := strings.Contains(buf.String(), "level=WARN"); got != tc.wantWarn {
-				t.Errorf("WARN logged = %v, want %v:\n%s", got, tc.wantWarn, buf.String())
+			for name, call := range sites {
+				var buf bytes.Buffer
+				h := &handler{log: slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})), d: Deps{
+					Policy: &failPolicy{err: tc.err}, Clock: clock.Real{},
+				}}
+				call(h)
+				if got := strings.Contains(buf.String(), "level=WARN"); got != tc.wantWarn {
+					t.Errorf("%s: WARN logged = %v, want %v:\n%s", name, got, tc.wantWarn, buf.String())
+				}
 			}
 		})
 	}
