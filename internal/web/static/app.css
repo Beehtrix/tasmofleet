@@ -9964,6 +9964,14 @@ nav.crumbs a {
 .upd-row .upd-row-dev:hover {
   text-decoration: underline;
 }
+@media (max-width: 44.99rem) {
+  /* the device's name is a link of its own on top of the row's selection link: a thumb needs 44 px (#1169) */
+  .upd-row .upd-row-dev {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--ctl-sm);
+  }
+}
 .upd-row-name {
   flex: 1 1 200px;
   min-width: 0;
