@@ -22,6 +22,9 @@ func TestScanZeroMAC(t *testing.T) {
 	}
 	waitFor(t, func() bool { st, _ := e.mgr.Scan(id); return st.State == ScanDone })
 	st, _ := e.mgr.Scan(id)
+	if len(st.Hits) != 1 || st.Hits[0].Outcome != outIgnored {
+		t.Fatalf("scan must see the device and ignore it: hits=%+v", st.Hits)
+	}
 	p := mustProposals(t, e)
 	if len(p) != 0 {
 		t.Fatalf("zero MAC proposed: hits=%+v proposals mac=%q", st.Hits, p[0].Device.MAC)
