@@ -161,7 +161,7 @@ func TestFailedFirstWriteLeavesNothingBehind(t *testing.T) {
 	}
 }
 
-// The key is written to a temp file and renamed, so no temp file may remain after a successful start.
+// The key is written to a temp file and linked to secret.key, so no temp file may remain after a successful start.
 func TestLoadOrCreateLeavesOnlyTheKeyFile(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := LoadOrCreate(dir); err != nil {
@@ -185,7 +185,8 @@ func TestLoadOrCreateKeepsAKeyCreatedMeanwhile(t *testing.T) {
 		}
 		return os.Link(oldname, newname)
 	}
-	if _, err := LoadOrCreate(dir); err != nil {
+	box, err := LoadOrCreate(dir)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(filepath.Join(dir, KeyFile)); err != nil || !bytes.Equal(got, winner) {
@@ -194,18 +195,71 @@ func TestLoadOrCreateKeepsAKeyCreatedMeanwhile(t *testing.T) {
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Fatalf("data dir holds %v, want only %s", entries, KeyFile)
 	}
-}
-
-// A file system without hard links still gets a key.
-func TestLoadOrCreateWithoutHardLinks(t *testing.T) {
-	dir := t.TempDir()
-	t.Cleanup(func() { linkFile = os.Link })
-	linkFile = func(string, string) error { return syscall.EPERM }
-	if _, err := LoadOrCreate(dir); err != nil {
+	// The loser must also seal with the winner's key, not with the one it generated: a password it stores now has to
+	// open after the next start, which reads the key from disk.
+	linkFile = os.Link
+	onDisk, err := LoadOrCreate(dir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if fi, err := os.Stat(filepath.Join(dir, KeyFile)); err != nil || fi.Size() != keySize || fi.Mode().Perm() != 0o600 {
-		t.Fatalf("key file: %v %v", fi, err)
+	sealed, err := box.Seal("pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := onDisk.Open(sealed); err != nil || got != "pw" {
+		t.Fatalf("the returned box does not use the key on disk: %q %v", got, err)
+	}
+}
+
+// A secret.key that exists as a name but reads as missing (a dangling symlink) makes the link fail with EEXIST on
+// every try. LoadOrCreate must retry once and then name the file, not recurse until the stack overflows.
+func TestLoadOrCreateStopsOnADanglingKeySymlink(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, KeyFile)
+	if err := os.Symlink(filepath.Join(dir, "gone"), path); err != nil {
+		t.Skip(err)
+	}
+	_, err := LoadOrCreate(dir)
+	if err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("err = %v, want an error naming %s", err, path)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Fatalf("data dir holds %v, want only the symlink", entries)
+	}
+}
+
+// A file system without hard links still gets a key: vfat answers EPERM, others ENOTSUP or EOPNOTSUPP.
+func TestLoadOrCreateWithoutHardLinks(t *testing.T) {
+	t.Cleanup(func() { linkFile = os.Link })
+	for _, linkErr := range []error{syscall.EPERM, syscall.EXDEV, syscall.ENOTSUP, syscall.EOPNOTSUPP, syscall.ENOSYS} {
+		dir := t.TempDir()
+		linkFile = func(oldname, newname string) error {
+			return &os.LinkError{Op: "link", Old: oldname, New: newname, Err: linkErr}
+		}
+		if _, err := LoadOrCreate(dir); err != nil {
+			t.Fatalf("%v: %v", linkErr, err)
+		}
+		if fi, err := os.Stat(filepath.Join(dir, KeyFile)); err != nil || fi.Size() != keySize || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("%v: key file: %v %v", linkErr, fi, err)
+		}
+	}
+}
+
+// Any other link error (EACCES, EIO) is a real failure. The rename fallback must not cover it: rename replaces an
+// existing secret.key, so a concurrent first start could end with two keys, and the error itself would be hidden.
+func TestLoadOrCreateReturnsOtherLinkErrors(t *testing.T) {
+	t.Cleanup(func() { linkFile = os.Link })
+	for _, linkErr := range []error{syscall.EACCES, syscall.EIO} {
+		dir := t.TempDir()
+		linkFile = func(oldname, newname string) error {
+			return &os.LinkError{Op: "link", Old: oldname, New: newname, Err: linkErr}
+		}
+		if _, err := LoadOrCreate(dir); !errors.Is(err, linkErr) {
+			t.Fatalf("link error %v: LoadOrCreate returned %v", linkErr, err)
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+			t.Fatalf("link error %v left %v", linkErr, entries)
+		}
 	}
 }
 

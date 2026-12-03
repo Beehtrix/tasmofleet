@@ -34,6 +34,11 @@ type gcmBox struct{ aead cipher.AEAD }
 // An existing file of the wrong size or with a mode broader than 0600 is an
 // error: a new key would orphan every stored password.
 func LoadOrCreate(dataDir string) (Box, error) {
+	return loadOrCreate(dataDir, true)
+}
+
+// loadOrCreate is LoadOrCreate; retry allows one more read when another start created the key meanwhile.
+func loadOrCreate(dataDir string, retry bool) (Box, error) {
 	path := filepath.Join(dataDir, KeyFile)
 	key, err := os.ReadFile(path) //nolint:gosec // path is <data dir>/secret.key, operator configuration
 	switch {
@@ -43,8 +48,10 @@ func LoadOrCreate(dataDir string) (Box, error) {
 			return nil, fmt.Errorf("secretbox: generate key: %w", err)
 		}
 		switch err := writeKeyFile(dataDir, path, key); {
-		case errors.Is(err, fs.ErrExist): // another start created the key meanwhile: use it
-			return LoadOrCreate(dataDir)
+		case errors.Is(err, fs.ErrExist) && retry: // another start created the key meanwhile: use it
+			return loadOrCreate(dataDir, false)
+		case errors.Is(err, fs.ErrExist): // the name exists but reads as missing, e.g. a dangling symlink
+			return nil, fmt.Errorf("secretbox: %s exists but cannot be read (a dangling symlink?): %w", path, err)
 		case err != nil:
 			return nil, err
 		}
@@ -99,8 +106,8 @@ func writeKeyFile(dir, path string, key []byte) error {
 	if err == nil {
 		if err = linkFile(tmp, path); errors.Is(err, fs.ErrExist) {
 			return err
-		} else if err != nil {
-			err = os.Rename(tmp, path) // a file system without hard links; only there a concurrent first start could be replaced
+		} else if noHardLinks(err) {
+			err = os.Rename(tmp, path) // only here a concurrent first start could be replaced
 		}
 	}
 	if err == nil {
@@ -110,6 +117,13 @@ func writeKeyFile(dir, path string, key []byte) error {
 		return fmt.Errorf("secretbox: write key file: %w", err)
 	}
 	return nil
+}
+
+// noHardLinks reports whether a link error means the file system has no hard links (vfat answers EPERM, others
+// ENOTSUP, EOPNOTSUPP or ENOSYS, all errors.ErrUnsupported; EXDEV for a cross-device link). Any other link error, such
+// as EACCES or EIO, is a real failure and must not be papered over by a rename.
+func noHardLinks(err error) bool {
+	return errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EXDEV) || errors.Is(err, errors.ErrUnsupported)
 }
 
 // syncDirectory fsyncs dir. A file system that cannot (vboxsf, some 9p and SMB mounts answer EINVAL, ENOTSUP or
