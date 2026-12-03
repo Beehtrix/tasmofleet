@@ -50,6 +50,10 @@ func (c *countingSettings) Read(context.Context, model.DeviceID) (map[string]str
 	c.reads++
 	return nil, nil
 }
+func (c *countingSettings) ReadVerified(context.Context, model.DeviceID, []string) (map[string]string, error) {
+	c.reads++
+	return nil, nil
+}
 func (c *countingSettings) Last(model.DeviceID) (settings.Snapshot, bool) {
 	return settings.Snapshot{}, false
 }

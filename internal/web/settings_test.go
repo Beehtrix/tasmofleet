@@ -34,6 +34,8 @@ type fakeSettings struct {
 	last *settings.Snapshot
 	// readBack is what Apply reports as read back per key (#947)
 	readBack map[string]settings.Check
+	// verifiedReads are the keys of each ReadVerified call
+	verifiedReads [][]string
 }
 
 func (f *fakeSettings) Last(model.DeviceID) (settings.Snapshot, bool) {
@@ -61,6 +63,24 @@ func (f *fakeSettings) Read(ctx context.Context, _ model.DeviceID) (map[string]s
 	}
 	return f.values, f.readErr
 }
+
+// ReadVerified returns only the asked keys the device reports; verifiedReads records each call's keys.
+func (f *fakeSettings) ReadVerified(_ context.Context, _ model.DeviceID, keys []string) (map[string]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.verifiedReads = append(f.verifiedReads, keys)
+	if f.readErr != nil {
+		return nil, f.readErr
+	}
+	out := map[string]string{}
+	for _, k := range keys {
+		if v, ok := f.values[k]; ok {
+			out[k] = v
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeSettings) Apply(_ context.Context, _ string, _ model.DeviceID, ch map[string]string) ([]settings.Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -493,6 +513,41 @@ func TestSettingsSaveUsesTheDevicesCurrentSaveData(t *testing.T) {
 	e.do(t, "POST", "/devices/1/settings", "admin", baseForm("TelePeriod", "60", "orig.SaveData", "60", "SaveData", "60"))
 	if len(fs.saved) != 1 || fs.saved[0] != "0" {
 		t.Fatalf("saved %v, want the device's current SaveData 0, not the stale 60 of the form", fs.saved)
+	}
+}
+
+// Why (#1413): the flash write needs only the device's SaveData. A full Read sends about 21 settings queries, and
+// any one of them failing (a slow Status 6, MQTT off) would skip the flash write and leave the change in memory only.
+func TestSettingsSaveReadsOnlySaveData(t *testing.T) {
+	fs := &fakeSettings{values: map[string]string{"SaveData": "0", "TelePeriod": "300"}}
+	e := withSettings(t, fs)
+	e.do(t, "POST", "/devices/1/settings", "admin", baseForm("TelePeriod", "60", "orig.SaveData", "0", "SaveData", "0"))
+	if len(fs.verifiedReads) != 1 || len(fs.verifiedReads[0]) != 1 || fs.verifiedReads[0][0] != "SaveData" {
+		t.Fatalf("reads before the save: %v, want one read of SaveData alone", fs.verifiedReads)
+	}
+	if fs.reads.Load() != 0 {
+		t.Fatalf("a full settings Read ran %d times for the save", fs.reads.Load())
+	}
+	if len(fs.saved) != 1 || fs.saved[0] != "0" {
+		t.Fatalf("saved %v, want one SaveData 0", fs.saved)
+	}
+}
+
+// Why: changing SaveData in the form makes the device save by itself, so a second SaveData write would only cost a
+// flash cycle, and with the device's value read back it could even undo the change just made. The new value is
+// applied once and the page says the change itself wrote to flash.
+func TestSettingsSaveDataChangeIsTheFlashWrite(t *testing.T) {
+	fs := &fakeSettings{values: map[string]string{"SaveData": "0"}}
+	e := withSettings(t, fs)
+	_, body := e.do(t, "POST", "/devices/1/settings", "admin", baseForm("orig.SaveData", "0", "SaveData", "60"))
+	if len(fs.applyIn) != 1 || fs.applyIn[0]["SaveData"] != "60" {
+		t.Fatalf("applied %v, want SaveData 60 once", fs.applyIn)
+	}
+	if len(fs.saved) != 0 || len(fs.verifiedReads) != 0 {
+		t.Fatalf("saved %v after reading %v, want no second SaveData write", fs.saved, fs.verifiedReads)
+	}
+	if !strings.Contains(body, "Written to flash by the SaveData change.") {
+		t.Fatalf("body lacks the SaveData change message: %s", body)
 	}
 }
 

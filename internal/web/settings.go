@@ -17,6 +17,8 @@ import (
 // SettingsService is the part of settings.Service the UI uses.
 type SettingsService interface {
 	Read(ctx context.Context, id model.DeviceID) (map[string]string, error)
+	// ReadVerified reads only keys, and returns them only when the device that answered is the stored one.
+	ReadVerified(ctx context.Context, id model.DeviceID, keys []string) (map[string]string, error)
 	// Last is what the newest successful Read returned, without contacting the device (#599).
 	Last(id model.DeviceID) (settings.Snapshot, bool)
 	Apply(ctx context.Context, actor string, id model.DeviceID, changes map[string]string) ([]settings.Result, error)
@@ -574,8 +576,10 @@ func (h *handler) persist(r *http.Request, id model.DeviceID, changes map[string
 	case !applied:
 		return "Nothing was applied, so nothing was written to flash."
 	}
-	// The value is always the device's own, read now: the one the form carried may be stale (#1413).
-	cur, err := h.d.Settings.Read(r.Context(), id)
+	// The value is always the device's own, read now: the one the form carried may be stale (#1413). Only SaveData
+	// is read (one Status query): a full Read sends every settings query, and any one of them failing would skip
+	// the flash write.
+	cur, err := h.d.Settings.ReadVerified(r.Context(), id, []string{"SaveData"})
 	saveData := cur["SaveData"]
 	if err != nil || saveData == "" {
 		return "Not written to flash: the device did not report its SaveData value. The changes are held in memory until the device saves or restarts."
