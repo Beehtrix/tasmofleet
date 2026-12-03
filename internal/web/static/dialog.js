@@ -148,26 +148,32 @@
   });
   // A server-sent dialog opens once: data-autoopen is removed as it opens, so a dialog the person closed
   // (Cancel, Escape) stays closed through the swaps that follow (the device list swaps cells many times a second).
-  document.addEventListener("htmx:afterSwap", function () {
-    document
-      .querySelectorAll("dialog[data-autoopen]:not([open])")
-      .forEach(function (d) {
-        if (typeof d.showModal !== "function") {
-          return;
+  // Only the swap that targets #dlg-bulk can bring one (the device list's live cells swap about 90 times a second
+  // and must not make this listener query the whole document, #726, #1059).
+  document.addEventListener("htmx:afterSwap", function (e) {
+    var t = e.detail && e.detail.target;
+    if (!t || t.id !== "dlg-bulk") {
+      return;
+    }
+    var d = document.getElementById("dlg-bulk");
+    if (!d || !d.matches("[data-autoopen]:not([open])")) {
+      return;
+    }
+    if (typeof d.showModal !== "function") {
+      return;
+    }
+    d.removeAttribute("data-autoopen");
+    d.showModal();
+    focusCancel(d);
+    d.addEventListener(
+      "close",
+      function () {
+        if (bulkOpener && bulkOpener.isConnected) {
+          bulkOpener.focus();
         }
-        d.removeAttribute("data-autoopen");
-        d.showModal();
-        focusCancel(d);
-        d.addEventListener(
-          "close",
-          function () {
-            if (bulkOpener && bulkOpener.isConnected) {
-              bulkOpener.focus();
-            }
-          },
-          { once: true },
-        );
-      });
+      },
+      { once: true },
+    );
   });
   // A dialog the server sends open (data-autoopen: the answer to a refused action, such as
   // "Confirm it's you") becomes a modal: focus inside, the page behind it inert. Without this
