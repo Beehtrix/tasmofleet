@@ -100,7 +100,7 @@ func writeKeyFile(dir, path string, key []byte) error {
 		if err = linkFile(tmp, path); errors.Is(err, fs.ErrExist) {
 			return err
 		} else if err != nil {
-			err = os.Rename(tmp, path) // a file system without hard links
+			err = os.Rename(tmp, path) // a file system without hard links; only there a concurrent first start could be replaced
 		}
 	}
 	if err == nil {
