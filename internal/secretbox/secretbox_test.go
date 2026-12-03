@@ -1,6 +1,8 @@
 package secretbox
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -168,5 +170,56 @@ func TestLoadOrCreateLeavesOnlyTheKeyFile(t *testing.T) {
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 1 || entries[0].Name() != KeyFile {
 		t.Fatalf("data dir holds %v (%v), want only %s", entries, err, KeyFile)
+	}
+}
+
+// Two starts on a fresh directory must end with one key: the start that loses the race uses the winner's key
+// instead of replacing it (O_EXCL did this before the key went through a temp file).
+func TestLoadOrCreateKeepsAKeyCreatedMeanwhile(t *testing.T) {
+	dir := t.TempDir()
+	winner := bytes.Repeat([]byte{7}, keySize)
+	t.Cleanup(func() { linkFile = os.Link })
+	linkFile = func(oldname, newname string) error {
+		if err := os.WriteFile(newname, winner, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return os.Link(oldname, newname)
+	}
+	if _, err := LoadOrCreate(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, KeyFile)); err != nil || !bytes.Equal(got, winner) {
+		t.Fatalf("key was replaced: %x %v", got, err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Fatalf("data dir holds %v, want only %s", entries, KeyFile)
+	}
+}
+
+// A file system without hard links still gets a key.
+func TestLoadOrCreateWithoutHardLinks(t *testing.T) {
+	dir := t.TempDir()
+	t.Cleanup(func() { linkFile = os.Link })
+	linkFile = func(string, string) error { return syscall.EPERM }
+	if _, err := LoadOrCreate(dir); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, KeyFile)); err != nil || fi.Size() != keySize || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("key file: %v %v", fi, err)
+	}
+}
+
+// A directory that cannot be fsynced (vboxsf, some 9p mounts) must not stop the first start, a real I/O error must.
+func TestDirectorySyncErrors(t *testing.T) {
+	if err := syncDirectory(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := syncDirectory(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Fatal("a missing directory was synced")
+	}
+	t.Cleanup(func() { syncDir = syncDirectory })
+	syncDir = func(string) error { return syscall.EIO }
+	if _, err := LoadOrCreate(t.TempDir()); !errors.Is(err, syscall.EIO) {
+		t.Fatalf("EIO of the directory sync: %v", err)
 	}
 }
