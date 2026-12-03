@@ -329,8 +329,10 @@ func TestParseDowntimeOverflow(t *testing.T) {
 			t.Errorf("%q -> %v ok=true, want rejected", in, got)
 		}
 	}
-	if got, ok := parseDowntime("100000T23:59:59"); !ok || got <= 0 {
-		t.Errorf("largest accepted value -> %v %v", got, ok)
+	// The bounds are inclusive: the largest accepted value must come back exact, not wrapped or truncated.
+	want := 100000*24*time.Hour + 23*time.Hour + 59*time.Minute + 59*time.Second
+	if got, ok := parseDowntime("100000T23:59:59"); !ok || got != want {
+		t.Errorf("largest accepted value -> %v %v, want %v true", got, ok, want)
 	}
 }
 
