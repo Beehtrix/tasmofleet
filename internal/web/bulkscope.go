@@ -622,9 +622,7 @@ const (
 // Restart 1, which answers {"Restart":"Restarting"}, a Delay). A Backlog counts by its parts (#1492): the device
 // answers it with the merged replies of its parts (mqttcmd/backlog.go), so "Backlog TelePeriod 60; Power1 on"
 // changed a setting and "Backlog Power1 off; Delay 10; Power1 on" changed none. The raw reply is behind "Show
-// reply". cmdpolicy reads the command, so this does not parse it a second time (P7). Known limit: a Status 12 or
-// higher is classed as a change by cmdpolicy and reads "Settings changed"; the reply behind "Show reply" is the
-// answer.
+// reply". cmdpolicy reads the command, so this does not parse it a second time (P7).
 func commandResultText(cmd, reply string) (detail, raw string) {
 	reply = strings.TrimSpace(reply)
 	if reply == "" || reply == "{}" {

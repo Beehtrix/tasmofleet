@@ -26,6 +26,8 @@ func TestChangesSettings(t *testing.T) {
 		"Restart 1":                               false,
 		"Delay 10":                                false,
 		"Status 2":                                false,
+		"Status 12":                               false, // admin only for the role gate, still a query
+		"Backlog Status 12; Power1 on":            false,
 		"Status 0":                                false,
 		"TelePeriod":                              false,
 		"GroupTopic":                              false, // reads when bare, though not a query name
