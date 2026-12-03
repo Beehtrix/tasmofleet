@@ -217,6 +217,11 @@ func TestDirectorySyncErrors(t *testing.T) {
 	if err := syncDirectory(filepath.Join(t.TempDir(), "missing")); err == nil {
 		t.Fatal("a missing directory was synced")
 	}
+	for _, err := range []error{syscall.EINVAL, syscall.ENOTSUP, syscall.ENOSYS} {
+		if got := ignoreUnsupportedSync(err); got != nil {
+			t.Errorf("%v of the directory sync is an error: %v", err, got)
+		}
+	}
 	t.Cleanup(func() { syncDir = syncDirectory })
 	syncDir = func(string) error { return syscall.EIO }
 	if _, err := LoadOrCreate(t.TempDir()); !errors.Is(err, syscall.EIO) {

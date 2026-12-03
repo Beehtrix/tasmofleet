@@ -120,7 +120,11 @@ func syncDirectory(dir string) error {
 		return err
 	}
 	defer d.Close() //nolint:errcheck // read-only handle
-	if err = d.Sync(); errors.Is(err, errors.ErrUnsupported) || errors.Is(err, syscall.EINVAL) {
+	return ignoreUnsupportedSync(d.Sync())
+}
+
+func ignoreUnsupportedSync(err error) error {
+	if errors.Is(err, errors.ErrUnsupported) || errors.Is(err, syscall.EINVAL) {
 		return nil
 	}
 	return err
