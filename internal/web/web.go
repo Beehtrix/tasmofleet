@@ -626,6 +626,20 @@ func (h *handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	http.Error(w, "internal error", http.StatusInternalServerError)
 }
 
+// warnFailed logs a failed read at WARN, except when the person left: an err that is context.Canceled while ctx, the
+// request's own context, is cancelled too means the browser abandoned the request (navigation, a closed tab), which
+// is no failure of TasmoFleet and goes to debug like fail does (#1498, #825). A deadline, a cancellation from
+// anywhere else and every other error stay WARN. Use it for the logs of a read a page does for its request; attrs
+// are the key/value pairs of slog.
+func (h *handler) warnFailed(ctx context.Context, msg string, err error, attrs ...any) {
+	attrs = append(attrs, "err", err)
+	if errors.Is(err, context.Canceled) && errors.Is(ctx.Err(), context.Canceled) {
+		h.log.DebugContext(ctx, msg+": request cancelled by the client", attrs...)
+		return
+	}
+	h.log.WarnContext(ctx, msg, attrs...)
+}
+
 // notFound answers 404 for an unknown path or an item the caller has no more
 // specific words for. Callers that failed to find a device or batch use
 // notFoundDevice / notFoundBatch; the route prefix says nothing about which

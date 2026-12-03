@@ -139,7 +139,7 @@ func (h *handler) fleetFacts(ctx context.Context, actor string) fleetFacts {
 	if h.d.Policy != nil {
 		rep, err := h.d.Policy.Report(ctx, actor, false)
 		if err != nil {
-			h.log.WarnContext(ctx, "fleet counts: policy report", "err", err)
+			h.warnFailed(ctx, "fleet counts: policy report", err)
 			return f
 		}
 		f.HasPolicy = true

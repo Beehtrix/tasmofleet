@@ -29,12 +29,12 @@ func (h *handler) annotateStability(ctx context.Context, rows []deviceRow) {
 	now := h.d.Clock.Now()
 	boots, err := h.d.Stability.BootsSince(ctx, now.Add(-7*24*time.Hour))
 	if err != nil {
-		h.log.WarnContext(ctx, "stability: reading restarts", "err", err)
+		h.warnFailed(ctx, "stability: reading restarts", err)
 		return
 	}
 	wifi, err := h.d.Stability.WifiSamplesSince(ctx, now.Add(-24*time.Hour))
 	if err != nil {
-		h.log.WarnContext(ctx, "stability: reading Wi-Fi samples", "err", err)
+		h.warnFailed(ctx, "stability: reading Wi-Fi samples", err)
 		return
 	}
 	for i := range rows {
@@ -56,14 +56,14 @@ func (h *handler) stabilityOf(ctx context.Context, id model.DeviceID, hl model.H
 	now := h.d.Clock.Now()
 	boots, err := h.d.Stability.ListBoots(ctx, id, store.MaxBootsPerDevice)
 	if err != nil {
-		h.log.WarnContext(ctx, "stability: reading restarts", "device", id, "err", err)
+		h.warnFailed(ctx, "stability: reading restarts", err, "device", id)
 		return stability.Result{}, nil, false
 	}
 	var samples []model.WifiSample
 	if all, err := h.d.Stability.WifiSamplesSince(ctx, now.Add(-24*time.Hour)); err == nil {
 		samples = all[id]
 	} else {
-		h.log.WarnContext(ctx, "stability: reading Wi-Fi samples", "device", id, "err", err)
+		h.warnFailed(ctx, "stability: reading Wi-Fi samples", err, "device", id)
 	}
 	return stability.Assess(stability.Input{Now: now, Boots: boots, Samples: samples,
 		SignalDBm: hl.SignalDBm, LinkCount: hl.LinkCount, UptimeSec: hl.UptimeSec}), boots, true

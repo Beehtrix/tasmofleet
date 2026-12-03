@@ -335,7 +335,7 @@ func (h *handler) policyWants(r *http.Request, id model.DeviceID) map[string]str
 	}
 	rep, err := h.d.Policy.Report(r.Context(), actor(r), false)
 	if err != nil {
-		h.log.WarnContext(r.Context(), "device settings: policy report", "err", err)
+		h.warnFailed(r.Context(), "device settings: policy report", err)
 		return nil
 	}
 	out := map[string]string{}
