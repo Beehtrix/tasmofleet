@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hellwand/tasmofleet/internal/model"
+	"github.com/hellwand/tasmofleet/internal/store"
 )
 
 // reusedNumber is the situation behind #745. A proposal is shown; its row is then deleted (Add,
@@ -158,5 +159,47 @@ func TestVisibleKeepsANewRowThatReusedTheNumberOfAnOvertakenOne(t *testing.T) {
 	got := mustProposals(t, e)
 	if len(got) != 1 || got[0].ID != listed[0].ID || got[0].Device.MAC != "02:00:5e:40:b4:35" {
 		t.Fatalf("the new device under the reused number %d is gone: %+v", listed[0].ID, got)
+	}
+}
+
+// Why (#1411): the cleanup of overtaken rows must not make a listing wait for cmu, which an Accept holds while it
+// proves a device over a slow link: the Dashboard and the diagnostics would stall behind a move of another device.
+// The row stays out of the listing, and the next listing deletes it.
+func TestVisibleDoesNotWaitForTheCandidateLockToDropAnOvertakenRow(t *testing.T) {
+	e := newEnv(t, "172.31.0.0/16", nil)
+	const mac = "02:00:5e:40:b4:34"
+	if err := e.mgr.propose(bg, candidate{via: ViaMQTT, mac: mac, ip: netip.MustParseAddr("172.31.13.77"), name: "lamp"}, "new", 0, "not in the inventory"); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := e.st.ListProposals(bg)
+	if err != nil || len(listed) != 1 {
+		t.Fatalf("rows = %v, err = %v", listed, err)
+	}
+	if _, err := e.inv.Create(bg, "t", model.Device{Name: "lamp", Address: "172.31.13.77", MAC: mac, Topic: "lamp"}); err != nil {
+		t.Fatal(err)
+	}
+	e.mgr.cmu.Lock() // an Accept of another device is waiting for its proof
+	done := make(chan []Proposal)
+	go func() {
+		p, _ := e.mgr.visible(bg, listed)
+		done <- p
+	}()
+	select {
+	case p := <-done:
+		if len(p) != 0 {
+			t.Errorf("the overtaken row is listed: %+v", p)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the listing waits for the candidate lock")
+	}
+	if _, err := e.st.GetProposal(bg, listed[0].ID); err != nil {
+		t.Errorf("the row was deleted while the lock was held: %v", err)
+	}
+	e.mgr.cmu.Unlock()
+	if _, err := e.mgr.visible(bg, listed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.GetProposal(bg, listed[0].ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the next listing did not delete the overtaken row: %v", err)
 	}
 }
