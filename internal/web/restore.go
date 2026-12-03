@@ -227,7 +227,14 @@ func (h *handler) restoreStart(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.As(err, &need):
 		p := h.confirmData(r, b, d)
-		p.NeedMajor, p.NeedFamily, p.NeedLockout, p.Detail = need.Major, need.Family, need.Lockout, need.Detail
+		// Start names only the risks not yet allowed; merge them into the assessed ones so a risk the admin already
+		// accepted stays on the form (#1415).
+		p.NeedMajor, p.NeedFamily, p.NeedLockout = p.NeedMajor || need.Major, p.NeedFamily || need.Family, p.NeedLockout || need.Lockout
+		if p.Detail != "" && need.Detail != "" {
+			p.Detail += "; " + need.Detail
+		} else if need.Detail != "" {
+			p.Detail = need.Detail
+		}
 		p.MACUnknown = p.MACUnknown || need.MAC != ""
 		p.Error = "Something changed since the page was shown: confirm the risk named below."
 		h.renderConfirm(w, r, http.StatusUnprocessableEntity, p)
