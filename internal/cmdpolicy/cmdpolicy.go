@@ -449,8 +449,8 @@ func RunsStatus0(cmd string) bool {
 	return err == nil && strings.Contains(v.Confirm, whyStatus0)
 }
 
-// ChangesSettings reports whether cmd sets a value on the device: a command that is not a query, not an operator
-// action (Power, Restart 1), not Status 0, and not Delay, with an argument or one of the names that change
+// ChangesSettings reports whether cmd sets a value on the device: a command that is not a query, not a relay
+// or operator action (Power, Restart 1), not Status 0, and not Delay, with an argument or one of the names that change
 // something only when sent with one. A Backlog counts when any of its parts does (#1492), so "Backlog TelePeriod 60;
 // Power1 on" does and "Backlog Power1 off; Delay 10; Power1 on" does not. It reads the command exactly like
 // Classify, so callers never parse commands themselves (P7).
@@ -473,6 +473,8 @@ func changesSettingsIn(p parsed) bool {
 		}
 		return false
 	case "delay": // the pause between the parts of a Backlog, stored nowhere
+		return false
+	case "power": // a relay action, also where it is admin-only (Power0 for every relay, an index above 8)
 		return false
 	}
 	v, bad := classify(p)

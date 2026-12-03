@@ -19,6 +19,9 @@ func TestChangesSettings(t *testing.T) {
 		"Backlog TelePeriod; Power1 on":           false, // a bare name only reads
 		"Backlog Restart 1":                       false,
 		"Backlog":                                 false,
+		"Backlog Power0 off; Delay 10; Power0 on": false, // admin-only for the role gate, still only relays
+		"Power0 off":                              false,
+		"Power9 on":                               false,
 		"Power1 off":                              false,
 		"Restart 1":                               false,
 		"Delay 10":                                false,
