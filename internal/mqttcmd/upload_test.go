@@ -910,6 +910,127 @@ func TestADoAllWindowThatDroppedMessagesIsAnErrorNotAShortList(t *testing.T) {
 	}
 }
 
+// Why (#1439): DoAll is the check that hears every device on a topic, and one reply reads as the device alone there.
+// Replies sent while the broker connection was gone are lost, and a window that ended with the bus up again looked
+// complete: a short list and no error. A window in which the connection went down, or came back (new subscriptions, so
+// ConnectedSince after the publish), did not hear every reply: ErrTimeout and no list, published and answered, so never
+// ErrUnreachable (not sent). A window the connection held for its whole length changes nothing.
+func TestADoAllWindowWithAConnectionGapIsAnErrorNotAShortList(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		gap  func(b *fakeBus) // runs inside the window, after the first reply
+		full bool             // the connection held: both replies come back
+	}{
+		{"no gap", func(*fakeBus) {}, true},
+		{"down at the end of the window", func(b *fakeBus) { b.setConn(true) }, false},
+		{"down and up again inside the window", func(b *fakeBus) { b.setConn(true); b.setConn(false) }, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			b := &fakeBus{since: time.Now().Add(-time.Hour)}
+			b.onPub = func(b *fakeBus, p pub) {
+				b.emit(mqttbus.KindStatus, p.topic, "STATUS5", `{"StatusNET":{"Mac":"AA:AA:AA:AA:AA:01"}}`, false)
+				go func() {
+					time.Sleep(20 * time.Millisecond)
+					c.gap(b)
+					time.Sleep(10 * time.Millisecond)
+					if c.full { // a reply sent during a gap is lost: the second device is never heard
+						b.emit(mqttbus.KindStatus, p.topic, "STATUS5", `{"StatusNET":{"Mac":"BB:BB:BB:BB:BB:02"}}`, false)
+					}
+				}()
+			}
+			got, err := newChan(b).DoAll(t.Context(), plug(), "Status 5", 120*time.Millisecond)
+			if c.full {
+				if err != nil || len(got) != 2 {
+					t.Fatalf("DoAll = %d replies, %v; want both devices' replies", len(got), err)
+				}
+				return
+			}
+			if got != nil {
+				t.Errorf("DoAll = %d replies after a connection gap; want none: a short list reads as one device alone on the topic", len(got))
+			}
+			if !errors.Is(err, tasmota.ErrTimeout) || errors.Is(err, tasmota.ErrUnreachable) {
+				t.Errorf("DoAll err = %v; want ErrTimeout (published and answered, outcome unknown), not ErrUnreachable", err)
+			}
+		})
+	}
+}
+
+// dropsOnSince is a fakeBus whose connection goes down on its dropAt-th ConnectedSince read (1-based), which answers zero
+// from then on like the real bus does when it is not connected.
+type dropsOnSince struct {
+	*fakeBus
+	dropAt int
+	reads  *int
+}
+
+func (d dropsOnSince) ConnectedSince() time.Time {
+	*d.reads++
+	if *d.reads >= d.dropAt {
+		d.setConn(true)
+		return time.Time{}
+	}
+	return d.fakeBus.ConnectedSince()
+}
+
+// Why (#1439): the connection may drop between the reads that tell whether it held. ConnectedSince is zero then (not
+// "after the publish"), and a Connected read that said up must not outvote it: the window must still fail, whether the
+// drop comes before the Connected read or after it.
+func TestADoAllWindowWhoseConnectionDropsWhileItIsCheckedIsAnError(t *testing.T) {
+	t.Parallel()
+	for _, dropAt := range []int{1, 2} {
+		t.Run(fmt.Sprintf("drops on ConnectedSince read %d", dropAt), func(t *testing.T) {
+			t.Parallel()
+			b := &fakeBus{since: time.Now().Add(-time.Hour)}
+			b.onPub = func(b *fakeBus, p pub) {
+				b.emit(mqttbus.KindStatus, p.topic, "STATUS5", `{"StatusNET":{"Mac":"AA:AA:AA:AA:AA:01"}}`, false)
+			}
+			got, err := New(dropsOnSince{b, dropAt, new(int)}, fast()).DoAll(t.Context(), plug(), "Status 5", 40*time.Millisecond)
+			if got != nil {
+				t.Errorf("DoAll = %d replies after the connection dropped; want none", len(got))
+			}
+			if !errors.Is(err, tasmota.ErrTimeout) || errors.Is(err, tasmota.ErrUnreachable) {
+				t.Errorf("DoAll err = %v; want ErrTimeout", err)
+			}
+		})
+	}
+}
+
+// plainBus is a fakeBus seen only as an mqttbus.Bus: it does not tell since when its subscriptions are in place.
+type plainBus struct{ mqttbus.Bus }
+
+// Why (#1439): a bus that cannot tell when its subscriptions came into place is judged by being up alone: a window it
+// held to the end is a full window, one that ended with the bus down is an error.
+func TestADoAllWindowOnABusWithoutConnectedSinceIsJudgedByBeingUp(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		down bool
+	}{{"up at the end of the window", false}, {"down at the end of the window", true}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			b := &fakeBus{}
+			b.onPub = func(b *fakeBus, p pub) {
+				b.emit(mqttbus.KindStatus, p.topic, "STATUS5", `{"StatusNET":{"Mac":"AA:AA:AA:AA:AA:01"}}`, false)
+				if c.down {
+					go func() { time.Sleep(20 * time.Millisecond); b.setConn(true) }()
+				}
+			}
+			got, err := New(plainBus{b}, fast()).DoAll(t.Context(), plug(), "Status 5", 80*time.Millisecond)
+			if !c.down {
+				if err != nil || len(got) != 1 {
+					t.Fatalf("DoAll = %d replies, %v; want the one reply and no error", len(got), err)
+				}
+				return
+			}
+			if got != nil || !errors.Is(err, tasmota.ErrTimeout) || errors.Is(err, tasmota.ErrUnreachable) {
+				t.Errorf("DoAll = %d replies, %v; want no list and ErrTimeout", len(got), err)
+			}
+		})
+	}
+}
+
 // Why (#1407): the drop that makes a window incomplete can come before the first reply too. A flood ahead of it fills
 // the waiter's buffer while DoAll waits for the first reply, and a second device's reply in it is lost just the same;
 // the device's own reply that comes after DoAll drained the flood must not read as the device alone on its topic.

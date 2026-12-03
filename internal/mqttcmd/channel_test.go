@@ -35,6 +35,8 @@ type fakeBus struct {
 	onPub      func(b *fakeBus, p pub)
 	// failAt, if set, makes the failAt-th publish (1-based) fail like a broken connection; it is still counted.
 	failAt int
+	// since is what ConnectedSince reports: when the subscriptions of the current connection came into place.
+	since time.Time
 }
 
 type fakeSub struct {
@@ -60,7 +62,31 @@ func (b *fakeBus) CommandTopic(topic, command string) string {
 	return "cmnd/" + topic + "/" + command
 }
 
-func (b *fakeBus) Connected() bool { return !b.down }
+func (b *fakeBus) Connected() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return !b.down
+}
+
+// ConnectedSince implements mqttbus.ConnectedSincer.
+func (b *fakeBus) ConnectedSince() time.Time {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.down {
+		return time.Time{}
+	}
+	return b.since
+}
+
+// setConn scripts the connection from a test goroutine: down, or up again with fresh subscriptions (a reconnect).
+func (b *fakeBus) setConn(down bool) {
+	b.mu.Lock()
+	b.down = down
+	if !down {
+		b.since = time.Now()
+	}
+	b.mu.Unlock()
+}
 
 func (b *fakeBus) Command(_ context.Context, topic, command, payload string) error {
 	p := pub{topic, command, payload, time.Now()}
