@@ -522,6 +522,39 @@ func TestRestoreOverridesAreOfferedPerRiskAndPassedOn(t *testing.T) {
 	}
 }
 
+// Why: #1415. A risk that appears between the confirmation page and Start must be added to the risks the admin
+// already accepted. When the form lost the first one, the admin alternated between two risks and the restore
+// never started.
+func TestRestoreNewRiskKeepsTheRisksAlreadyAccepted(t *testing.T) {
+	e, _, rs := newDiffEnv(t)
+	rs.assess = restore.Assessment{Major: true, Lockout: true, Detail: "the backup is from firmware 15.6.0, the device runs 16.0.0"}
+	rs.err = &restore.OverrideError{Lockout: true, Detail: "HTTP stopped answering"}
+	resp, body := e.do(t, "POST", "/backups/1/restore", "admin", url.Values{"confirm": {"1"}, "major_ok": {"1"}})
+	if resp.StatusCode != 422 {
+		t.Fatalf("status %d\n%s", resp.StatusCode, body)
+	}
+	for _, f := range []string{`name="major_ok"`, `name="lockout_ok"`} {
+		if !strings.Contains(body, f) {
+			t.Errorf("re-rendered form lost %s:\n%s", f, body)
+		}
+	}
+	for _, d := range []string{"firmware 15.6.0, the device runs 16.0.0; HTTP stopped answering"} {
+		if !strings.Contains(body, d) {
+			t.Errorf("risk text %q dropped:\n%s", d, body)
+		}
+	}
+}
+
+// Why: #1415. When the assessment had no text of its own, the risk text of the refusal is the whole text.
+func TestRestoreNewRiskTextWithoutAssessedText(t *testing.T) {
+	e, _, rs := newDiffEnv(t)
+	rs.err = &restore.OverrideError{Lockout: true, Detail: "HTTP stopped answering"}
+	resp, body := e.do(t, "POST", "/backups/1/restore", "admin", url.Values{"confirm": {"1"}})
+	if resp.StatusCode != 422 || !strings.Contains(body, "HTTP stopped answering") || !strings.Contains(body, `name="lockout_ok"`) {
+		t.Fatalf("%d\n%s", resp.StatusCode, body)
+	}
+}
+
 // Why: the refusal sentences are fixed texts; device error text never reaches the page.
 // A vanished path after confirm (ErrNoPath / ErrNotConfigured) must also be 422 with
 // refusalText, not a 500 through h.fail (#1416).
