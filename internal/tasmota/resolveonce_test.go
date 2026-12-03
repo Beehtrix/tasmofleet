@@ -2,96 +2,17 @@ package tasmota
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
-	"net"
 	"net/http"
-	"net/http/httptest"
 	"net/netip"
-	"strconv"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/hellwand/tasmofleet/internal/model"
 	"github.com/hellwand/tasmofleet/internal/simulator"
+	"github.com/hellwand/tasmofleet/internal/testutil/flipdns"
 )
-
-// flipDNS starts a DNS server on loopback and makes it the process's resolver: the first A query for any name is
-// answered 127.0.0.2, every later one 127.0.0.3 (a DNS answer that changed). It returns the number of A queries.
-// The tests that call it must not run in parallel. Nothing leaves the machine.
-func flipDNS(t *testing.T) *atomic.Int32 {
-	t.Helper()
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var asked atomic.Int32
-	go func() {
-		buf := make([]byte, 512)
-		for {
-			n, from, err := pc.ReadFrom(buf)
-			if err != nil {
-				return // closed by the cleanup
-			}
-			msg := buf[:n]
-			end := 12
-			for end < n && msg[end] != 0 {
-				end += int(msg[end]) + 1
-			}
-			if end+5 > n {
-				continue
-			}
-			end += 5 // the root label, the type and the class
-			resp := append([]byte(nil), msg[:end]...)
-			resp[2], resp[3] = 0x81, 0x80 // response, recursion desired and available, no error
-			for i := 6; i < 12; i++ {
-				resp[i] = 0
-			}
-			if binary.BigEndian.Uint16(msg[end-4:]) == 1 { // type A
-				ip := []byte{127, 0, 0, 3}
-				if asked.Add(1) == 1 {
-					ip[3] = 2
-				}
-				resp[7] = 1
-				resp = append(resp, 0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 0, 0, 0, 4)
-				resp = append(resp, ip...)
-			}
-			_, _ = pc.WriteTo(resp, from) // a lost answer only fails the test that asked
-		}
-	}()
-	old := net.DefaultResolver
-	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "udp", pc.LocalAddr().String())
-	}}
-	t.Cleanup(func() { net.DefaultResolver = old; pc.Close() }) //nolint:errcheck // test socket
-	return &asked
-}
-
-// twoHosts starts the host the flipDNS name points to first (127.0.0.2) and the one it points to afterwards
-// (127.0.0.3) on the same port, and counts the requests each gets.
-func twoHosts(t *testing.T) (port int, first, second *hostLog) {
-	t.Helper()
-	first, second = &hostLog{}, &hostLog{}
-	l1, err := net.Listen("tcp", "127.0.0.2:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port = l1.Addr().(*net.TCPAddr).Port
-	l2, err := net.Listen("tcp", "127.0.0.3:"+strconv.Itoa(port))
-	if err != nil {
-		t.Fatalf("127.0.0.3:%d is not free: %v", port, err)
-	}
-	for l, h := range map[net.Listener]*hostLog{l1: first, l2: second} {
-		s := httptest.NewUnstartedServer(h)
-		s.Listener.Close() //nolint:errcheck // replaced just below
-		s.Listener = l
-		s.Start()
-		t.Cleanup(s.Close)
-	}
-	return port, first, second
-}
 
 type hostLog struct {
 	mu       sync.Mutex
@@ -118,8 +39,9 @@ func (h *hostLog) seen() (cmnds, referers []string) {
 // to another host than the one that proved it is the device. Under WithResolveOnce the first answer is used for the
 // whole operation: the check, the write and the Referer all name the host the check reached.
 func TestResolveOnceSendsTheCheckAndTheWriteToTheSameHost(t *testing.T) {
-	flipDNS(t)
-	port, first, second := twoHosts(t)
+	flipdns.Start(t)
+	first, second := &hostLog{}, &hostLog{}
+	port := flipdns.Pair(t, first, second)
 	cl := newClient(Options{})
 	tg := TargetFor(model.Device{ID: 7, Address: "plug.pin.test", Port: port})
 	ctx, cancel := context.WithTimeout(WithResolveOnce(context.Background()), 20*time.Second)
@@ -146,8 +68,8 @@ func TestResolveOnceSendsTheCheckAndTheWriteToTheSameHost(t *testing.T) {
 // Why (#1461): the pin is for one operation. A call without WithResolveOnce (a read, the health poll) resolves the
 // name as before, so a device that moved to another IP is found by its name again at the next operation.
 func TestWithoutResolveOnceEveryRequestResolvesTheName(t *testing.T) {
-	asked := flipDNS(t)
-	port, _, _ := twoHosts(t)
+	asked := flipdns.Start(t)
+	port := flipdns.Pair(t, &hostLog{}, &hostLog{})
 	cl := newClient(Options{})
 	tg := TargetFor(model.Device{ID: 7, Address: "plug.pin.test", Port: port})
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -168,8 +90,9 @@ func TestWithoutResolveOnceEveryRequestResolvesTheName(t *testing.T) {
 // lookup failed (the check then failed too, but a success after a failure must not become the pin of a later request
 // of the same operation by way of a dial by name). A name that cannot be resolved is refused before any connection.
 func TestResolveOnceFailsAClosedLookupInsteadOfDialingByName(t *testing.T) {
-	flipDNS(t) // would answer a dial by name
-	port, first, second := twoHosts(t)
+	flipdns.Start(t) // would answer a dial by name
+	first, second := &hostLog{}, &hostLog{}
+	port := flipdns.Pair(t, first, second)
 	c := newClient(Options{}).(*httpClient)
 	c.lookup = func(context.Context, string, string) ([]netip.Addr, error) { return nil, errors.New("lookup refused") }
 	tg := TargetFor(model.Device{ID: 7, Address: "plug.pin.test", Port: port})

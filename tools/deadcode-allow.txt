@@ -16,3 +16,4 @@
 ^github\.com/hellwand/tasmofleet/internal/testutil/oidcmock .+$ # test kit: the mock OIDC provider; its tests-only helpers are not reached from a main
 ^github\.com/hellwand/tasmofleet/internal/testutil/quarantine .+$ # test kit: skips a quarantined test except in the nightly quarantine job
 ^github\.com/hellwand/tasmofleet/internal/testutil/redactguard .+$ # test kit: fails a test whose read sends the bare form of a command whose reply the router masks
+^github\.com/hellwand/tasmofleet/internal/testutil/flipdns .+$ # test kit: a DNS answer that changes between two lookups, for the tests of the resolve-once write path (#1461)
