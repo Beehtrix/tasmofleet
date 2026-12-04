@@ -430,11 +430,7 @@ templ sysPushRowView(row sysPushRow) {
 				class="btn btn-danger bk-del"
 				href={ templ.SafeURL(row.RemoveURL) }
 				data-dialog="dlg-bkdel"
-				data-dlg-title={ "Remove " + row.Label + "?" }
-				data-dlg-text={ row.RemoveText }
-				data-dlg-action={ row.RemoveURL }
-				data-dlg-verb="Remove"
-				data-dlg-danger
+				{ row.Remove.attrs(row.RemoveURL)... }
 			>Remove</a>
 		</div>
 	</div>

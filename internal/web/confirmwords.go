@@ -90,6 +90,16 @@ func ruleDeleteWords(name, command string, applied int, disabled bool) confirmWo
 	return confirmWords{Title: "Delete rule “" + name + "”?", Text: text, Verb: "Delete rule"}
 }
 
+// pushRemoveWords confirm removing one subscribed browser from the notification card: the list's dialog and the page
+// without JavaScript. label is the browser as the card names it ("Browser" when it has none), owner who it belongs to (#1262).
+func pushRemoveWords(label, owner string) confirmWords {
+	return confirmWords{
+		Title: "Remove " + label + "?",
+		Text:  label + " of " + owner + " stops getting pushes at once. It can subscribe again from this page; nothing else changes.",
+		Verb:  "Remove",
+	}
+}
+
 // isCustomFile says whether a cached file is an image the person uploaded: it cannot be downloaded again.
 func isCustomFile(a artifactView) bool {
 	return a.Upload != nil || firmware.IsCustomSource(a.Source)

@@ -26,7 +26,7 @@ type sysPushRow struct {
 	LastError              string
 	Result                 string // the outcome of a test pressed without scripts (the page was posted)
 	TestURL, RemoveURL     string
-	RemoveText             string
+	Remove                 confirmWords // the words of the Remove dialog, shared with its page
 }
 
 // sysPushList is the card's data. On is false without a push channel (no VAPID key): the card is not drawn.
@@ -110,18 +110,13 @@ func (h *handler) sysPushOf(r *http.Request, base string) sysPushList {
 		}
 		owner := h.pr.Text(i.OwnerSubject)
 		row := sysPushRow{ID: i.ID, Label: label, Owner: owner, Host: i.Host, Created: i.CreatedAt, LastOK: i.LastOKAt, LastError: i.LastError,
-			RemoveURL: base + sysPath + "/push/remove/" + i.ID, RemoveText: pushRemoveText(label, owner)}
+			RemoveURL: base + sysPath + "/push/remove/" + i.ID, Remove: pushRemoveWords(label, owner)}
 		if h.d.Notify != nil { // the test goes through the dispatcher
 			row.TestURL = base + sysPath + "/push/test/" + i.ID
 		}
 		out.Rows = append(out.Rows, row)
 	}
 	return out
-}
-
-// pushRemoveText is the dialog text of Remove on a subscribed browser.
-func pushRemoveText(label, owner string) string {
-	return label + " of " + owner + " stops getting pushes at once. It can subscribe again from this page; nothing else changes."
 }
 
 // pushFind is the row with this id, read now.
@@ -154,10 +149,11 @@ func (h *handler) pushRemoveConfirm(w http.ResponseWriter, r *http.Request) {
 	if label == "" {
 		label = "Browser"
 	}
+	words := pushRemoveWords(label, h.pr.Text(i.OwnerSubject))
 	h.renderActionConfirm(w, r, "system", actionConfirm{
-		Title: "Remove " + label + "?", Text: pushRemoveText(label, h.pr.Text(i.OwnerSubject)),
+		Title: words.Title, Text: words.Text,
 		Crumbs: []ui.Crumb{sysTabCrumb("notifications")}, Last: "Remove browser",
-		Action: sysPath + "/push/remove/" + id, Verb: "Remove", CancelHref: sysTabPath("notifications"), CancelLabel: "Cancel",
+		Action: sysPath + "/push/remove/" + id, Verb: words.Verb, CancelHref: sysTabPath("notifications"), CancelLabel: "Cancel",
 	})
 }
 

@@ -244,6 +244,21 @@ func TestDestructiveConfirmationsAreOneActionInDialogAndPage(t *testing.T) {
 		_, confirm := e.do(t, "GET", "/firmware/artifacts/3/delete", "admin", nil)
 		sameWords(t, "delete uploaded image", dialogSurface(t, list, "dlg-file-3"), pageSurface(t, confirm))
 	})
+	t.Run("remove push subscription", func(t *testing.T) {
+		// #1262: a browser without a label is "Browser" on both surfaces, a labelled one is named on both.
+		e, st, _, _ := pushSettingsEnv(t, &fakeNotify{})
+		for _, c := range []struct{ endpoint, label string }{{endpointA, ""}, {endpointB, "Firefox on Windows"}} {
+			id := addPush(t, st, c.endpoint, "oidc", "sso-olivia", c.label)
+			_, list := e.do(t, "GET", "/settings/system?tab=notifications", "admin", nil)
+			_, confirm := e.do(t, "GET", "/settings/system/push/remove/"+id, "admin", nil)
+			opener := `data-dlg-action="/tf/settings/system/push/remove/` + id + `"`
+			sameWords(t, "remove push subscription "+c.label, openerSurface(t, list, opener), pageSurface(t, confirm))
+			// the sentence is one text on both
+			if text := dlgAttr(tagOf(t, list, opener), "data-dlg-text"); text == "" || !strings.Contains(plain(confirm), text) {
+				t.Errorf("the page does not say the dialog's text %q:\n%s", text, plain(confirm))
+			}
+		}
+	})
 	t.Run("reset settings", func(t *testing.T) {
 		e, _, _, _ := sysEnv(t, true)
 		_, advanced := e.do(t, "GET", "/settings/system?tab=advanced", "admin", nil)

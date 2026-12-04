@@ -341,3 +341,17 @@ func TestServiceWorkerIsServedAtTheBaseRootAndImportsNotifyUnversioned(t *testin
 		t.Errorf("/sw.js without a push channel: %d, want 404", r.StatusCode)
 	}
 }
+
+// Why (#1262): the title, text and verb of Remove come from one builder in confirmwords.go, like every other
+// destructive action, so the dialog of the list and the page without JavaScript cannot drift.
+func TestPushRemoveWordsAreOneSentenceSet(t *testing.T) {
+	w := pushRemoveWords("Firefox on Windows", "Olivia")
+	want := confirmWords{
+		Title: "Remove Firefox on Windows?",
+		Text:  "Firefox on Windows of Olivia stops getting pushes at once. It can subscribe again from this page; nothing else changes.",
+		Verb:  "Remove",
+	}
+	if w != want {
+		t.Errorf("pushRemoveWords = %+v, want %+v", w, want)
+	}
+}
